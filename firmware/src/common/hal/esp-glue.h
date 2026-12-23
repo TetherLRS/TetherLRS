@@ -11,8 +11,9 @@
 
 
 #include <Arduino.h>
-#ifdef CONFIG_IDF_TARGET_ESP32C3
-#include "esp_task_wdt.h"
+#ifdef ESP32
+#include <esp_task_wdt.h>
+#include <esp_ota_ops.h>
 // undefine MIN/MAX to prevent redefinition warning when stdstm32.h is included later
 #undef MIN
 #undef MAX
@@ -58,8 +59,7 @@ void setup() {}
 void main_loop(void);
 void loop() {
 #ifdef CONFIG_IDF_TARGET_ESP32C3 // ESP32C3 needs this to get around 5 ms delay every 2 s
-    extern bool loopTaskWDTEnabled;
-    for (;;) { if (loopTaskWDTEnabled) { esp_task_wdt_reset(); } main_loop(); }
+    for (;;) main_loop(); // the watchdog is in safe_start.h
 #else
     main_loop();
 #endif

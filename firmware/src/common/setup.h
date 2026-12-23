@@ -15,6 +15,8 @@
 #include "setup_types.h"
 #include "hal/hal.h"
 #include "auto_ladder.h"
+#include "setup_storage.h"
+#include "safe_start.h"
 #include "thirdparty/monocypher/src/monocypher.h"
 
 
@@ -336,6 +338,63 @@ void setup_default_bindphrase(char* const s, uint8_t config_id, const char* bind
 }
 
 
+void setup_default_tx(uint8_t config_id)
+{
+    Setup.Tx[config_id].Power = SETUP_TX_POWER;
+    Setup.Tx[config_id].Diversity = SETUP_TX_DIVERSITY;
+    Setup.Tx[config_id].SerialPort = SETUP_TX_SERIAL_PORT;
+    Setup.Tx[config_id].SerialPort2 = SETUP_TX_SERIAL_PORT2;
+    Setup.Tx[config_id].SerialBaudrate = SETUP_TX_SERIAL_BAUDRATE;
+    Setup.Tx[config_id].SerialBaudrate2 = SERIAL_BAUDRATE_115200;
+    Setup.Tx[config_id].SendRadioStatus = SETUP_TX_SEND_RADIO_STATUS;
+    Setup.Tx[config_id].Buzzer = SETUP_TX_BUZZER;
+    Setup.Tx[config_id].MavlinkComponent = SETUP_TX_MAV_COMPONENT;
+    Setup.Tx[config_id].Downlink = TX_DOWNLINK_ON;
+
+    Setup.Tx[config_id].WifiProtocol = WIFI_PROTOCOL_UDP;
+    Setup.Tx[config_id].WifiChannel = WIFI_CHANNEL_6;
+    Setup.Tx[config_id].WifiPower = WIFI_POWER_MED;
+}
+
+
+void setup_default_rx(void)
+{
+    Setup.Rx.Power = SETUP_RX_POWER;
+    Setup.Rx.Diversity = SETUP_RX_DIVERSITY;
+    Setup.Rx.SerialPort = SETUP_RX_SERIAL_PORT;
+    Setup.Rx.SerialBaudrate = SETUP_RX_SERIAL_BAUDRATE;
+    Setup.Rx.SerialLinkMode = SETUP_RX_SERIAL_LINK_MODE;
+    Setup.Rx.SendRadioStatus = SETUP_RX_SEND_RADIO_STATUS;
+    Setup.Rx.MavCoalesce = 0;
+    Setup.Rx.Downlink = RX_DOWNLINK_AS_TX;
+    Setup.Rx.SerialOut2 = RX_SERIAL_OUT2_OFF;
+    Setup.Rx.SerialBaudrate2 = SERIAL_BAUDRATE_115200;
+    Setup.Rx.Test = RX_TEST_OFF;
+    Setup.Rx.Slot = 0;
+}
+
+
+// after bad starts in a row: what may hang a start goes to its default, what the link or the other end of the serial
+// needs to be found again stays
+void setup_default_serial_side(uint8_t config_id)
+{
+#ifdef DEVICE_IS_TRANSMITTER
+    tTxSetup tx = Setup.Tx[config_id];
+    setup_default_tx(config_id);
+    Setup.Tx[config_id].Power = tx.Power;
+    Setup.Tx[config_id].SerialBaudrate = tx.SerialBaudrate;
+    Setup.Tx[config_id].Downlink = tx.Downlink;
+#else
+    tRxSetup rx = Setup.Rx;
+    setup_default_rx();
+    Setup.Rx.Power = rx.Power;
+    Setup.Rx.SerialBaudrate = rx.SerialBaudrate;
+    Setup.Rx.Downlink = rx.Downlink;
+    Setup.Rx.Slot = rx.Slot;
+#endif
+}
+
+
 void setup_default(uint8_t config_id)
 {
     char bind_phrase[6+1];
@@ -359,33 +418,8 @@ void setup_default(uint8_t config_id)
     Setup.Common[config_id].RxCount = 0; // one receiver
     Setup.Common[config_id].Band2 = 0; // off
 
-    Setup.Tx[config_id].Power = SETUP_TX_POWER;
-    Setup.Tx[config_id].Diversity = SETUP_TX_DIVERSITY;
-    Setup.Tx[config_id].SerialPort = SETUP_TX_SERIAL_PORT;
-    Setup.Tx[config_id].SerialPort2 = SETUP_TX_SERIAL_PORT2;
-    Setup.Tx[config_id].SerialBaudrate = SETUP_TX_SERIAL_BAUDRATE;
-    Setup.Tx[config_id].SerialBaudrate2 = SERIAL_BAUDRATE_115200;
-    Setup.Tx[config_id].SendRadioStatus = SETUP_TX_SEND_RADIO_STATUS;
-    Setup.Tx[config_id].Buzzer = SETUP_TX_BUZZER;
-    Setup.Tx[config_id].MavlinkComponent = SETUP_TX_MAV_COMPONENT;
-    Setup.Tx[config_id].Downlink = TX_DOWNLINK_ON;
-
-    Setup.Tx[config_id].WifiProtocol = WIFI_PROTOCOL_UDP;
-    Setup.Tx[config_id].WifiChannel = WIFI_CHANNEL_6;
-    Setup.Tx[config_id].WifiPower = WIFI_POWER_MED;
-
-    Setup.Rx.Power = SETUP_RX_POWER;
-    Setup.Rx.Diversity = SETUP_RX_DIVERSITY;
-    Setup.Rx.SerialPort = SETUP_RX_SERIAL_PORT;
-    Setup.Rx.SerialBaudrate = SETUP_RX_SERIAL_BAUDRATE;
-    Setup.Rx.SerialLinkMode = SETUP_RX_SERIAL_LINK_MODE;
-    Setup.Rx.SendRadioStatus = SETUP_RX_SEND_RADIO_STATUS;
-    Setup.Rx.MavCoalesce = 0;
-    Setup.Rx.Downlink = RX_DOWNLINK_AS_TX;
-    Setup.Rx.SerialOut2 = RX_SERIAL_OUT2_OFF;
-    Setup.Rx.SerialBaudrate2 = SERIAL_BAUDRATE_115200;
-    Setup.Rx.Test = RX_TEST_OFF;
-    Setup.Rx.Slot = 0;
+    setup_default_tx(config_id);
+    setup_default_rx();
 }
 
 
@@ -1470,21 +1504,15 @@ void setup_clear(void)
 }
 
 
-EE_STATUS_ENUM setup_store_to_EEPROM(void)
+bool setup_store(void)
 {
-    return ee_writedata(&Setup, sizeof(tSetup));
-}
-
-
-EE_STATUS_ENUM setup_retrieve_from_EEPROM(void)
-{
-    return ee_readdata(&Setup, sizeof(tSetup));
+    return setup_storage_write(&Setup, sizeof(tSetup));
 }
 
 
 void setup_reload(void)
 {
-    setup_retrieve_from_EEPROM();
+    if (!setup_storage_read(&Setup, sizeof(tSetup))) return;
     setup_sanitize_config(Config.ConfigId);
 }
 
@@ -1508,19 +1536,10 @@ void setup_reload(void)
 
 void setup_init(void)
 {
-EE_STATUS_ENUM ee_status;
-bool doEEPROMwrite;
+bool do_store;
 
     setup_clear();
-    ee_status = ee_init();
-    if (ee_status == EE_STATUS_OK) { ee_status = setup_retrieve_from_EEPROM(); }
-    if (ee_status != EE_STATUS_OK) { // try it a 2nd time
-        setup_clear();
-        ee_status = ee_init();
-        if (ee_status == EE_STATUS_OK) { ee_status = setup_retrieve_from_EEPROM(); }
-    }
-
-    if (ee_status != EE_STATUS_OK) setup_clear(); // force default
+    if (!setup_storage_read(&Setup, sizeof(tSetup))) setup_clear(); // force default
 
     if ((strncmp(Setup.MarkerStr, SETUP_MARKER_NEW_STR, 16) != 0) &&
         (strncmp(Setup.MarkerStr, SETUP_MARKER_OLD_STR, 16) != 0)) {
@@ -1531,7 +1550,7 @@ bool doEEPROMwrite;
     setup_clear(); // force default
 #endif
 
-    doEEPROMwrite = false;
+    do_store = false;
     if (Setup.Layout != SETUPLAYOUT) {
         // the 2.0 layout shares nothing with the 1.0 one: start from the defaults; the bind phrase and
         // the link key come from the image again (tlrs_bind_apply())
@@ -1540,20 +1559,20 @@ bool doEEPROMwrite;
         memset(Setup.BindStamp, 0xFF, 4);
         memset(Setup.LinkKey, 0, sizeof(Setup.LinkKey));
         Setup.Layout = SETUPLAYOUT;
-        doEEPROMwrite = true;
+        do_store = true;
     }
     if (Setup.Version != VERSION) { // do after Layout, ensures that these flags are correct irrespective of Layout handling
         Setup.Version = VERSION;
-        doEEPROMwrite = true;
+        do_store = true;
     }
     if ((strncmp(Setup.MarkerStr, SETUP_MARKER_NEW_STR, 16) != 0)) {
         strbufstrcpy((char*)Setup.MarkerStr, SETUP_MARKER_NEW_STR, 16);
-        strbufstrcpy((char*)Setup.MarkerEnd, SETUP_MARKEREND_STR, 8);
-        doEEPROMwrite = true;
+        strbufstrcpy((char*)Setup.MarkerEnd, SETUP_MARKEREND_STR, 6);
+        do_store = true;
     }
-    if (tlrs_bind_apply()) doEEPROMwrite = true;
-    if (doEEPROMwrite) {
-        setup_store_to_EEPROM();
+    if (tlrs_bind_apply()) do_store = true;
+    if (do_store) {
+        setup_store();
     }
 
 #ifdef DEVICE_IS_TRANSMITTER
@@ -1564,6 +1583,8 @@ bool doEEPROMwrite;
 #endif
 
     Config.ConfigId = Setup._ConfigId;
+
+    if (safe_start_active()) setup_default_serial_side(Config.ConfigId);
 
     setup_configure_metadata();
 

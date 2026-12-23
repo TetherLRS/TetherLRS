@@ -454,7 +454,8 @@ typedef struct
     uint64_t tx_random[SETUP_CONFIG_NUM];   //  8 bytes = 64 bits
     uint8_t LinkKey[32]; // from the image's marker or the local CLI, never over the air; all zero = not set
 
-    char MarkerEnd[8];
+    char MarkerEnd[6];
+    uint16_t Crc; // the last: over everything before it, see setup_storage.h
 } tSetup;
 
 

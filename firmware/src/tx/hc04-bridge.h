@@ -152,6 +152,7 @@ void tTxHc04Bridge::passthrough_do(void)
     disp.DrawNotify("HC04\nPASSTHRU");
 
     while (1) {
+        watchdog_refresh();
         if (doSysTask()) {
             leds.TickPassthrough_ms();
         }
@@ -176,6 +177,7 @@ void tTxHc04Bridge::passthrough_do(void)
 
 bool tTxHc04Bridge::hc04_read(const char* const cmd, uint8_t* const res, uint8_t* const len)
 {
+    watchdog_refresh(); // finding the module takes many of these
     ser->puts(cmd);
 HC04_DBG(dbg.puts("\r\n");dbg.puts(cmd);dbg.puts(" -> ");)
     *len = 0;

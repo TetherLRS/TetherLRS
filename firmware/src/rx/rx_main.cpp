@@ -38,7 +38,6 @@
 #include "../modules/esp-lib/esp-stack.h"
 #include "../common/hal/hal.h"
 #include "../modules/esp-lib/esp-delay.h" // these are dependent on hal
-#include "../modules/esp-lib/esp-eeprom.h"
 #include "../modules/esp-lib/esp-spi.h"
 #ifdef USE_SERIAL
 #include "../modules/esp-lib/esp-uartb.h"
@@ -874,6 +873,7 @@ void main_loop(void)
     main_test();
 #endif
 INITCONTROLLER_ONCE
+    safe_start_init();
     usb_port.InitOnce();
     stack_check_init();
 RESTARTCONTROLLER
@@ -1311,6 +1311,8 @@ dbg.puts(s8toBCD_s(stats.last_rssi2));*/
         return; // link state may have changed, process immediately
     }//end of if(doPostReceive)
 
+    safe_start_do();
+
     if (irq_pending || irq2_pending) return; // a radio waits to be read, process immediately
 
     //-- Update channels, Out handling, etc
@@ -1349,7 +1351,7 @@ dbg.puts(s8toBCD_s(stats.last_rssi2));*/
         sx.SetToIdle();
         sx2.SetToIdle();
         leds.SetToParamStore();
-        setup_store_to_EEPROM();
+        setup_store();
         GOTO_RESTARTCONTROLLER;
     }
 

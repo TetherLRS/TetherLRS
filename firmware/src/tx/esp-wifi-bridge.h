@@ -333,6 +333,7 @@ void tTxEspWifiBridge::passthrough_do(bool do_dtrrts_bootpin)
     uint32_t serial_tlast_ms = millis32();
 
     while (1) {
+        watchdog_refresh();
         if (doSysTask()) {
             leds.TickPassthrough_ms();
         }
@@ -399,6 +400,7 @@ void tTxEspWifiBridge::passthrough_do(bool do_dtrrts_bootpin)
 
 bool tTxEspWifiBridge::esp_read(const char* const cmd, char* const res, uint8_t* const len)
 {
+    watchdog_refresh(); // finding the module takes many of these
     ser->puts(cmd);
 
 ESP_DBG(dbg.puts("\r\n");dbg.puts(cmd);dbg.puts(" -> ");)

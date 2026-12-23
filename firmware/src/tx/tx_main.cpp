@@ -41,7 +41,6 @@
 #include "../modules/esp-lib/esp-trng.h"
 #include "../common/hal/hal.h"
 #include "../modules/esp-lib/esp-delay.h" // these are dependent on hal
-#include "../modules/esp-lib/esp-eeprom.h"
 #include "../modules/esp-lib/esp-spi.h"
 #ifdef USE_SERIAL
 #include "../modules/esp-lib/esp-uartb.h"
@@ -1480,6 +1479,7 @@ void main_loop(void)
     main_test();
 #endif
 INITCONTROLLER_ONCE
+    safe_start_init();
     stack_check_init();
     init_once();
 RESTARTCONTROLLER
@@ -1882,7 +1882,7 @@ IF_SX2(
             sx.SetToIdle(); // should not be needed, should not hurt either
             sx2.SetToIdle();
             leds.SetToParamStore();
-            setup_store_to_EEPROM();
+            setup_store();
             GOTO_RESTARTCONTROLLER;
         }
 
@@ -1909,6 +1909,8 @@ IF_SX2(
 
         return; // link state might have changed, process immediately
     }//end of if(doPreTransmit)
+
+    safe_start_do();
 
     if (irq_pending || irq2_pending) return; // a radio waits to be read, process immediately
     if (isInTimeGuard || link_state == LINK_STATE_TRANSMIT_SEND) return; // don't do anything else in this time slot, is important!

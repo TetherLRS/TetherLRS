@@ -37,9 +37,13 @@ volatile bool doSysTask()
 }
 
 
+void watchdog_tick_ms(void); // safe_start.h
+
+
 void HAL_IncTick(void) // overwrites __weak declaration in stm32yyxx_hal.c
 {
     uwTick += uwTickFreq;
+    watchdog_tick_ms();
 }
 
 

@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include "common_types.h"
 #include "hal/hal.h"
+#include "safe_start.h"
 
 
 typedef enum {
@@ -37,6 +38,7 @@ uint16_t fail_dbg_cnt;
 
 void fail_do_dbg(tSerialBase* const dbg, const char* const msg)
 {
+    watchdog_refresh(); // it stays here on purpose
     fail_dbg_cnt++;
     if (fail_dbg_cnt > 80) {
         fail_dbg_cnt = 0;
