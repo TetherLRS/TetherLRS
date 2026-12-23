@@ -1,7 +1,8 @@
 //*******************************************************
 // TetherLRS
 //*******************************************************
-// The tool on the receiver's own serial: the restart into the boot loader at any time, the settings while no Tx is heard
+// The tool on the receiver's own serial: the version and the restart into the boot loader at any time, the settings
+// while no Tx is heard
 //*******************************************************
 // One MAVLink COMMAND_LONG to the radio component opens the session: TLRS_RXCLI_CMD with the magic values below,
 // only in connect state LISTEN and not binding. Then nothing from a flight controller would go anywhere, so the
@@ -84,11 +85,11 @@ class tRxCli
     void Listen(char c);
 
   private:
-    bool is_unlock(fmav_command_long_t* const cmd);
+    bool is_tool_cmd(fmav_command_long_t* const cmd, char last);
     void open(void);
     void close(void);
     void session(void);
-    void send_ack(void);
+    void send_ack(int32_t param2);
     void command(void);
 
     uint8_t* copy_ptr(uint8_t idx) { return (uint8_t*)&copy + ((uint8_t*)RxCliParam[idx].ptr - (uint8_t*)&Setup); }
@@ -106,6 +107,7 @@ class tRxCli
     bool active;
     bool allowed;
     bool unlock_pending;
+    bool version_pending;
     bool store_requested;
     bool listening;
     uint32_t listen_tlast_ms;
@@ -130,6 +132,7 @@ void tRxCli::Init(void)
     active = false;
     allowed = false;
     unlock_pending = false;
+    version_pending = false;
     store_requested = false;
     listening = false;
     listen_tlast_ms = millis32();
@@ -139,26 +142,29 @@ void tRxCli::Init(void)
 }
 
 
-bool tRxCli::is_unlock(fmav_command_long_t* const cmd)
+bool tRxCli::is_tool_cmd(fmav_command_long_t* const cmd, char last)
 {
     return (cmd->command == TLRS_RXCLI_CMD &&
-            cmd->target_component == MAV_COMP_ID_TELEMETRY_RADIO &&
-            cmd->param1 == 84.0f && cmd->param2 == 76.0f && cmd->param3 == 82.0f && cmd->param4 == 83.0f && // TLRS
+            cmd->target_system == RADIO_LINK_SYSTEM_ID && cmd->target_component == MAV_COMP_ID_TELEMETRY_RADIO &&
+            cmd->param1 == 'T' && cmd->param2 == 'L' && cmd->param3 == 'R' && cmd->param4 == last &&
             cmd->param7 == (float)TLRS_RXCLI_MAGIC);
 }
 
 
 void tRxCli::HandleCmdLong(fmav_message_t* const msg)
 {
-    if (!allowed || active) return;
+    if (active) return;
 
     fmav_command_long_t cmd;
     fmav_msg_command_long_decode(&cmd, msg);
-    if (!is_unlock(&cmd) || cmd.target_system != RADIO_LINK_SYSTEM_ID) return;
+
+    // both are answered in Do(), outside the MAVLink parser
+    if (is_tool_cmd(&cmd, 'V')) version_pending = true;
+    else if (allowed && is_tool_cmd(&cmd, 'S')) unlock_pending = true;
+    else return;
 
     requester_sysid = msg->sysid;
     requester_compid = msg->compid;
-    unlock_pending = true; // opened in Do(), outside the MAVLink parser
 }
 
 
@@ -172,6 +178,11 @@ void tRxCli::Do(bool _allowed)
         return;
     }
 
+    if (version_pending) {
+        version_pending = false;
+        send_ack(VERSION);
+    }
+
     if (!allowed) { unlock_pending = false; return; }
 
     if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) { // nobody else reads it with no Tx heard
@@ -182,7 +193,7 @@ void tRxCli::Do(bool _allowed)
 }
 
 
-// the tool's commands: the unlock, and the restart into the boot loader. With a Tx heard the bytes are the link's data,
+// the tool's commands: the unlock, the version, and the restart into the boot loader. With a Tx heard the bytes are the link's data,
 // and only a frame that comes first after a silence is looked at: a stream costs nothing and is never taken for one
 void tRxCli::Listen(char c)
 {
@@ -218,7 +229,7 @@ void tRxCli::open(void)
     list_idx = -1;
     tlast_ms = millis32();
     sx_serial.flush(); // repeats of the unlock and half parsed frames of the other parsers go
-    send_ack();
+    send_ack(TLRS_RXCLI_MAGIC + 1);
 }
 
 
@@ -233,7 +244,7 @@ void tRxCli::close(void)
 }
 
 
-void tRxCli::send_ack(void)
+void tRxCli::send_ack(int32_t param2)
 {
     uint8_t frame[FASTMAVLINK_FRAME_LEN_MAX];
     fmav_status_t st = {};
@@ -241,7 +252,7 @@ void tRxCli::send_ack(void)
     uint16_t len = fmav_msg_command_ack_pack_to_frame_buf(
         frame,
         RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
-        TLRS_RXCLI_CMD, MAV_RESULT_ACCEPTED, 0, TLRS_RXCLI_MAGIC + 1, requester_sysid, requester_compid,
+        TLRS_RXCLI_CMD, MAV_RESULT_ACCEPTED, 0, param2, requester_sysid, requester_compid,
         //uint16_t command, uint8_t result, uint8_t progress, int32_t result_param2, uint8_t target_system, uint8_t target_component,
         &st);
     serial->putbuf(frame, len);
