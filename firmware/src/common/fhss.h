@@ -66,12 +66,12 @@
 
 
 #ifdef FHSS_HAS_CONFIG_433_MHZ
-// 433.050 ... 434.790 in 0.506 MHz steps
+// 433.050 ... 434.790 in 0.56 MHz steps
 
 const uint32_t fhss_freq_list_433[] = {
     SX12XX_FREQ_MHZ_TO_REG(433.360),
     SX12XX_FREQ_MHZ_TO_REG(433.920),
-    SX12XX_FREQ_MHZ_TO_REG(433.480),
+    SX12XX_FREQ_MHZ_TO_REG(434.480),
 };
 
 const uint8_t fhss_bind_channel_433 = 0; // just pick some
