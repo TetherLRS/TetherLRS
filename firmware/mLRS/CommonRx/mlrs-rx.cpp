@@ -147,6 +147,7 @@ tRxSxSerial sx_serial;
 tRxCli rxcli;
 
 void rxcli_handle_cmd_long(fmav_message_t* const msg) { rxcli.HandleCmdLong(msg); }
+void rxcli_listen(char c) { rxcli.Listen(c); }
 
 #include "dronecan_interface_rx.h"
 

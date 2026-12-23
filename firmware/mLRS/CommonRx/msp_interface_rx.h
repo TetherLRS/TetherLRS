@@ -25,6 +25,8 @@ extern tSetup Setup;
 extern tGlobalConfig Config;
 extern tStats stats;
 
+void rxcli_listen(char c); // TetherLRS, rx_cli.h
+
 
 #define MSP_BUF_SIZE  (MSP_FRAME_LEN_MAX + 16) // needs to be larger than max supported msp frame size
 
@@ -279,6 +281,7 @@ void tRxMsp::parse_serial_in_link_out(void)
     if (fifo_link_out.HasSpace(MSP_FRAME_LEN_MAX + 16)) { // we have space for a full MSP message, so can safely parse
         while (serial->available()) {
             char c = serial->getc();
+            rxcli_listen(c);
             if (msp_parse_to_msg(&msp_msg_ser_in, &status_ser_in, c)) {
                 bool send = true;
 

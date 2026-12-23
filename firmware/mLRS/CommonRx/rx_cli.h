@@ -75,14 +75,16 @@ class tRxCli
     // each loop, before MAVLink and MSP; allowed: no Tx heard and not binding
     void Do(bool allowed);
 
-    // from the MAVLink parser in the MAVLink modes; in the others Do() parses the serial itself
+    // from the MAVLink parser in the MAVLink modes
     void HandleCmdLong(fmav_message_t* const msg);
+
+    // in the other modes each serial byte: from Do() in transparent mode, from the MSP parser, which needs them too
+    void Listen(char c);
 
   private:
     bool is_unlock(fmav_command_long_t* const cmd);
     void open(void);
     void close(void);
-    void listen(void);
     void session(void);
     void send_ack(void);
     void command(void);
@@ -113,7 +115,7 @@ class tRxCli
     uint8_t pos;
     int8_t list_idx; // next parameter of a "pl" being printed, -1 when none
 
-    fmav_status_t status; // the parser for the unlock in the transparent and MSP modes
+    fmav_status_t status; // the parser for the tool's commands in the transparent and MSP modes
     uint8_t parse_buf[296];
     fmav_message_t msg;
 };
@@ -166,26 +168,27 @@ void tRxCli::Do(bool _allowed)
 
     if (!allowed) { unlock_pending = false; return; }
 
-    if (!SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) listen();
+    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) { // nobody else reads it with no Tx heard
+        while (serial->available() && !unlock_pending) Listen(serial->getc());
+    }
 
     if (unlock_pending) open();
 }
 
 
-// transparent and MSP modes, no Tx heard: their bytes would be lost anyway, here they are looked at for the unlock
-void tRxCli::listen(void)
+// transparent and MSP modes, no Tx heard: the tool's commands, the unlock and the restart into the bootloader
+void tRxCli::Listen(char c)
 {
     fmav_result_t result;
 
-    while (serial->available()) {
-        char c = serial->getc();
-        fmav_parse_and_check_to_frame_buf(&result, parse_buf, &status, c);
-        if (result.res != FASTMAVLINK_PARSE_RESULT_OK) continue;
-        if (result.msgid != FASTMAVLINK_MSG_ID_COMMAND_LONG) continue;
-        fmav_frame_buf_to_msg(&msg, &result, parse_buf);
-        HandleCmdLong(&msg);
-        if (unlock_pending) return;
-    }
+    if (!allowed || active) return;
+
+    fmav_parse_and_check_to_frame_buf(&result, parse_buf, &status, c);
+    if (result.res != FASTMAVLINK_PARSE_RESULT_OK) return;
+    if (result.msgid != FASTMAVLINK_MSG_ID_COMMAND_LONG) return;
+    fmav_frame_buf_to_msg(&msg, &result, parse_buf);
+    HandleCmdLong(&msg);
+    mavlink.HandleCmdLong(&msg);
 }
 
 
