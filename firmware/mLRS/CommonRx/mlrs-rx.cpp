@@ -381,7 +381,7 @@ uint8_t payload_len = 0;
                 stats.bytes_transmitted.Add(payload_len);
                 stats.serial_data_transmitted.Inc();
             } else {
-                sx_serial.flush();
+                sx_serial.discard();
             }
         }
     }
@@ -743,7 +743,7 @@ INITCONTROLLER_END
 
     case LINK_STATE_TRANSMIT:
         if (rx_silent && !bind.IsInBind()) {
-            sx_serial.flush(); // or the autopilot's old data would go out once the downlink is back
+            sx_serial.discard(); // or the autopilot's old data would go out once the downlink is back
             link_state = LINK_STATE_RECEIVE;
             break;
         }
