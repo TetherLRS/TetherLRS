@@ -28,7 +28,7 @@ receiver, which can be the aircraft radio or the ground radio.
   gets poor, both ends meeting again at the start if a change goes wrong; LR1121 and LR2021 boards can take a second
   band into it.
 - **A frequency plan of your own**: a custom region with a centre, a span, listen before talk and a power cap, with
-  narrow modes for small slices of a band (869.4 to 869.65 MHz at 500 mW, for example).
+  narrow modes for small slices of a band.
 - **MAVLink that fits the link**: mavlinkX compression, flow control through RADIO_STATUS, and optionally the
   freshest copy of state messages first when the link falls behind.
 - **A ground radio that looks like a SiK radio**: `+++` and AT commands on the same serial port, NETID as bind phrase,
