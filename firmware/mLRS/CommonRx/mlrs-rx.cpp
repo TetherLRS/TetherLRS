@@ -688,6 +688,7 @@ INITCONTROLLER_END
     //-- SysTask handling
 
     if (doSysTask()) {
+        serial_rx_poll();
 
         if (connect_tmo_cnt) {
             connect_tmo_cnt--;

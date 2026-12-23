@@ -99,6 +99,23 @@ class tUartDPort : public tSerialBase
 };
 
 
+// each millisecond from the main loop: an ESP32's serial driver is emptied before it fills, see esp-uart-template.h
+static inline void serial_rx_poll(void)
+{
+#ifdef ESP32
+  #if defined USE_SERIAL || defined USE_COM_ON_SERIAL
+    uartb_rx_poll();
+  #endif
+  #if defined USE_COM && !defined DEVICE_HAS_COM_ON_USB
+    uartc_rx_poll();
+  #endif
+  #ifdef USE_SERIAL2
+    uartd_rx_poll();
+  #endif
+#endif
+}
+
+
 // is always uartf (or swuart)
 class tDebugPort : public tSerialBase
 {

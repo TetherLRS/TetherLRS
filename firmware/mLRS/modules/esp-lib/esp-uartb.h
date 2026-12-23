@@ -95,6 +95,73 @@ IRAM_ATTR void uartb_tx_flush(void)
 // RX routines
 //-------------------------------------------------------
 
+#ifdef ESP32
+// The driver's buffer is emptied into this one each millisecond, all at once, for it must never fill: it frees no room
+// until all it holds is read, and until then each byte read waits up to 1 ms for room for what its interrupt still
+// has. With more data coming in than the link carries the main loop missed its frames and the link was lost (measured
+// on a C3). What finds no room here is dropped.
+static uint8_t uartb_rxbuf[UARTB_RXBUFSIZE];
+static uint16_t uartb_rxwrite = 0;
+static uint16_t uartb_rxread = 0;
+
+
+void uartb_rx_poll(void)
+{
+    uint8_t buf[128];
+    size_t len;
+
+    do {
+        len = UARTB_SERIAL_NO.read(buf, sizeof(buf)); // what is there, it does not wait
+        for (size_t i = 0; i < len; i++) {
+            uint16_t next = (uartb_rxwrite + 1) & (UARTB_RXBUFSIZE - 1);
+            if (next == uartb_rxread) break;
+            uartb_rxbuf[uartb_rxwrite] = buf[i];
+            uartb_rxwrite = next;
+        }
+    } while (len == sizeof(buf));
+}
+
+
+char uartb_getc(void)
+{
+    if (uartb_rxread == uartb_rxwrite) return -1;
+    char c = uartb_rxbuf[uartb_rxread];
+    uartb_rxread = (uartb_rxread + 1) & (UARTB_RXBUFSIZE - 1);
+    return c;
+}
+
+
+void uartb_getbuf(char* buf, uint16_t len)
+{
+    while (len--) *(buf++) = uartb_getc();
+}
+
+
+void uartb_rx_flush(void)
+{
+    uartb_rx_poll();
+    uartb_rxread = uartb_rxwrite;
+}
+
+
+uint16_t uartb_rx_bytesavailable(void)
+{
+    uartb_rx_poll();
+    return (uartb_rxwrite - uartb_rxread) & (UARTB_RXBUFSIZE - 1);
+}
+
+
+uint16_t uartb_rx_available(void)
+{
+    if (uartb_rxread == uartb_rxwrite) uartb_rx_poll();
+    return (uartb_rxread != uartb_rxwrite) ? 1 : 0;
+}
+
+#else
+
+void uartb_rx_poll(void) {} // the ESP8266 core drops what finds no room by itself
+
+
 IRAM_ATTR char uartb_getc(void)
 {
     return (char)UARTB_SERIAL_NO.read();
@@ -123,6 +190,8 @@ IRAM_ATTR uint16_t uartb_rx_available(void)
 {
     return (UARTB_SERIAL_NO.available() > 0) ? 1 : 0;
 }
+
+#endif
 
 
 //-------------------------------------------------------
