@@ -209,7 +209,7 @@ class Radios {
         throw new Error(
           name
             ? `It says it is ${name}, but its bootloader did not answer: power it off, hold its boot button while powering it on, then Identify.`
-            : "Nothing answered. Hold its boot button while powering it on, then Identify. Check that the adapter's TX goes to its RX and RX to its TX.",
+            : "Nothing answered. If it is a receiver, switch its Tx off: linked, it may take everything as data. Or hold its boot button while powering it on, then Identify. Check that the adapter's TX goes to its RX and RX to its TX.",
         );
       } finally {
         r.checking = false;

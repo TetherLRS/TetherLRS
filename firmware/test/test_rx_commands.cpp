@@ -1,0 +1,207 @@
+//*******************************************************
+// Copyright (c) TetherLRS project
+// GPL3
+// https://www.gnu.org/licenses/gpl-3.0.html
+//*******************************************************
+// Host test of the commands a receiver takes on its serial, in each Rx Ser Link Mode: the restart into the bootloader
+// and the settings session of the tool, and the flight controller's MSP bind and reboot. The receiver's own files
+// (src/rx/mavlink_interface_rx.h, msp_interface_rx.h, rx_cli.h) with a serial of plain byte queues.
+// Run with test/run_tests.sh.
+#include <cstdint>
+#include <cstdio>
+#include <deque>
+#include <string>
+#define DEVICE_IS_RECEIVER
+#define DEVICE_NAME      "TEST"
+#define USE_ANTENNA1     true
+#define USE_ANTENNA2     false
+#define _Static_assert   static_assert // stdstm32.h is C
+#include "../src/common/common_types.cpp"
+#include "../src/common/libs/utils.cpp"
+#include "../src/modules/stm32ll-lib/src/stdstm32.c"
+#include "../src/common/common_conf.h"
+#include "../src/common/frame_types.h"
+#include "../src/common/mavlink/fmav.h"
+
+static int fails = 0;
+static void check(const char* name, bool ok)
+{
+    printf("%-78s %s\n", name, ok ? "ok" : "FAIL");
+    if (!ok) fails++;
+}
+
+// what the receiver's files need of the rest
+static uint32_t now_ms;
+volatile uint32_t millis32(void) { return now_ms; }
+static bool is_connected;
+bool connected(void) { return is_connected; }
+uint16_t rx_link_data_up(void) { return 0; }
+uint16_t rx_link_data_down(void) { return 0; }
+tSetup Setup;
+tGlobalConfig Config;
+#include "../src/common/common_stats.cpp"
+#include "../src/common/lq_counter.cpp"
+#include "../src/common/setup_types.cpp"
+#include "../src/common/libs/filters.cpp"
+tStats stats;
+static int bootloader_cnt;
+void BootLoaderInit(void) { bootloader_cnt++; }
+struct { int cnt; void StartBind(void) { cnt++; } } bind;
+struct { int8_t RfPower_dbm(void) { return 0; } int8_t ReceiverSensitivity_dbm(void) { return -100; } } sx;
+struct { float GetCurrFreq_Hz(void) { return 0; } float GetCurrFreq2_Hz(void) { return 0; } } fhss;
+
+struct tTestSerial : tSerialBase
+{
+    std::deque<char> in;
+    std::string out;
+    bool available(void) override { return !in.empty(); }
+    char getc(void) override { char c = in.front(); in.pop_front(); return c; }
+    void putbuf(uint8_t* const buf, uint16_t len) override { out.append((char*)buf, len); }
+    void flush(void) override { in.clear(); }
+    bool has_systemboot(void) override { return true; }
+} port;
+tSerialBase* serial = &port;
+
+#include "../src/rx/mavlink_interface_rx.h"
+tRxMavlink mavlink;
+#include "../src/rx/msp_interface_rx.h"
+tRxMsp msp;
+struct { void flush(void) { port.flush(); mavlink.flush(); msp.flush(); } } sx_serial;
+
+#define SETUP_LIST_H // two settings are enough here, the full list needs a board
+#define SETUP_PARAMETER_LIST_COMMON_BINDPHRASE
+#define SETUP_PARAMETER_LIST_COMMON_FURTHER
+#define SETUP_PARAMETER_LIST_RX \
+  X( Setup.Rx.Power, LIST, "Rx Power", "RX_POWER", 0,0,0, "", "min,max", nullptr) \
+  X( Setup.Rx.SerialLinkMode, LIST, "Rx Ser Link Mode", "RX_SER_LNK_MODE", 0,0,0, "", "transp.,mavlink,mavlinkX,mspX", nullptr)
+#define SETUP_OPT_RF_BAND_CLI ""
+#define SETUP_OPT_DIVERSITY_CLI ""
+#include "../src/rx/rx_cli.h"
+tRxCli rxcli;
+void rxcli_handle_cmd_long(fmav_message_t* const msg) { rxcli.HandleCmdLong(msg); }
+void rxcli_listen(char c) { rxcli.Listen(c); }
+
+
+// the main loop's part, tx_heard is not CONNECT_STATE_LISTEN
+static void run(bool tx_heard, uint32_t ms)
+{
+    is_connected = tx_heard;
+    for (uint32_t i = 0; i < ms; i++) {
+        now_ms++;
+        rxcli.Do(!tx_heard);
+        if (!rxcli.Active()) { mavlink.Do(); msp.Do(); }
+    }
+}
+
+static void start(uint8_t mode)
+{
+    memset(&Setup, 0, sizeof(Setup));
+    Setup.Rx.SerialLinkMode = mode;
+    port.in.clear(); port.out.clear();
+    bootloader_cnt = 0; bind.cnt = 0;
+    mavlink.Init(); rxcli.Init(); msp.Init();
+    run(false, 10);
+    port.out.clear();
+}
+
+static void send(uint16_t cmd, uint8_t conf, float p1, float p2, float p3, float p4, float p7)
+{
+    static fmav_status_t st;
+    uint8_t buf[300];
+    uint16_t len = fmav_msg_command_long_pack_to_frame_buf(buf, 255, 190, 51, 68, cmd, conf, p1, p2, p3, p4, 0, 0, p7, &st);
+    port.in.insert(port.in.end(), buf, buf + len);
+}
+static void send_reboot(uint8_t conf) { send(246, conf, 0, 0, 3, 68, 1234321); } // as the tool sends it, mavlink.ts
+static void send_unlock(void) { send(31010, 0, 84, 76, 82, 83, 1234321); }
+
+static void send_msp(uint8_t type, uint16_t function, uint32_t magic, uint16_t len)
+{
+    uint8_t buf[64];
+    len = msp_generate_v2_frame_buf(buf, type, 0, function, (uint8_t*)&magic, len);
+    port.in.insert(port.in.end(), buf, buf + len);
+}
+
+// result_param2 of the COMMAND_ACK to cmd in what the receiver sent, 0 if none
+static int32_t acked(uint16_t cmd)
+{
+    fmav_status_t st = {};
+    uint8_t buf[300];
+    int32_t res = 0;
+    for (char c : port.out) {
+        fmav_result_t r;
+        fmav_parse_and_check_to_frame_buf(&r, buf, &st, c);
+        if (r.res != FASTMAVLINK_PARSE_RESULT_OK || r.msgid != FASTMAVLINK_MSG_ID_COMMAND_ACK) continue;
+        fmav_message_t m;
+        fmav_command_ack_t a;
+        fmav_frame_buf_to_msg(&m, &r, buf);
+        fmav_msg_command_ack_decode(&a, &m);
+        if (a.command == cmd && a.result == MAV_RESULT_ACCEPTED) res = a.result_param2;
+    }
+    port.out.clear();
+    return res;
+}
+
+
+int main(void)
+{
+    const char* const names[] = { "transp.", "mavlink", "mavlinkX", "mspX" };
+    char s[120];
+    #define CHECK(ok, ...)  { snprintf(s, sizeof(s), __VA_ARGS__); check(s, ok); }
+
+    fmav_init();
+
+    for (uint8_t mode = 0; mode < 4; mode++) {
+        const char* const n = names[mode];
+        bool mav = SERIAL_LINK_MODE_IS_MAVLINK(mode);
+
+        start(mode);
+        port.in.insert(port.in.end(), 300, '\0'); // the tool's zeros
+        send_reboot(1);
+        run(false, 1500);
+        CHECK(acked(246) == 1234321 && bootloader_cnt == 0, "%s: asked who it is, answers and stays", n);
+        send_reboot(2);
+        run(false, 900);
+        CHECK(acked(246) == 1234321 && bootloader_cnt == 0, "%s: told to restart, answers first", n);
+        run(false, 200);
+        CHECK(bootloader_cnt == 1, "%s: and is in its bootloader 1 s later", n);
+
+        start(mode);
+        send_reboot(2);
+        run(false, 1500);
+        CHECK(bootloader_cnt == 0, "%s: the second command alone does nothing", n);
+
+        start(mode);
+        if (mode == SERIAL_LINK_MODE_TRANSPARENT) {
+            send_reboot(1); send_reboot(2);
+            size_t bytes = port.in.size();
+            run(true, 1500);
+            CHECK(bootloader_cnt == 0 && port.in.size() == bytes && port.out.empty(), "%s: with a Tx heard the bytes are data, untouched", n);
+        } else {
+            send_reboot(1); run(true, 5); send_reboot(2); run(true, 1500);
+            CHECK(bootloader_cnt == (mav ? 1 : 0), "%s: with a Tx heard %s", n, mav ? "it restarts too, as before" : "it is not even looked at");
+        }
+
+        start(mode);
+        send_unlock();
+        run(false, 5);
+        CHECK(acked(31010) == 1234322 && rxcli.Active(), "%s: the settings session opens", n);
+        for (char c : std::string("v\r")) port.in.push_back(c);
+        run(false, 5);
+        CHECK(port.out.find("Rx: ") != std::string::npos, "%s: and answers v", n);
+        run(true, 2);
+        CHECK(!rxcli.Active(), "%s: a Tx heard closes it", n);
+    }
+
+    start(SERIAL_LINK_MODE_MSP_X);
+    send_msp(MSP_TYPE_RESPONSE, MSP2_RX_BIND, 0, 1);
+    run(false, 5);
+    check("mspX: the flight controller's bind, with no Tx heard", bind.cnt == 1);
+
+    start(SERIAL_LINK_MODE_MSP_X);
+    send_msp(MSP_TYPE_REQUEST, MSP_REBOOT, 1234321, 4);
+    run(false, 1500);
+    check("mspX: the flight controller's reboot to the bootloader, with no Tx heard", bootloader_cnt > 0);
+
+    printf("%s\n", fails ? "FAILED" : "all passed");
+    return fails ? 1 : 0;
+}

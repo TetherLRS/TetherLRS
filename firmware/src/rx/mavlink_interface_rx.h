@@ -95,6 +95,8 @@ class tRxMavlink
     uint8_t getc(void);
     void flush(void);
 
+    void HandleCmdLong(fmav_message_t* const msg); // reboot to the bootloader, bind
+
     tRxAutoPilot autopilot;
 
   private:
@@ -168,7 +170,6 @@ class tRxMavlink
     } cmd_ack;
 
     void handle_msg(fmav_message_t* const msg); // handle messages from the fc
-    void handle_cmd(fmav_message_t* const msg);
     void send_cmd_ack(void);
 
     // to handle autopilot detection
@@ -235,6 +236,25 @@ void tRxMavlink::Do(void)
         link_out_flush();
     }
 
+    // before the return: rx_cli.h passes the commands on in the transparent and MSP modes
+    if (inject_cmd_ack) {
+        inject_cmd_ack = false;
+        send_cmd_ack();
+    }
+
+    if (cmd_ack.state == 2 && (tnow_ms - cmd_ack.texe_ms) > 1000) {
+        switch (cmd_ack.command) {
+        case MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN:
+            BootLoaderInit(); // jump to system bootloader
+            break;
+        case MAV_CMD_START_RX_PAIR:
+            bind.StartBind(); // start binding
+            break;
+        }
+        cmd_ack.command = 0;
+        cmd_ack.state = 0;
+    }
+
     if (!SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) return;
 
     // parse serial in -> link out
@@ -279,24 +299,6 @@ void tRxMavlink::Do(void)
     if (inject_radio_status) { // check available size!?
         inject_radio_status = false;
         send_radio_status();
-    }
-
-    if (inject_cmd_ack) {
-        inject_cmd_ack = false;
-        send_cmd_ack();
-    }
-
-    if (cmd_ack.state == 2 && (tnow_ms - cmd_ack.texe_ms) > 1000) {
-        switch (cmd_ack.command) {
-        case MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN:
-            BootLoaderInit(); // jump to system bootloader
-            break;
-        case MAV_CMD_START_RX_PAIR:
-            bind.StartBind(); // start binding
-            break;
-        }
-        cmd_ack.command = 0;
-        cmd_ack.state = 0;
     }
 
     if (autopilot.RequestAutopilotVersion()) {
@@ -1034,14 +1036,14 @@ void tRxMavlink::handle_msg(fmav_message_t* const msg)
         break; }
 
     case FASTMAVLINK_MSG_ID_COMMAND_LONG:
-        handle_cmd(msg);
+        HandleCmdLong(msg);
         rxcli_handle_cmd_long(msg); // TetherLRS: the unlock of the settings session, looked at only with no Tx heard
         break;
     }
 }
 
 
-void tRxMavlink::handle_cmd(fmav_message_t* const msg)
+void tRxMavlink::HandleCmdLong(fmav_message_t* const msg)
 {
 fmav_command_long_t payload;
 
