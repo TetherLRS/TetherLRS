@@ -190,45 +190,80 @@ void init_hw(void)
 // SX12xx
 //-------------------------------------------------------
 
-volatile uint32_t irq_status;
-volatile uint32_t irq2_status;
+// the interrupts only mark, the loop reads the radio: two radios on one SPI bus must not talk over each other
+volatile bool irq_pending;
+volatile bool irq2_pending;
+#ifdef STM32WL
+volatile uint32_t irq_status_isr;
+#endif
+uint32_t irq_status;
+uint32_t irq2_status;
 
 IRQHANDLER(
 void SX_DIO_EXTI_IRQHandler(void)
 {
     sx_dio_exti_isr_clearflag();
-    irq_status = sx.GetAndClearIrqStatus(SX_IRQ_ALL);
-    if (irq_status & SX_IRQ_RX_DONE) {
-        if (bind.IsInBind()) {
-            uint64_t bind_signature;
-            sx.ReadBuffer(0, (uint8_t*)&bind_signature, 8);
-            if (bind_signature != bind.TxSignature) irq_status = 0; // not binding frame, so ignore it
-        } else {
-            uint16_t sync_word;
-            sx.ReadBuffer(0, (uint8_t*)&sync_word, 2); // rxStartBufferPointer is always 0, so no need for sx.GetRxBufferStatus()
-            if (sync_word != Config.FrameSyncWord) irq_status = 0; // not for us, so ignore it
-        }
-    }
+#ifdef STM32WL // level triggered: it would fire again until the radio's flags are cleared; this radio has its own SPI
+    irq_status_isr = sx.GetAndClearIrqStatus(SX_IRQ_ALL);
+#endif
+    irq_pending = true;
 })
 #ifdef USE_SX2
 IRQHANDLER(
 void SX2_DIO_EXTI_IRQHandler(void)
 {
     sx2_dio_exti_isr_clearflag();
-    irq2_status = sx2.GetAndClearIrqStatus(SX2_IRQ_ALL);
-    if (irq2_status & SX2_IRQ_RX_DONE) {
-        if (bind.IsInBind()) {
-            uint64_t bind_signature;
-            sx2.ReadBuffer(0, (uint8_t*)&bind_signature, 8);
-            if (bind_signature != bind.TxSignature) irq2_status = 0;
-        } else {
-            uint16_t sync_word;
-            sx2.ReadBuffer(0, (uint8_t*)&sync_word, 2);
-            if (sync_word != Config.FrameSyncWord) irq2_status = 0;
-        }
-    }
+    irq2_pending = true;
 })
 #endif
+
+
+void irq_clear(void)
+{
+    irq_pending = irq2_pending = false;
+    irq_status = irq2_status = 0;
+}
+
+
+void irq_read(void)
+{
+    if (irq_pending) {
+        irq_pending = false; // before the read, so an interrupt during it is not lost
+#ifdef STM32WL
+        irq_status = irq_status_isr;
+#else
+        irq_status = sx.GetAndClearIrqStatus(SX_IRQ_ALL);
+#endif
+        if (irq_status & SX_IRQ_RX_DONE) {
+            if (bind.IsInBind()) {
+                uint64_t bind_signature;
+                sx.ReadBuffer(0, (uint8_t*)&bind_signature, 8);
+                if (bind_signature != bind.TxSignature) irq_status = 0; // not binding frame, so ignore it
+            } else {
+                uint16_t sync_word;
+                sx.ReadBuffer(0, (uint8_t*)&sync_word, 2); // rxStartBufferPointer is always 0, so no need for sx.GetRxBufferStatus()
+                if (sync_word != Config.FrameSyncWord) irq_status = 0; // not for us, so ignore it
+            }
+        }
+    }
+#ifdef USE_SX2
+    if (irq2_pending) {
+        irq2_pending = false;
+        irq2_status = sx2.GetAndClearIrqStatus(SX2_IRQ_ALL);
+        if (irq2_status & SX2_IRQ_RX_DONE) {
+            if (bind.IsInBind()) {
+                uint64_t bind_signature;
+                sx2.ReadBuffer(0, (uint8_t*)&bind_signature, 8);
+                if (bind_signature != bind.TxSignature) irq2_status = 0;
+            } else {
+                uint16_t sync_word;
+                sx2.ReadBuffer(0, (uint8_t*)&sync_word, 2);
+                if (sync_word != Config.FrameSyncWord) irq2_status = 0;
+            }
+        }
+    }
+#endif
+}
 
 
 uint8_t link_rx1_status;
@@ -318,7 +353,7 @@ void pack_rxcmdframe(tRxFrame* const frame, tFrameStats* const frame_stats)
 //       -> prepare_transmit_frame(antenna)
 //           -> pack_rx_frame(...) or pack_rxcmdframe(...)
 // receive
-//   isr:        -> irq_status
+//   isr:        -> irq_pending, irq_read() -> irq_status
 //   isr loop:   -> link_rx1/2_status = do_receive(antenna, do_clock_reset)
 //   post loop:  -> handle_receive(antenna) or handle_receive_none()
 //                  if valid -> process_received_frame(do_payload, frame)
@@ -598,7 +633,7 @@ RESTARTCONTROLLER
     // start up sx
     if (!sx.isOk()) { FAILALWAYS(BLINK_RD_GR_OFF, "Sx not ok"); } // fail!
     if (!sx2.isOk()) { FAILALWAYS(BLINK_GR_RD_OFF, "Sx2 not ok"); } // fail!
-    irq_status = irq2_status = 0;
+    irq_clear();
     IF_SX(sx.StartUp(&Config.Sx));
     IF_SX2(sx2.StartUp(&Config.Sx2));
     bind.Init();
@@ -701,7 +736,7 @@ INITCONTROLLER_END
         IF_ANTENNA2(sx2.SetToRx());
         link_state = LINK_STATE_RECEIVE_WAIT;
         link_rx1_status = link_rx2_status = RX_STATUS_NONE;
-        irq_status = irq2_status = 0;
+        irq_clear();
         DBG_MAIN_SLIM(dbg.puts("\n>");)
         break;
 
@@ -719,10 +754,12 @@ INITCONTROLLER_END
         do_transmit(tdiversity.Antenna());
         link_state = LINK_STATE_TRANSMIT_WAIT;
         link_tx_status = TX_STATUS_NONE;
-        irq_status = irq2_status = 0; // important, in low connection condition, RxDone isr could trigger
+        irq_clear(); // important, in low connection condition, RxDone isr could trigger
         DBG_MAIN_SLIM(dbg.puts("t");)
         break;
     }//end of switch(link_state)
+
+    irq_read();
 
 IF_SX(
     if (irq_status) {
@@ -994,6 +1031,8 @@ dbg.puts(s8toBCD_s(stats.last_rssi2));*/
 
         return; // link state may have changed, process immediately
     }//end of if(doPostReceive)
+
+    if (irq_pending || irq2_pending) return; // a radio waits to be read, process immediately
 
     //-- Update channels, Out handling, etc
 
