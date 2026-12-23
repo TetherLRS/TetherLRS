@@ -558,8 +558,13 @@ uint8_t payload_b_len = 0;
         }
     }
 
-    tarq[0].SetRetryCntAuto(stats.GetFrameCnt(), Config.Mode);
-    tarq[1].SetRetryCntAuto(stats.GetFrameCnt(), Config.Mode);
+    for (uint8_t lane = 0; lane < 2; lane++) {
+        if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) {
+            tarq[lane].SetRetryCntTransparent(lanes); // the Tx alone hears it, whatever the number of receivers
+        } else {
+            tarq[lane].SetRetryCntAuto(stats.GetFrameCnt(), Config.Mode);
+        }
+    }
 }
 
 
@@ -1080,6 +1085,10 @@ IF_SX2(
     // this happens ca 1 ms after a frame was or should have been received
     if (doPostReceive) {
         doPostReceive = false;
+
+#ifdef TLRS_TEST_LOSS // bench builds only: so many of 100 frames count as not received
+        if (rand() % 100 < TLRS_TEST_LOSS) link_rx1_status = link_rx2_status = RX_STATUS_NONE;
+#endif
 
         bool frame_received, valid_frame_received, invalid_frame_received;
         if (USE_ANTENNA1 && USE_ANTENNA2) {

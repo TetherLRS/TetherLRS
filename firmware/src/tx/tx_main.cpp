@@ -1099,9 +1099,12 @@ if (!Config.TransmitBoth && (fhss1_curr_i != fhss2_curr_i)) while(1){} // must n
         }
     }
 
-    if (!one_way) {
-        tarq[0].SetRetryCntAuto(stats.GetFrameCnt(), Config.Mode);
-        tarq[1].SetRetryCntAuto(stats.GetFrameCnt(), Config.Mode);
+    if (!one_way) for (uint8_t lane = 0; lane < 2; lane++) {
+        if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) {
+            tarq[lane].SetRetryCntTransparent(Config.RxCount > 1 || lanes);
+        } else {
+            tarq[lane].SetRetryCntAuto(stats.GetFrameCnt(), Config.Mode);
+        }
     }
 }
 
@@ -1736,6 +1739,9 @@ IF_SX2(
 
         for (uint8_t s = 0; s < link_frames(); s++) {
             tRxSlot* rs = &rxslot[s];
+#ifdef TLRS_TEST_LOSS // bench builds only: so many of 100 frames count as not received
+            if (rand() % 100 < TLRS_TEST_LOSS) rs->rx_status = RX_STATUS_NONE;
+#endif
             if (Config.Bonded && s == BOND_LANE_B && bond_single) { // one frame on both: a lane B frame is an old one
                 rs->rx_status = RX_STATUS_NONE;
                 rs->decrypt_ok = false;

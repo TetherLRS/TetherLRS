@@ -14,6 +14,7 @@
 #define USE_ARQ // just for the moment, eventually should go
 //#define USE_ARQ_DBG
 #define USE_ARQ_RETRY_CNT     -1 // -1: set by SetRetryCnt(), 0 = off, 255 = infinite,
+#define ARQ_RETRY_CNT_SHARED  8 // transparent data that several receivers or two lanes wait for together
 #define USE_ARQ_TX_SIM_MISS   4 //9 // 0 = off
 #define USE_ARQ_RX_SIM_MISS   3 //5 //5 // 0 = off
 
@@ -60,6 +61,7 @@ class tTransmitArq
     void SetRetryCnt(uint8_t retry_cnt);
 
     void SetRetryCntAuto(int32_t _frame_cnt, uint8_t mode);
+    void SetRetryCntTransparent(bool shared);
 
     uint8_t status;
     uint8_t received_ack_seq_no;  // attention: is 0/1 only, 0 = even, 1 = odd
@@ -221,6 +223,16 @@ void tTransmitArq::SetRetryCntAuto(int32_t _frame_cnt, uint8_t mode)
     }
 
     SetRetryCnt(1); // should never be called
+}
+
+
+// in transparent mode a payload goes again until it is acked or the link drops: nobody knows what the data is, nor
+// whether whoever reads it notices a hole. MAVLink and MSP do notice, and rather have the next message in time.
+// shared: a receiver out of range or a dead radio would hold up the others, and bonded lanes leave a poor channel only
+// between two payloads, so there it is given up after some tries
+void tTransmitArq::SetRetryCntTransparent(bool shared)
+{
+    SetRetryCnt((shared) ? ARQ_RETRY_CNT_SHARED : UINT8_MAX);
 }
 
 
@@ -406,6 +418,7 @@ class tTransmitArq
     uint8_t SeqNo(void) { seq_no++; return seq_no; }
     void SetRetryCnt(uint8_t retry_cnt) {}
     void SetRetryCntAuto(int32_t _frame_cnt, uint8_t mode) {}
+    void SetRetryCntTransparent(bool shared) {}
 
     uint8_t seq_no;
 };
