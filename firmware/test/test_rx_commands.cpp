@@ -125,6 +125,7 @@ static void send(uint16_t cmd, uint8_t conf, float p1, float p2, float p3, float
 }
 static void send_reboot(uint8_t conf) { send(246, conf, 0, 0, 3, 68, 1234321); } // as the tool sends it, mavlink.ts
 static void send_unlock(void) { send(31010, 0, 84, 76, 82, 83, 1234321); }
+static void send_version(void) { send(31010, 0, 84, 76, 82, 86, 1234321); }
 
 static void send_msp(uint8_t type, uint16_t function, uint32_t magic, uint16_t len)
 {
@@ -203,6 +204,14 @@ int main(void)
         send_unlock();
         run(true, 1500);
         CHECK(acked(31010) == 0 && !rxcli.Active(), "%s: but not the settings session", n);
+
+        for (bool tx_heard : { false, true }) {
+            start(mode);
+            run(tx_heard, 1000);
+            send_version();
+            run(tx_heard, 30);
+            CHECK(acked(31010) == VERSION && !rxcli.Active(), "%s: asked its version%s, says it and stays", n, tx_heard ? " with a Tx heard" : "");
+        }
 
         if (!mav) { // the same commands inside a stream are its data
             start(mode);
