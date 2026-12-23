@@ -459,6 +459,7 @@ uint8_t len = 0;
 
     if (Setup.Rx.Test == RX_TEST_LOOPBACK) { // the tool's benchmark: what came down goes back up
         while (len < len_max && loop_fifo.Available()) payload[len++] = loop_fifo.Get();
+        sx_serial.discard();
     } else {
         while (len < len_max && sx_serial.available()) payload[len++] = sx_serial.getc();
     }
@@ -505,7 +506,7 @@ uint8_t payload_b_len = 0;
                 stats.bytes_transmitted.Add(payload_len + payload_b_len);
                 stats.serial_data_transmitted.Inc();
             } else {
-                sx_serial.flush();
+                sx_serial.discard();
             }
         }
     }
@@ -969,7 +970,7 @@ INITCONTROLLER_END
     case LINK_STATE_TRANSMIT:
         // Rx Downlink off: beside a receiver that answers; a slot beyond Rx Count has no reply window either
         if ((rx_silent || Setup.Rx.Downlink == RX_DOWNLINK_OFF || Config.RxSlot >= Config.RxCount) && !bind.IsInBind()) {
-            sx_serial.flush(); // or the autopilot's old data would go out once the downlink is back
+            sx_serial.discard(); // or the autopilot's old data would go out once the downlink is back
             link_state = LINK_STATE_RECEIVE;
             break;
         }

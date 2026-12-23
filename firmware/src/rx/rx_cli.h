@@ -3,7 +3,7 @@
 // GPL3
 // https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// The receiver's settings from the tool, on its own serial, only while no Tx is heard
+// The tool on the receiver's own serial: the restart into the boot loader at any time, the settings while no Tx is heard
 //*******************************************************
 // One MAVLink COMMAND_LONG to the radio component opens the session: TLRS_RXCLI_CMD with the magic values below,
 // only in connect state LISTEN and not binding. Then nothing from a flight controller would go anywhere, so the
@@ -26,6 +26,7 @@
 #define TLRS_RXCLI_CMD            31010 // MAV_CMD_USER_1, and the values below on top
 #define TLRS_RXCLI_MAGIC          1234321
 #define TLRS_RXCLI_TMO_MS         10000
+#define TLRS_RXCLI_SILENCE_MS     500 // before a command, with a Tx heard; the tool leaves 1 s
 #define TLRS_RXCLI_LINES_PER_DO   4 // keeps a parameter list well inside the serial's transmit buffer
 
 
@@ -81,7 +82,8 @@ class tRxCli
     // from the MAVLink parser in the MAVLink modes
     void HandleCmdLong(fmav_message_t* const msg);
 
-    // in the other modes each serial byte: from Do() in transparent mode, from the MSP parser, which needs them too
+    // in the other modes each serial byte: from the MSP parser, which needs them too, and in transparent mode from
+    // whoever reads the serial, Do() or the link
     void Listen(char c);
 
   private:
@@ -109,6 +111,8 @@ class tRxCli
     bool allowed;
     bool unlock_pending;
     bool store_requested;
+    bool listening;
+    uint32_t listen_tlast_ms;
     uint8_t requester_sysid;
     uint8_t requester_compid;
     uint32_t tlast_ms;
@@ -131,6 +135,8 @@ void tRxCli::Init(void)
     allowed = false;
     unlock_pending = false;
     store_requested = false;
+    listening = false;
+    listen_tlast_ms = millis32();
     pos = 0;
     list_idx = -1;
     memset(&status, 0, sizeof(status));
@@ -180,14 +186,24 @@ void tRxCli::Do(bool _allowed)
 }
 
 
-// transparent and MSP modes, no Tx heard: the tool's commands, the unlock and the restart into the bootloader
+// the tool's commands: the unlock, and the restart into the boot loader. With a Tx heard the bytes are the link's data,
+// and only a frame that comes first after a silence is looked at: a stream costs nothing and is never taken for one
 void tRxCli::Listen(char c)
 {
     fmav_result_t result;
 
-    if (!allowed || active) return;
+    if (active) return;
+
+    uint32_t tnow_ms = millis32();
+    if (!allowed && tnow_ms - listen_tlast_ms >= TLRS_RXCLI_SILENCE_MS) {
+        listening = true;
+        memset(&status, 0, sizeof(status));
+    }
+    listen_tlast_ms = tnow_ms;
+    if (!allowed && !listening) return;
 
     fmav_parse_and_check_to_frame_buf(&result, parse_buf, &status, c);
+    if (status.rx_state == FASTMAVLINK_PARSE_STATE_IDLE) listening = false; // it is over, or was not one
     if (result.res != FASTMAVLINK_PARSE_RESULT_OK) return;
     if (result.msgid != FASTMAVLINK_MSG_ID_COMMAND_LONG) return;
     fmav_frame_buf_to_msg(&msg, &result, parse_buf);

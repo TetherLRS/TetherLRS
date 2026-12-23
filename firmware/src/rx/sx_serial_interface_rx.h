@@ -46,7 +46,15 @@ class tRxSxSerial : public tSerialBase
         if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) {
             return msp.getc(); // get from serial via MSP parser
         }
-        return serial->getc(); // get from serial
+        char c = serial->getc(); // get from serial
+        rxcli_listen(c);
+        return c;
+    }
+
+    // the link has no use for the data now, but a command to the receiver in it still arrives
+    void discard(void)
+    {
+        while (available()) getc();
     }
 
     void putbuf(uint8_t* const buf, uint16_t len) override

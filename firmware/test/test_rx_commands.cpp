@@ -66,7 +66,10 @@ tSerialBase* serial = &port;
 tRxMavlink mavlink;
 #include "../src/rx/msp_interface_rx.h"
 tRxMsp msp;
-struct { void flush(void) { port.flush(); mavlink.flush(); msp.flush(); } } sx_serial;
+#include "../src/rx/serial_out2.h"
+tRxSerialOut2 serial_out2;
+#include "../src/rx/sx_serial_interface_rx.h"
+tRxSxSerial sx_serial;
 
 #define SETUP_LIST_H // two settings are enough here, the full list needs a board
 #define SETUP_PARAMETER_LIST_COMMON_BINDPHRASE
@@ -82,12 +85,20 @@ void rxcli_handle_cmd_long(fmav_message_t* const msg) { rxcli.HandleCmdLong(msg)
 void rxcli_listen(char c) { rxcli.Listen(c); }
 
 
+static uint32_t cycle_ms = 20;
+static bool link_takes_data = true; // else the downlink is off, or the loopback test runs
+static std::string link_data;
+
 // the main loop's part, tx_heard is not CONNECT_STATE_LISTEN
 static void run(bool tx_heard, uint32_t ms)
 {
     is_connected = tx_heard;
     for (uint32_t i = 0; i < ms; i++) {
         now_ms++;
+        if (tx_heard && !(now_ms % cycle_ms)) { // a frame up, rx_main.cpp
+            if (!link_takes_data) sx_serial.discard();
+            for (uint8_t n = 0; n < 66 && sx_serial.available(); n++) link_data += sx_serial.getc();
+        }
         rxcli.Do(!tx_heard);
         if (!rxcli.Active()) { mavlink.Do(); msp.Do(); }
     }
@@ -102,6 +113,7 @@ static void start(uint8_t mode)
     mavlink.Init(); rxcli.Init(); msp.Init();
     run(false, 10);
     port.out.clear();
+    link_data.clear();
 }
 
 static void send(uint16_t cmd, uint8_t conf, float p1, float p2, float p3, float p4, float p7)
@@ -170,15 +182,43 @@ int main(void)
         run(false, 1500);
         CHECK(bootloader_cnt == 0, "%s: the second command alone does nothing", n);
 
+        // with a Tx heard, as the tool asks it: a second of silence before each question
+        for (uint32_t cycle : { 9, 20, 120, 560 }) for (bool takes : { true, false }) {
+            cycle_ms = cycle; link_takes_data = takes;
+            start(mode);
+            port.in.insert(port.in.end(), 60, '\x55'); // what the wrong baud rates before left
+            run(true, 1000);
+            send_reboot(1);
+            run(true, 1000);
+            bool who = (acked(246) == 1234321 && bootloader_cnt == 0);
+            send_reboot(2);
+            run(true, cycle + 5);
+            bool told = (acked(246) == 1234321 && bootloader_cnt == 0);
+            run(true, 1100);
+            CHECK(who && told && bootloader_cnt == 1, "%s: with a Tx heard too, %u ms a cycle%s", n, (unsigned)cycle, takes ? "" : ", data not taken");
+        }
+        cycle_ms = 20; link_takes_data = true;
+
         start(mode);
+        send_unlock();
+        run(true, 1500);
+        CHECK(acked(31010) == 0 && !rxcli.Active(), "%s: but not the settings session", n);
+
+        if (!mav) { // the same commands inside a stream are its data
+            start(mode);
+            for (uint8_t i = 0; i < 20; i++) {
+                port.in.insert(port.in.end(), 40, 'x');
+                send_reboot(i < 10 ? 1 : 2);
+                run(true, 100);
+            }
+            CHECK(bootloader_cnt == 0 && port.out.find("\xfd") == std::string::npos, "%s: inside a stream they do nothing", n);
+        }
         if (mode == SERIAL_LINK_MODE_TRANSPARENT) {
-            send_reboot(1); send_reboot(2);
-            size_t bytes = port.in.size();
-            run(true, 1500);
-            CHECK(bootloader_cnt == 0 && port.in.size() == bytes && port.out.empty(), "%s: with a Tx heard the bytes are data, untouched", n);
-        } else {
-            send_reboot(1); run(true, 5); send_reboot(2); run(true, 1500);
-            CHECK(bootloader_cnt == (mav ? 1 : 0), "%s: with a Tx heard %s", n, mav ? "it restarts too, as before" : "it is not even looked at");
+            start(mode);
+            std::string sent;
+            for (int i = 0; i < 3000; i++) { char c = (char)(i * 31 + (i >> 8)); sent += c; port.in.push_back(c); if (!(i % 50)) run(true, 20 + i % 700); }
+            run(true, 2000);
+            CHECK(link_data == sent, "%s: 3000 bytes with pauses go through as they are", n);
         }
 
         start(mode);
