@@ -23,23 +23,30 @@
 volatile bool doPostReceive;
 
 uint16_t CLOCK_PERIOD_10US; // does not change while isr is enabled, so no need for volatile
-uint16_t CLOCK_SHIFT_10US; // from the frame to doPostReceive and the reply: 1 ms, plus this receiver's slot
+uint16_t CLOCK_SHIFT_10US; // from the frame's end to doPostReceive and the reply: RX_ANSWER_US, plus this receiver's slot
+volatile uint16_t clock_mark_10us; // when a radio's interrupt came last
+volatile uint16_t clock_wait_10us; // the next doPostReceive alone comes so much later
 
 
 //-------------------------------------------------------
 // Rx Clock ISR
 //-------------------------------------------------------
 
+// from the radios' interrupts: the frame ended now, however long the main loop takes to read it
+static inline void rxclock_mark(void) { clock_mark_10us = CLOCK_TIMx->CNT; }
+
+
 IRQHANDLER(
 void CLOCK_IRQHandler(void)
 {
     if (LL_TIM_IsActiveFlag_CC1(CLOCK_TIMx)) { // this is at about when RX was or was supposed to be received
         LL_TIM_ClearFlag_CC1(CLOCK_TIMx);
-        CLOCK_TIMx->CCR3 = CLOCK_TIMx->CCR1 + CLOCK_SHIFT_10US; // next doPostReceive
+        CLOCK_TIMx->CCR3 = CLOCK_TIMx->CCR1 + CLOCK_SHIFT_10US + clock_wait_10us; // next doPostReceive
+        clock_wait_10us = 0;
         CLOCK_TIMx->CCR1 = CLOCK_TIMx->CCR1 + CLOCK_PERIOD_10US; // next tick
         //LED_GREEN_ON;
     }
-    if (LL_TIM_IsActiveFlag_CC3(CLOCK_TIMx)) { // this is 1 ms after RX was or was supposed to be received
+    if (LL_TIM_IsActiveFlag_CC3(CLOCK_TIMx)) { // this is so much after RX was or was supposed to be received
         LL_TIM_ClearFlag_CC3(CLOCK_TIMx);
         doPostReceive = true;
     }
@@ -57,6 +64,8 @@ class tRxClock
     void SetPeriod(uint16_t period_ms);
     void SetShift(uint32_t shift_us);
     void Reset(void);
+    void Heard(int32_t late_us, bool nominal = false);
+    void Wait(int32_t us) { clock_wait_10us = us / 10; } // the next frame may end so much later than the nominal one
 
     void init_isr_off(void);
     void enable_isr(void);
@@ -68,6 +77,7 @@ void tRxClock::Init(uint16_t period_ms, uint32_t shift_us)
     CLOCK_PERIOD_10US = period_ms * 100; // frame rate in units of 10us
     CLOCK_SHIFT_10US = shift_us / 10;
     doPostReceive = false;
+    clock_wait_10us = 0;
 
     init_isr_off();
     enable_isr();
@@ -88,14 +98,30 @@ void tRxClock::SetShift(uint32_t shift_us)
 
 void tRxClock::Reset(void)
 {
+    clock_mark_10us = CLOCK_TIMx->CNT;
+    Heard(0);
+}
+
+
+// a frame ended at the mark, late_us before one of half a cycle would have: the clock counts from that nominal end,
+// where the next frame is due a period later. The answer goes at once, or with nominal it waits for that end too
+void tRxClock::Heard(int32_t late_us, bool nominal)
+{
     if (!CLOCK_PERIOD_10US) while(1){}
+
+    int32_t late_10us = late_us / 10;
 
     __disable_irq();
     uint32_t CNT = CLOCK_TIMx->CNT; // works for both 16 and 32 bit timer
-    CLOCK_TIMx->CCR1 = CNT + CLOCK_PERIOD_10US;
-    CLOCK_TIMx->CCR3 = CNT + CLOCK_SHIFT_10US;
+    uint16_t since_10us = (uint16_t)CNT - clock_mark_10us;
+    int32_t answer_10us = (int32_t)CLOCK_SHIFT_10US + ((nominal) ? late_10us : 0) - since_10us;
+    if (answer_10us < 2) answer_10us = 2; // it is due already: a compare in the past would not come
+    CLOCK_TIMx->CCR1 = CNT - since_10us + late_10us + CLOCK_PERIOD_10US;
+    CLOCK_TIMx->CCR3 = CNT + answer_10us;
     LL_TIM_ClearFlag_CC1(CLOCK_TIMx); // important to do
     LL_TIM_ClearFlag_CC3(CLOCK_TIMx);
+    clock_wait_10us = 0;
+    doPostReceive = false; // a frame that came at the last moment: its own is still to come
     __enable_irq();
 }
 

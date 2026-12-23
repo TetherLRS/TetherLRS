@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-  import { BANDS, MODES, SCHEMES, SPLITS } from '$lib/device/cli-parse';
+  import { BANDS, MODES, SCHEMES } from '$lib/device/cli-parse';
   import RxList from './RxList.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { app, statsPage } from '$lib/app.svelte';
@@ -93,7 +93,7 @@
   const region = $derived(app.param('Region')?.text);
   const last = $derived(app.stats.findLast((s) => s !== undefined));
   const lanes = $derived(last?.lanes === 2 ? ', two lanes' : last?.lanes === 1 ? ', one frame on both radios' : '');
-  const runs = $derived(last?.scheme !== undefined ? `${SCHEMES[last.scheme] ?? '?'}${lanes}, ${SPLITS[last.split ?? 0] ?? '?'}` : app.param('Radio Scheme')?.text);
+  const runs = $derived(last?.scheme !== undefined ? `${SCHEMES[last.scheme] ?? '?'}${lanes}` : app.param('Radio Scheme')?.text);
   // Mode = auto: the mode in use beside it, from the stream, and with RF Band 2 the band in use
   const inUse = $derived(
     app.param('Mode')?.text === 'Auto' && last?.mode !== undefined

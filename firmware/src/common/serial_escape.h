@@ -69,6 +69,7 @@ class tSerialEscapeCore
     bool DataAvailable(void) { return (fifo.Available() > 0); }
     uint16_t DataBytesAvailable(void) { return fifo.Available(); }
     char DataGetc(void) { return fifo.Get(); }
+    uint16_t DataGetbuf(uint8_t* const buf, uint16_t len_max) { return fifo.GetBuf(buf, len_max); }
     void DataFlush(void) { fifo.Flush(); }
 
   private:
@@ -118,8 +119,10 @@ class tSerialEscapeDataPort : public tSerialBase
     bool full(void) override { return serial_escape.uart->full(); }
     // while the CLI has the port, data from the link is dropped, as SiK does in AT mode
     void putbuf(uint8_t* const buf, uint16_t len) override { if (!serial_escape.IsCommand()) serial_escape.uart->putbuf(buf, len); }
+    uint16_t tx_room(void) override { return serial_escape.uart->tx_room(); }
     bool available(void) override { return serial_escape.core.DataAvailable(); }
     char getc(void) override { return serial_escape.core.DataGetc(); }
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) override { return serial_escape.core.DataGetbuf(buf, len_max); }
     void flush(void) override { serial_escape.core.DataFlush(); serial_escape.uart->flush(); }
     uint16_t bytes_available(void) override { return serial_escape.core.DataBytesAvailable(); }
 };
@@ -131,6 +134,7 @@ class tSerialEscapeComPort : public tSerialBase
     void SetBaudRate(uint32_t baud) override {} // the CLI runs at the data baud rate, as SiK's AT mode
     bool full(void) override { return serial_escape.uart->full(); }
     void putbuf(uint8_t* const buf, uint16_t len) override { if (serial_escape.IsCommand()) serial_escape.uart->putbuf(buf, len); }
+    uint16_t tx_room(void) override { return serial_escape.uart->tx_room(); }
     bool available(void) override { return serial_escape.IsCommand() && serial_escape.uart->available(); }
     char getc(void) override { return serial_escape.IsCommand() ? serial_escape.uart->getc() : '\0'; }
     void flush(void) override {}

@@ -69,25 +69,78 @@ typedef enum {
 // TX routines
 //-------------------------------------------------------
 
-IRAM_ATTR void uartb_putbuf(uint8_t* buf, uint16_t len)
+#if UARTB_TXBUFSIZE > 0
+// What goes out waits here, and the hardware's 128 bytes are filled up from it with every write and each millisecond.
+// The ESP8266 core has no queue at all: more than those 128 bytes held the main loop up, the frame after it went out
+// late and was lost, one in two (measured on an ESP8285). The ESP32's driver has one, but cannot tell what still fits.
+static uint8_t uartb_txbuf[UARTB_TXBUFSIZE];
+static uint16_t uartb_txwrite = 0;
+static uint16_t uartb_txread = 0;
+
+
+void uartb_tx_poll(void)
 {
-    UARTB_SERIAL_NO.write((uint8_t*)buf, len);
+    while (uartb_txread != uartb_txwrite) {
+        int room = UARTB_SERIAL_NO.availableForWrite() - 1; // for the last one the ESP8266 core would wait
+        if (room <= 0) return;
+        uint16_t len = ((uartb_txwrite > uartb_txread) ? uartb_txwrite : UARTB_TXBUFSIZE) - uartb_txread;
+        if (len > room) len = room;
+        UARTB_SERIAL_NO.write(&uartb_txbuf[uartb_txread], len);
+        uartb_txread = (uartb_txread + len) & (UARTB_TXBUFSIZE - 1);
+    }
 }
 
 
-IRAM_ATTR uint16_t uartb_tx_notfull(void)
+uint16_t uartb_tx_room(void)
 {
-    return 1; // fifo not full
+    return (uartb_txread - uartb_txwrite - 1) & (UARTB_TXBUFSIZE - 1);
 }
 
 
-IRAM_ATTR void uartb_tx_flush(void)
+// what finds no room waits for it, uartb_tx_room() tells before
+void uartb_putbuf(uint8_t* buf, uint16_t len)
 {
-#ifdef ESP32
-    // flush of tx buffer not available
-#elif defined ESP8266
-    UARTB_SERIAL_NO.flush();
+    for (uint16_t i = 0; i < len; i++) {
+        uint16_t next = (uartb_txwrite + 1) & (UARTB_TXBUFSIZE - 1);
+        while (next == uartb_txread) {
+            if (!UARTB_SERIAL_NO) return; // not started, it never empties
+            uartb_tx_poll();
+        }
+        uartb_txbuf[uartb_txwrite] = buf[i];
+        uartb_txwrite = next;
+    }
+    uartb_tx_poll();
+}
+
+#else
+
+void uartb_tx_poll(void) {}
+
+
+uint16_t uartb_tx_room(void)
+{
+    int room = UARTB_SERIAL_NO.availableForWrite();
+    return (room > 0) ? room : 0;
+}
+
+
+void uartb_putbuf(uint8_t* buf, uint16_t len)
+{
+    UARTB_SERIAL_NO.write(buf, len);
+}
+
 #endif
+
+
+uint16_t uartb_tx_notfull(void)
+{
+    return 1; // uartb_putbuf() waits
+}
+
+
+void uartb_tx_flush(void)
+{
+    // what is queued goes out by itself
 }
 
 
@@ -131,7 +184,7 @@ char uartb_getc(void)
 }
 
 
-void uartb_getbuf(char* buf, uint16_t len)
+void uartb_getbuf(uint8_t* buf, uint16_t len)
 {
     while (len--) *(buf++) = uartb_getc();
 }
@@ -159,15 +212,12 @@ uint16_t uartb_rx_available(void)
 
 #else
 
-void uartb_rx_poll(void) {} // the ESP8266 core drops what finds no room by itself
-
-
 IRAM_ATTR char uartb_getc(void)
 {
     return (char)UARTB_SERIAL_NO.read();
 }
 
-IRAM_ATTR void uartb_getbuf(char* buf, uint16_t len)
+IRAM_ATTR void uartb_getbuf(uint8_t* buf, uint16_t len)
 {
     UARTB_SERIAL_NO.readBytes(buf, len);
 }
@@ -194,17 +244,27 @@ IRAM_ATTR uint16_t uartb_rx_available(void)
 #endif
 
 
+// each millisecond from the main loop
+void uartb_poll(void)
+{
+#ifdef ESP32
+    uartb_rx_poll(); // the ESP8266 core drops by itself what finds no room
+#endif
+    uartb_tx_poll();
+}
+
+
 //-------------------------------------------------------
 // INIT routines
 //-------------------------------------------------------
-// Note: ESP32 has a hardware fifo for tx, which is 128 bytes in size. However, MAVLink messages
-// can be larger than this, and data would thus be lost when put only into the fifo. It is therefore
-// crucial to set a Tx buffer size of sufficient size. setTxBufferSize() is not available for ESP82xx.
-
 void _uartb_initit(uint32_t baud, UARTPARITYENUM parity, UARTSTOPBITENUM stopbits)
 {
+#if UARTB_TXBUFSIZE > 0
+    uartb_txread = uartb_txwrite;
+#endif
+
 #ifdef ESP32
-    UARTB_SERIAL_NO.setTxBufferSize(UARTB_TXBUFSIZE);
+    UARTB_SERIAL_NO.setTxBufferSize(0); // only the hardware's, the queue is ours
     UARTB_SERIAL_NO.setRxBufferSize(UARTB_RXBUFSIZE);
 
     uint32_t config = SERIAL_8N1;

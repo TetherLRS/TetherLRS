@@ -27,30 +27,24 @@ const tSxLoraConfiguration Sx128xLoraConfiguration[] = {
       .Bandwidth = SX1280_LORA_BW_800,
       .CodingRate = SX1280_LORA_CR_LI_4_5,
       .PreambleLength = 12,
-      .HeaderType = SX1280_LORA_HEADER_DISABLE,
       .CrcEnabled = SX1280_LORA_CRC_DISABLE,
       .InvertIQ = SX1280_LORA_IQ_NORMAL,
-      .TimeOverAir = 7892,
       .ReceiverSensitivity = -105,
     },
     { .SpreadingFactor = SX1280_LORA_SF6, // 2.4 GHz, 50 Hz
       .Bandwidth = SX1280_LORA_BW_800,
       .CodingRate = SX1280_LORA_CR_LI_4_5,
       .PreambleLength = 12,
-      .HeaderType = SX1280_LORA_HEADER_DISABLE,
       .CrcEnabled = SX1280_LORA_CRC_DISABLE,
       .InvertIQ = SX1280_LORA_IQ_NORMAL,
-      .TimeOverAir = 13418,
       .ReceiverSensitivity = -108,
     },
     { .SpreadingFactor = SX1280_LORA_SF7, // 2.4 GHz, 50 Hz
       .Bandwidth = SX1280_LORA_BW_800,
       .CodingRate = SX1280_LORA_CR_LI_4_5,
       .PreambleLength = 12,
-      .HeaderType = SX1280_LORA_HEADER_DISABLE,
       .CrcEnabled = SX1280_LORA_CRC_DISABLE,
       .InvertIQ = SX1280_LORA_IQ_NORMAL,
-      .TimeOverAir = 23527,
       .ReceiverSensitivity = -112,
     }
 };
@@ -62,9 +56,8 @@ const tSxFlrcConfiguration Sx128xFlrcConfiguration[] = { // 2.4 GHz, 111 Hz FLRC
       .AGCPreambleLength = SX1280_FLRC_PREAMBLE_LENGTH_32_BITS,
       .SyncWordLength = SX1280_FLRC_SYNCWORD_LEN_P32S,
       .SyncWordMatch = SX1280_FLRC_SYNCWORD_MATCH_1,
-      .PacketType = SX1280_FLRC_PACKET_TYPE_FIXED_LENGTH,
+      .PacketType = SX1280_FLRC_PACKET_TYPE_VARIABLE_LENGTH,
       .CrcLength = SX1280_FLRC_CRC_DISABLE,
-      .TimeOverAir = 2383,
       .ReceiverSensitivity = -104,
     }
 };
@@ -111,7 +104,7 @@ class Sx128xDriverCommon : public Sx128xDriverBase
                             config->CodingRate);
 
         SetPacketParams(config->PreambleLength,
-                        config->HeaderType,
+                        header_type(),
                         frame_len,
                         config->CrcEnabled,
                         config->InvertIQ);
@@ -212,37 +205,20 @@ class Sx128xDriverCommon : public Sx128xDriverBase
 
     //-- these are the API functions used in the loop
 
-    // the frame length of the direction coming up: the Link Split profiles differ per direction
-    void SetFrameLength(uint8_t len)
+    // returns how long it is, at most len_max
+    uint8_t ReadFrame(uint8_t* const data, uint8_t len_max)
     {
-        if (len == frame_len) return;
-        frame_len = len;
-        if (!gconfig) return;
-        if (gconfig->modeIsLora()) {
-            if (lora_configuration) SetPacketParams(lora_configuration->PreambleLength, lora_configuration->HeaderType, frame_len, lora_configuration->CrcEnabled, lora_configuration->InvertIQ);
-        } else {
-            if (flrc_configuration) SetPacketParamsFLRC(flrc_configuration->AGCPreambleLength, flrc_configuration->SyncWordLength, flrc_configuration->SyncWordMatch, flrc_configuration->PacketType, frame_len, flrc_configuration->CrcLength);
-        }
-    }
-
-    void ReadFrame(uint8_t* const data, uint8_t len)
-    {
-/*        uint8_t rxStartBufferPointer;
-        uint8_t rxPayloadLength;
-
-        // rxPayloadLength is always 0 if no header
-        GetRxBufferStatus(&rxPayloadLength, &rxStartBufferPointer);
-        // if one wants it, it could be obtained from what had been set
-        // rxPayloadLength = ReadRegister(SX1280_REG_PayloadLength);
-        ReadBuffer(rxStartBufferPointer, data, len); */
-
-        // rxPayloadLength is always 0 if no header
-        // it seems that rxStartBufferPointer is always 0, so we assume that
+        uint8_t len = frame_len;
+        uint8_t start; // always 0
+        if (!gconfig->FrameLenFixed) GetRxBufferStatus(&len, &start);
+        if (len > len_max) len = len_max;
         ReadBuffer(0, data, len);
+        return len;
     }
 
     void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
     {
+        set_frame_len(len);
         WriteBuffer(0, data, len);
         ClearIrqStatus(SX1280_IRQ_ALL);
         SetTx(SX1280_PERIODBASE_62p5_US, tmo_ms*16); // 0 = no timeout, if a Tx timeout occurs we have a serious problem
@@ -250,6 +226,7 @@ class Sx128xDriverCommon : public Sx128xDriverBase
 
     void SetToRx(void)
     {
+        set_frame_len(gconfig->FrameLenMax);
         uint16_t tmo_ms = 0;
         ClearIrqStatus(SX1280_IRQ_ALL);
         SetRx(SX1280_PERIODBASE_62p5_US, tmo_ms*16); // 0 = no timeout
@@ -310,16 +287,6 @@ class Sx128xDriverCommon : public Sx128xDriverBase
         }
     }
 
-    // cumbersome to calculate in general, so use hardcoded for a specific settings
-    uint32_t TimeOverAir_us(void)
-    {
-        if (!gconfig) return 0; // should not happen in practice
-
-        if (lora_configuration == nullptr && flrc_configuration == nullptr) _config_calc(); // ensure it is set
-
-        return (((gconfig->modeIsLora()) ? lora_configuration->TimeOverAir : flrc_configuration->TimeOverAir) * frame_len) / FRAME_TX_RX_LEN; // the tables hold the 91 byte frame, the fixed preamble makes this a few percent off
-    }
-
     int16_t ReceiverSensitivity_dbm(void)
     {
         if (!gconfig) return 0; // should not happen in practice
@@ -342,6 +309,21 @@ class Sx128xDriverCommon : public Sx128xDriverBase
     tSxGlobalConfig* gconfig;
 
   private:
+    uint8_t header_type(void) { return (gconfig->FrameLenFixed) ? SX1280_LORA_HEADER_DISABLE : SX1280_LORA_HEADER_ENABLE; }
+
+    // every frame tells its own length, in the packet's header; only the 19 Hz 7x mode has none, all its frames are
+    // equally long. For receiving it is the longest one
+    void set_frame_len(uint8_t len)
+    {
+        if (len == frame_len) return;
+        frame_len = len;
+        if (gconfig->modeIsLora()) {
+            if (lora_configuration) SetPacketParams(lora_configuration->PreambleLength, header_type(), frame_len, lora_configuration->CrcEnabled, lora_configuration->InvertIQ);
+        } else {
+            if (flrc_configuration) SetPacketParamsFLRC(flrc_configuration->AGCPreambleLength, flrc_configuration->SyncWordLength, flrc_configuration->SyncWordMatch, flrc_configuration->PacketType, frame_len, flrc_configuration->CrcLength);
+        }
+    }
+
     const tSxLoraConfiguration* lora_configuration;
     uint8_t frame_len = FRAME_TX_RX_LEN; // what the packet params hold
     const tSxFlrcConfiguration* flrc_configuration;

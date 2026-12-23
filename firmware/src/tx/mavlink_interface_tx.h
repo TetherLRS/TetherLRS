@@ -77,8 +77,7 @@ class tTxMavlink
     void LinkRestarted(void); // the payloads start over, the compression is the mode's
 
     void putbuf(uint8_t slot, uint8_t* const buf, uint16_t len);
-    bool available(void);
-    uint8_t getc(void);
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) { return fifo_link_out.GetBuf(buf, len_max); }
     void flush(void);
 
   private:
@@ -328,7 +327,7 @@ if (!do_router()) {
                 fmav_router_handle_message(1, &result);
                 if (fmav_router_send_to_link(1)) {} // DO NOT REFLECT, SO THIS MUST NEVER HAPPEN !!
                 if (fmav_router_send_to_link(2)) {
-                    ser2->putbuf(buf_ser_in, result.frame_len);
+                    ser2->putmsg(buf_ser_in, result.frame_len);
                 }
                 if (result.res == FASTMAVLINK_PARSE_RESULT_OK) {
                     fmav_frame_buf_to_msg(&msg_buf, &result, buf_ser_in); // requires RESULT_OK
@@ -348,7 +347,7 @@ if (!do_router()) {
             if (fmav_parse_and_check_to_frame_buf(&result, buf_ser2_in, &status_ser2_in, c)) {
                 fmav_router_handle_message(2, &result);
                 if (fmav_router_send_to_link(1)) {
-                    ser->putbuf(buf_ser2_in, result.frame_len);
+                    ser->putmsg(buf_ser2_in, result.frame_len);
                 }
                 if (fmav_router_send_to_link(2)) {} // DO NOT REFLECT, SO THIS MUST NEVER HAPPEN !!
                 if (result.res == FASTMAVLINK_PARSE_RESULT_OK) {
@@ -394,15 +393,15 @@ fmav_result_t result;
 
 if (!do_router()) {
             // without router
-            ser->putbuf(buf_link_in, result.frame_len);
+            ser->putmsg(buf_link_in, result.frame_len);
 } else {
             // with router
             fmav_router_handle_message(0, &result);
             if (fmav_router_send_to_link(1)) {
-                ser->putbuf(buf_link_in, result.frame_len);
+                ser->putmsg(buf_link_in, result.frame_len);
             }
             if (fmav_router_send_to_link(2)) {
-                ser2->putbuf(buf_link_in, result.frame_len);
+                ser2->putmsg(buf_link_in, result.frame_len);
             }
             if (fmav_router_send_to_link(0)) {} // DO NOT REFLECT, SO THIS MUST NEVER HAPPEN !!
 } // end if(do_router())
@@ -451,9 +450,9 @@ void tTxMavlink::send_msg_serial_out(void)
 
     uint16_t len = fmav_msg_to_frame_buf(_buf, &msg_buf);
 
-    ser->putbuf(_buf, len);
+    ser->putmsg(_buf, len);
 
-    if (ser2) ser2->putbuf(_buf, len);
+    if (ser2) ser2->putmsg(_buf, len);
 }
 
 
@@ -464,18 +463,6 @@ void tTxMavlink::putbuf(uint8_t slot, uint8_t* const buf, uint16_t len)
     fifo_link_in.Put(slot);
     fifo_link_in.Put(len);
     fifo_link_in.PutBuf(buf, len);
-}
-
-
-bool tTxMavlink::available(void)
-{
-    return fifo_link_out.Available();
-}
-
-
-uint8_t tTxMavlink::getc(void)
-{
-    return fifo_link_out.Get();
 }
 
 
@@ -976,17 +963,17 @@ sx_serial:
   serial  o --\ :                  RxLinkMode
   serial2 o ---\:                      :
   wbridge o --- o <=====> transp. o --\:
-  com     o ---/          msp     o -- o  sx_serial  ---> sx_serial.available() ---> transmit ~~~>
+  com     o ---/          msp     o -- o  sx_serial  ---> sx_serial.getbuf()    ---> transmit ~~~>
                           mavlink o --/                   sx_serial.putc()
-                                                     <--- sx_serial.getc()      <--- receive <~~~
+                                                     <--- sx_serial.putbuf()    <--- receive <~~~
 
 mavlink (without router):
 
             TxSerialPort
   serial  o --\ :
   serial2 o ---\:
-  wbridge o --- o <====> o mavlink  ---> fifo_link_out ---> available(), getc() ---> sx_serial
-  com     o ---/                    <--- fifo_link_in  <--- getc()              <---
+  wbridge o --- o <====> o mavlink  ---> fifo_link_out ---> getbuf()            ---> sx_serial
+  com     o ---/                    <--- fifo_link_in  <--- putbuf()            <---
 
   Do:
     ser->available()  --->  parse&check  --->  msg_to_buf(X)
@@ -994,11 +981,10 @@ mavlink (without router):
                             status_serial_in
 
   read serialport, send fifo_link_in:
-    available():  fifo_link_out.Available()
-    getc()        fifo_link_out.Get()
+    getbuf():     fifo_link_out.GetBuf()
 
   read link, send serialport:
-    putc():       parse&check(X)  --->  but_to_msg(), msgtobuf(), ser->putbuf()
+    putc():       parse&check(X)  --->  but_to_msg(), msgtobuf(), ser->putmsg()
                   buf_link_in
                   status_link_in
 */

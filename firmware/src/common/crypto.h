@@ -17,15 +17,21 @@ Key handling:
 - the keys of a session: the Tx draws a random at start for the frames it sends (one key for every receiver of
   the group) and a random for each receiver when it (re)connects it, for the frames that receiver sends. Both go to
   the receiver in GET_RX_SETUPDATA_STARTUP, encrypted and authenticated with the static key (12-byte random nonce,
-  8-byte MAC). The receiver takes them whenever they change, so a restarted Tx re-keys it and a restarted receiver
-  gets a fresh key of its own: no nonce is ever used twice under one key.
-- depending on the privacy level, the nonce is 3 or 4 bytes, and a mac for authentication is 0, 3, or 8 bytes
-- replay attacks can be prevented by requiring the nonce to monotonously increase (not yet implemented)
+  8-byte MAC).
+- the receiver takes new keys only from a STARTUP that names the random it asked with last (RX_HELLO), and draws
+  another one then: a STARTUP recorded earlier is worth nothing, so an old key never comes back and no nonce is ever
+  used twice under one key. A Tx that hears nobody (Downlink off) cannot know that random: its STARTUP says so, and a
+  receiver takes it only while it has no link.
+- every frame has a nonce of its own, also when its data goes out again, and with a MAC a nonce that is not above the
+  last one is refused: a recorded frame is worth nothing either. A STARTUP tells the count the Tx is at, for the
+  receiver that comes back under a key the Tx used all along.
+- a frame is sealed as in NaCl's secretbox: the first 32 bytes of the key stream are the MAC's key, the data takes
+  the ones after them. The MAC covers the header, the nonce and the encrypted data.
 - privacy levels
     off: nothing
-    level 1: only encryption                       only payload  (3 bytes nonce, no authentication, no replay attack prevention)
-    level 2: encryption + authentication           payload       (3 bytes nonce, 3 bytes mac)
-    level 3: stronger encryption + authentication  payload       (4 bytes nonce, 8 bytes mac)
+    level 1: only encryption                       (3 bytes nonce, no authentication, old frames are not refused)
+    level 2: encryption + authentication           (3 bytes nonce, 3 bytes mac)
+    level 3: stronger encryption + authentication  (4 bytes nonce, 8 bytes mac)
 */
 //*******************************************************
 #ifndef CRYPTO_H
@@ -36,15 +42,16 @@ Key handling:
 #include <inttypes.h>
 
 
-#define CRYPTO_STARTUP_RANDOM_BUF_LEN  36 // two 8-byte randoms, the 12-byte nonce and the 8-byte mac
+#define CRYPTO_STARTUP_LEN    48 // three 8-byte randoms, the 4-byte count, the 12-byte nonce and the 8-byte mac
+#define CRYPTO_HELLO_ONE_WAY  UINT64_MAX // in the place of the receiver's random: the Tx cannot hear it
 #define CRYPTO_NONCE_MAX_LEN  12 // maximum length of nonce and mac
 #define CRYPTO_SLOT_NUM  4 // receivers a Tx holds a receive key for; the same on both roles, this header is one TU's view
-#define CRYPTO_TX_RING_NUM  8 // transmit keys kept with their highest nonce, so a replayed STARTUP cannot reset one
 
 typedef enum {
     CRYPTO_STARTUP_REFUSED = 0, // its MAC did not hold: not from the Tx, or for another slot
-    CRYPTO_STARTUP_SAME, // the keys held already, the counter goes on
-    CRYPTO_STARTUP_NEW_KEY, // a new transmit key
+    CRYPTO_STARTUP_ASK, // it does not name this receiver's random: an old one, or the Tx does not know it yet
+    CRYPTO_STARTUP_SAME, // the keys held already, the counters go on
+    CRYPTO_STARTUP_NEW_KEYS,
 } CRYPTO_STARTUP_ENUM;
 
 
@@ -56,8 +63,6 @@ class tCrypto
         RX,
     } ROLE_ENUM;
 
-    tCrypto(void); // once, at power up: what Init(), run at every restart of the controller, must not forget
-
     void Init(
         uint8_t role,
         char* const bind_phrase, uint8_t tx_uid[12], uint64_t tx_random,
@@ -66,8 +71,9 @@ class tCrypto
     void Restart(void); // the session's secrets go, the static ones stay: the link starts again
     void SetTransmitKey(uint64_t random); // the key of the frames this side sends
     void SetReceiveKey(uint8_t slot, uint64_t random); // the key of the frames received from that slot, the Rx uses slot 0
-    void EncryptSessionRandoms(uint8_t* const buf36, uint8_t slot, uint64_t startup_random, uint64_t bind_random); // Tx only
-    uint8_t SetSessionKeysFromEncryptedBuf(uint8_t* const buf36, uint8_t slot); // Rx only, CRYPTO_STARTUP_ENUM
+    void SealStartup(uint8_t* const buf48, uint8_t slot, uint64_t hello, uint64_t startup_random, uint64_t bind_random); // Tx only
+    uint8_t OpenStartup(uint8_t* const buf48, uint8_t slot, bool linked); // Rx only, CRYPTO_STARTUP_ENUM
+    uint64_t Hello(const uint32_t noise[4]); // Rx only: the random its next STARTUP has to name; noise for a new one
 
     bool ValidKeys(uint8_t slot = 0);
     bool SessionKeys(void) { return !_privacy_level || (_key_tx_set && _key_rx_set[0]); } // Rx: both, from a STARTUP
@@ -76,9 +82,11 @@ class tCrypto
     bool IsAuthenticated(void) { return (_privacy_level >= 2); }
     uint16_t NonceLen(void);
     bool NonceRunsOut(void); // a 3 byte nonce nears its wrap under this transmit key, which has to change
-    void Encrypt(void* const header, uint8_t header_len, void* const data, uint8_t len);
-    void RecalculateMac(void* const header, uint8_t header_len, void* const data, uint8_t len);
-    bool Decrypt(uint8_t slot, void* const header, uint8_t header_len, void* const data, uint8_t len);
+
+    // buf: the header the MAC covers, the room for MAC and nonce (NonceLen()), the data; all in place
+    // lane: which of two bonded radios, a frame of one is refused as the other's
+    void Seal(uint8_t lane, uint8_t* const buf, uint8_t header_len, uint8_t data_len);
+    bool Open(uint8_t slot, uint8_t lane, uint8_t* const buf, uint8_t header_len, uint8_t data_len);
 
     uint64_t SessionRandom(void) { return (_key_rx_set[0]) ? _receive_random[0] : 0; } // Rx only, only for reporting, no function
 
@@ -103,13 +111,8 @@ class tCrypto
     bool _key_tx_set;
     uint32_t _nonce_u32;
 
-    // the transmit keys used this session, each with the highest nonce it reached: a replayed STARTUP that switches
-    // back to one of them continues its count instead of starting over, so the keystream is never reused
-    uint64_t _tx_ring_random[CRYPTO_TX_RING_NUM];
-    uint32_t _tx_ring_nonce[CRYPTO_TX_RING_NUM];
-    uint8_t _tx_ring_next;
-    void _tx_ring_store(void); // keep the current key's high-water before it is left
-    bool _tx_ring_restore(uint64_t random, uint32_t* const nonce); // a key seen before: its high-water
+    uint64_t _hello;
+    uint32_t _hello_count;
 
     uint64_t _receive_random[CRYPTO_SLOT_NUM];
     uint8_t _key_rx[CRYPTO_SLOT_NUM][32];
@@ -118,12 +121,9 @@ class tCrypto
 
     void _derive_key(uint8_t key[32], uint64_t random);
 
-    void _encrypt_it(uint8_t* const header, uint8_t header_len, uint8_t* const data, uint8_t len);
-    void _remac_it(uint8_t* const header, uint8_t header_len, uint8_t* const data, uint8_t len);
-    bool _decrypt_it(uint8_t slot, uint8_t* const header, uint8_t header_len, uint8_t* const data, uint8_t len);
-
-    void _crypt_it(const uint8_t key[32], uint8_t* data, uint16_t len, uint8_t nonce[12]);
-    void _mac_it(const uint8_t key[32], uint8_t mac[16], uint8_t* const header, uint8_t header_len, uint8_t* const data, uint16_t len, uint8_t nonce[12], uint8_t nonce_len);
+    void _nonce_set(uint8_t nonce[12], const uint8_t* const nonce_sent, bool from_rx, uint8_t lane);
+    void _key_stream(uint8_t block0[64], const uint8_t key[32], uint8_t nonce[12], uint8_t* const data, uint8_t len);
+    void _mac(uint8_t mac[16], const uint8_t block0[64], const uint8_t* const buf, uint8_t header_len, uint8_t data_len);
 };
 
 

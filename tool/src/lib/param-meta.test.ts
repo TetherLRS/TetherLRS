@@ -17,7 +17,6 @@ describe('which parameters the page shows', () => {
     expect(paramSection('Region')).toBe('link');
     expect(paramSection('Tx Ser Port2')).toBe('ground');
     expect(paramSection('Rx Snd RadioStat')).toBe('air');
-    expect(paramSection('Link Split')).toBe('advanced');
     expect(paramSection('Rx Test')).toBe('advanced');
     expect(paramSection('Rx Count')).toBe('advanced');
     expect(paramSection('Rx Slot')).toBe('advanced');
@@ -32,6 +31,10 @@ describe('the speeds as the list shows them', () => {
     expect(choicesOf('Mode', free)).toEqual(
       opt([4, 'Fast · 4.1 kB/s'], [1, 'Medium · 2.5 kB/s'], [2, 'Long · 1.6 kB/s'], [8, 'Long+ · 1.4 kB/s'], [9, 'XLong · 0.7 kB/s'], [10, 'Auto']),
     );
+  });
+
+  it('tell what the longer frames of Turbo carry', () => {
+    expect(choicesOf('Mode', opt([3, 'Turbo']))).toEqual(opt([3, 'Turbo · 11.2 kB/s']));
   });
 
   it("tell the EU's from the others of the same name by their rate", () => {

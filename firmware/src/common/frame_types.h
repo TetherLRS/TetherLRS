@@ -13,6 +13,7 @@
 
 
 #include <inttypes.h>
+#include "common_conf.h"
 
 
 #ifndef PACKED
@@ -21,51 +22,37 @@
 
 
 //-------------------------------------------------------
-// frames types only
+// what a frame carries
 //-------------------------------------------------------
 
+// two bits of the header, a third one tells which end it is from
 typedef enum {
-    FRAME_TYPE_TX = 0x00,
-    FRAME_TYPE_RX = 0x01,
-    FRAME_TYPE_CMD = 0x02, // these commands use the normal Tx/Rx frames, with repurposed payload however
-    FRAME_TYPE_CMD_ENCRYPTED = 0x03,
-} FRAME_TYPE_ENUM;
+    FRAME_KIND_DATA = 0, // the serial ports' data, a payload of the ARQ
+    FRAME_KIND_CMD, // a command, a payload of the ARQ too
+    FRAME_KIND_EMPTY, // no data: the header alone, with its ack; the ARQ does not count it
+    FRAME_KIND_PLAIN, // the key exchange of the privacy levels, not sealed with the session's keys, not a payload either
+} FRAME_KIND_ENUM;
 
 
 //-------------------------------------------------------
 // normal Tx,Rx frames
 //-------------------------------------------------------
 
-typedef struct
-{
-    uint8_t seq_no;
-    uint8_t ack;
-    int8_t rssi;
-    uint8_t LQ_link; // the Rx's link LQ, what the world gets to see
-    uint8_t LQ_serial;
-    uint8_t antenna;
-    uint8_t transmit_antenna;
-    uint8_t power_code; // Rx: its power index + 1, for the Tx to show
-    uint8_t rx_silent; // Tx: tells the receiver not to transmit
-    // not stats but needed
-    uint8_t tx_fhss_index_band;
-    uint8_t tx_fhss_index;
-    uint8_t link_header; // LINK_HDR_*, when Config.LinkHeader
-} tFrameStats;
+// a frame on air: 2 bytes sync word, 5 bytes status, the length byte in the one mode whose frames all have the same
+// length, the link header where there is one, MAC and nonce with a privacy level, the data, 2 bytes CRC
+#define FRAME_STATUS_LEN        5
+#define FRAME_HEADER_LEN        (2 + FRAME_STATUS_LEN)
+#define FRAME_CRC_LEN           2
+#define FRAME_BODY_MAX          (FRAME_LEN_MAX - FRAME_HEADER_LEN)
+#define FRAME_DATA_MAX          (FRAME_BODY_MAX - FRAME_CRC_LEN)
+#define FRAME_CMD_PAYLOAD_LEN   63 // commands are at most this long: they fit half a cycle, whatever comes before them
 
-
-#define FRAME_TX_RX_HEADER_LEN  7
-// no RC channels: a frame is header, data and CRC, its length that of its direction's Link Split profile
-#define FRAME_PAYLOAD_LEN(frame_len)  ((frame_len) - FRAME_TX_RX_HEADER_LEN - 2) // the data a frame of that length carries
-#define FRAME_PAYLOAD_MAX       FRAME_PAYLOAD_LEN(FRAME_LEN_MAX) // 100
-#define FRAME_CMD_PAYLOAD_LEN   63 // command frames fit the shortest frame of every Link Split, link header included
-
-// the link header: the first payload byte when more than one receiver answers or the radios are bonded, in plain
-// text but under the MAC
-#define LINK_HDR_TX_ACK_MASK    0x0F // Tx: bit s acks the last payload of slot s
-#define LINK_HDR_TX_SLOT_SHIFT  4    // Tx: the slot a command is for, and whose stats the header carries
+// the link header: when more than one receiver answers or the radios are bonded, in plain text but under the MAC
+#define LINK_HDR_TX_ACK_3_MASK  0x07 // Tx: the ack for slot 3, the others are in the status
+#define LINK_HDR_TX_SLOT_SHIFT  4    // Tx: the slot a command is for, and whose stats the status carries
 #define LINK_HDR_SLOT_MASK      0x03
 #define LINK_HDR_RX_SLOT_MASK   0x03 // Rx: the slot it answers in
+#define LINK_HDR_RX_ACK_B_SHIFT 2    // Rx, one frame on both radios: the ack for lane B, 3 bits
 #define LINK_HDR_TX_ALL         0x40 // Tx: a command for every receiver; the slot field names the one whose own settings it carries
 #define LINK_HDR_BOND_SINGLE    0x80 // bonded radios: this frame went out of both, read it as one lane
 
@@ -73,19 +60,36 @@ typedef struct
 PACKED(
 typedef struct
 {
-    uint32_t seq_no : 3;
-    uint32_t ack : 1;
-    uint32_t frame_type : 3;
-    uint32_t spare1 : 1; // was is_32channels
+    uint32_t seq_no : 3; // the number of the payload in it
+    uint32_t ack : 3; // the number of the last payload that arrived
+    uint32_t kind : 2; // FRAME_KIND_ENUM
+    uint32_t from_rx : 1;
     uint32_t antenna : 1;
-    uint32_t rssi_u7 : 7;
-    uint32_t fhss_index_band : 1; // fhss index is for band 0 or 1
-    uint32_t fhss_index : 6; // older versions have set that field to 63
-    uint32_t LQ_serial : 7;
     uint32_t transmit_antenna : 1;
-    uint32_t rx_silent : 1; // TetherLRS: the receiver does not transmit (Tx Downlink off), 0 from an mLRS transmitter
+    uint32_t rssi_u7 : 7;
+    uint32_t LQ_serial : 7;
+    uint32_t : 7;
+    uint32_t : 8;
+}) tFrameStatus; // 5 bytes, what both ends' frames have in common
+
+
+PACKED(
+typedef struct
+{
+    uint32_t seq_no : 3;
+    uint32_t ack : 3;
+    uint32_t kind : 2;
+    uint32_t from_rx : 1;
+    uint32_t antenna : 1;
+    uint32_t transmit_antenna : 1;
+    uint32_t rssi_u7 : 7;
+    uint32_t LQ_serial : 7;
+    uint32_t fhss_index_band : 1; // fhss index is for band 0 or 1
+    uint32_t fhss_index : 6;
+    uint32_t rx_silent : 1; // the receiver does not transmit (Tx Downlink off)
+    uint32_t ack_1 : 3; // several receivers: the acks for slots 1 and 2; one frame on both radios: ack_1 is lane B's
+    uint32_t ack_2 : 3;
     uint32_t spare : 1;
-    uint32_t payload_len : 7;
 }) tTxFrameStatus; // 5 bytes
 
 
@@ -93,39 +97,38 @@ PACKED(
 typedef struct
 {
     uint32_t seq_no : 3;
-    uint32_t ack : 1;
-    uint32_t frame_type : 3;
-    uint32_t power_hi : 1; // TetherLRS: the Rx's power index + 1, 0 = not known (an mLRS receiver); with power_lo
+    uint32_t ack : 3;
+    uint32_t kind : 2;
+    uint32_t from_rx : 1;
     uint32_t antenna : 1;
-    uint32_t rssi_u7 : 7;
-    uint32_t LQ_link : 7; // available only for Rx->Tx frame, not for Tx->Rx
-    uint32_t LQ_serial : 7;
     uint32_t transmit_antenna : 1;
-    uint32_t power_lo : 2;
-    uint32_t payload_len : 7;
+    uint32_t rssi_u7 : 7;
+    uint32_t LQ_serial : 7;
+    uint32_t LQ_link : 7; // the Rx's link LQ, what the world gets to see
+    uint32_t power_code : 3; // the Rx's power index + 1, 0 = not known
+    uint32_t queued : 5; // what the Rx still has to send, in FRAME_QUEUED_UNIT bytes; in an empty frame what did not fit
 }) tRxFrameStatus; // 5 bytes
 
+#define FRAME_QUEUED_UNIT       6 // 31 of them are more than the longest frame
+#define FRAME_QUEUED_MAX        31
 
-//-- Tx Frame ----------
 
+// one type for both directions; the first two bytes stay here, the rest goes on air
 PACKED(
 typedef struct
 {
-    uint16_t sync_word; // 2 bytes
-    tTxFrameStatus status; // 5 bytes
-    uint8_t payload[FRAME_PAYLOAD_MAX + 2]; // the data, the CRC at frame length - 2
-}) tTxFrame; // FRAME_LEN_MAX bytes
+    uint8_t len; // on air, from the sync word to the CRC
+    uint8_t data_len;
+    uint16_t sync_word;
+    union {
+        tFrameStatus status;
+        tTxFrameStatus tx;
+        tRxFrameStatus rx;
+    };
+    uint8_t body[FRAME_BODY_MAX];
+}) tFrame;
 
-
-//-- Rx Frame ----------
-
-PACKED(
-typedef struct
-{
-    uint16_t sync_word; // 2 bytes
-    tRxFrameStatus status; // 5 bytes
-    uint8_t payload[FRAME_PAYLOAD_MAX + 2]; // the data, the CRC at frame length - 2
-}) tRxFrame; // FRAME_LEN_MAX bytes
+#define FRAME_AIR(frame)        ((uint8_t*)(frame) + 2)
 
 
 //-------------------------------------------------------
@@ -152,7 +155,7 @@ typedef struct
     uint8_t Privacy : 4;
     uint8_t Region;
     uint8_t DynPower;
-    uint8_t LinkSplit;
+    uint8_t spare4;
     uint8_t RadioScheme;
     uint32_t CustomFreqKHz;
     uint16_t CustomSpanKHz;
@@ -199,17 +202,19 @@ typedef struct
 
 
 //-------------------------------------------------------
-// Cmd & SetupData frames
-// these are just normal Tx and Rx frames, with special payloads though
+// Commands
+// they are payloads of the normal frames, FRAME_KIND_CMD; the two of the key exchange go in FRAME_KIND_PLAIN
 //-------------------------------------------------------
 // Tx -> Rx
-// CMD_GET_RX_SETUPDATA           only 1 cmd byte                   -> response from Rx with RX_SETUPDATA
-// CMD_GET_RX_SETUPDATA_WRELOAD   only 1 cmd byte                   -> response from Rx with RX_SETUPDATA
-// CMD_GET_RX_SETUPDATA_STARTUP   1 cmd byte + 36 bytes randoms, nonce, MAC -> response from Rx with RX_SETUPDATA
-// CMD_SET_RX_PARAMS              tTxCmdFrameRxParams = 63-12 bytes -> response from Rx with RX_SETUPDATA
-// CMD_STORE_RX_PARAMS            only 1 cmd byte                   -> no response, rx reboots
+// CMD_GET_RX_SETUPDATA           only 1 cmd byte          -> the Rx answers with RX_SETUPDATA
+// CMD_GET_RX_SETUPDATA_WRELOAD   only 1 cmd byte          -> the Rx answers with RX_SETUPDATA
+// CMD_GET_RX_SETUPDATA_STARTUP   1 cmd byte + the session's randoms, sealed: with a privacy level
+//                                -> the Rx answers with RX_SETUPDATA, or with RX_HELLO when they are not an answer to its last one
+// CMD_SET_RX_PARAMS              tTxCmdFrameRxParams      -> the Rx answers with RX_SETUPDATA
+// CMD_STORE_RX_PARAMS            only 1 cmd byte          -> no response, rx reboots
 // Rx -> Tx
-// CMD_RX_SETUPDATA               tRxCmdFrameRxSetupData = 63 bytes
+// CMD_RX_SETUPDATA               tRxCmdFrameRxSetupData
+// CMD_RX_HELLO                   1 cmd byte + the 8 byte random the next STARTUP has to name
 
 typedef enum {
     FRAME_CMD_NONE = 0,
@@ -223,6 +228,7 @@ typedef enum {
     FRAME_CMD_GET_RX_SETUPDATA_WRELOAD, // tx -> rx, reload parameters
     FRAME_CMD_GET_RX_SETUPDATA_STARTUP, // tx -> rx, ask for param & metadata, send session random
     FRAME_CMD_SET_LINK,                 // tx -> rx, Mode = auto: restart with this mode and band (2 bytes), answered with RX_SETUPDATA naming them
+    FRAME_CMD_RX_HELLO,                 // rx -> tx, the random the next STARTUP has to name, so an old one is worth nothing
 } FRAME_CMD_ENUM;
 
 
@@ -250,7 +256,6 @@ typedef struct
 
 
 // send from Rx as response to commands GET_RX_SETUPDATA, SET_RX_PARAMS, GET_RX_SETUPDATA_WRELOAD, GET_RX_SETUPDATA_STARTUP
-// Note: not encrypted, it carries no secret; 64 bytes so that it fits every link split
 PACKED(
 typedef struct
 {
@@ -279,7 +284,6 @@ typedef struct
 
 
 // send from Tx to do SET_RX_PARAMS
-// Note: encryptable, the last 12 bytes are the room for nonce and MAC
 PACKED(
 typedef struct
 {
@@ -293,7 +297,7 @@ typedef struct
     uint8_t Privacy : 4;
     uint8_t Region;
     uint8_t DynPower;
-    uint8_t LinkSplit;
+    uint8_t spare4;
     uint8_t RadioScheme;
     tCmdFrameRxParameters RxParams; // 8 bytes
     uint32_t CustomFreqKHz;
@@ -305,9 +309,7 @@ typedef struct
     uint8_t RxCount;
     uint8_t Band2;
     uint8_t spare3[15];
-    //--
-    uint8_t reserved_for_crypto[12]; // do not use
-}) tTxCmdFrameRxParams; // 63 bytes
+}) tTxCmdFrameRxParams; // 51 bytes
 
 
 // for type casting to get the header

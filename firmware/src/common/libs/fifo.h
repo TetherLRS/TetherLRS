@@ -71,6 +71,18 @@ class tFifo
         return 0;
     }
 
+    // what is there, up to len_max
+    uint16_t GetBuf(void* const buf_out, uint16_t len_max)
+    {
+        uint16_t len = Available();
+        if (len > len_max) len = len_max;
+        for (uint16_t i = 0; i < len; i++) {
+            ((T*)buf_out)[i] = buf[readpos];
+            readpos = (readpos + 1) & (SIZEMASK);
+        }
+        return len;
+    }
+
     void Flush(void)
     {
         writepos = readpos = 0;

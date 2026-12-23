@@ -3,10 +3,12 @@
 // GPL3
 // https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// Host test of tCrypto (src/common/crypto.cpp): a key per direction, a key per receiver slot, the session randoms
-// exchange, the link key without an air bind. Run with test/run_tests.sh.
+// Host test of tCrypto (src/common/crypto.cpp): a key per direction, a key per receiver slot, the keys' exchange with
+// the receiver's random, what a recording of the air is worth, the link key without an air bind. Run with
+// test/run_tests.sh.
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #define private public // the nonce counter, set close to its end
 #include "crypto.h"
 #undef private
@@ -18,7 +20,7 @@ extern "C" {
 static int fails = 0;
 static void check(const char* name, bool ok)
 {
-    printf("%-76s %s\n", name, ok ? "ok" : "FAIL");
+    printf("%-96s %s\n", name, ok ? "ok" : "FAIL");
     if (!ok) fails++;
 }
 
@@ -27,24 +29,41 @@ static uint8_t tx_uid[12] = {1,2,3,4,5,6,7,8,9,10,11,12};
 static uint8_t no_key[32] = {};
 static uint8_t key[32] = {9,8,7,6,5,4,3,2,1,0,9,8,7,6,5,4,3,2,1,0,9,8,7,6,5,4,3,2,1,0,9,8};
 
-// a frame: 5 status bytes the MAC covers, then the payload the way frames.h hands it over
-struct tFrame { uint8_t status[5]; uint8_t payload[100]; uint8_t len; };
+static const uint64_t BIND_RANDOM = 0x1122334455667788ULL;
+static const uint64_t STARTUP_RANDOM = 0x0102030405060708ULL;
+static uint32_t noise[4] = { 1, 2, 3, 4 };
 
-static void send(tCrypto& from, tFrame& f, const char* text)
+// a frame as frames.h has it: 5 bytes status the MAC covers, MAC and nonce, the data
+#define HEADER_LEN 5
+struct tAir { uint8_t buf[HEADER_LEN + CRYPTO_NONCE_MAX_LEN + 164]; uint8_t len; };
+
+static tAir sealed(tCrypto& from, const char* text, uint8_t lane = 0)
 {
-    memset(f.status, 0x5A, 5);
+    tAir f;
+    memset(f.buf, 0x5A, sizeof(f.buf));
     f.len = strlen(text);
-    memcpy(f.payload, text, f.len);
-    from.Encrypt(f.status, 5, f.payload, f.len);
-    f.len += from.NonceLen();
+    memcpy(f.buf + HEADER_LEN + from.NonceLen(), text, f.len);
+    from.Seal(lane, f.buf, HEADER_LEN, f.len);
+    return f;
 }
 
-static bool receive(tCrypto& to, uint8_t slot, tFrame f, const char* text)
+static bool opens(tCrypto& to, uint8_t slot, tAir f, const char* text, uint8_t lane = 0)
 {
-    if (!to.Decrypt(slot, f.status, 5, f.payload, f.len)) return false;
-    f.len -= to.NonceLen();
-    return f.len == strlen(text) && memcmp(f.payload, text, f.len) == 0;
+    if (!to.Open(slot, lane, f.buf, HEADER_LEN, f.len)) return false;
+    return f.len == strlen(text) && memcmp(f.buf + HEADER_LEN + to.NonceLen(), text, f.len) == 0;
 }
+
+struct tStartup { uint8_t buf[CRYPTO_STARTUP_LEN]; };
+
+static tStartup startup(tCrypto& tx, uint8_t slot, uint64_t hello)
+{
+    tStartup s;
+    tx.SealStartup(s.buf, slot, hello, STARTUP_RANDOM, BIND_RANDOM);
+    return s;
+}
+
+static uint8_t take(tCrypto& rx, tStartup s, uint8_t slot, bool linked = false) { return rx.OpenStartup(s.buf, slot, linked); }
+
 
 // the 3 byte nonce of levels 1 and 2 wraps after 2^24 frames: the Tx restarts with a new key 2^20 frames before
 static void nonce_runs_out(void)
@@ -55,8 +74,7 @@ static void nonce_runs_out(void)
         c.SetTransmitKey(0x0123456789ABCDEFULL);
         c._nonce_u32 = (1UL << 24) - (1UL << 20) - 1; // the frames sent so far under this key
         bool before = c.NonceRunsOut();
-        tFrame f;
-        send(c, f, "one more");
+        sealed(c, "one more");
         char name[96];
         snprintf(name, sizeof(name), "level %u: the nonce runs out %s", level, (level < 3) ? "2^20 frames before its wrap" : "never, it has 4 bytes");
         check(name, !before && c.NonceRunsOut() == (level < 3));
@@ -66,149 +84,146 @@ static void nonce_runs_out(void)
 }
 
 
-// a replayed STARTUP that switches the receiver back to a transmit key it already sent frames with must not reset
-// the nonce under that key: the keystream would repeat and an eavesdropper could xor two ciphertexts (I12). The
-// check: the same plaintext under the same key must give a different frame the second time, the nonce having gone on
-static void replay_no_nonce_reuse(void)
+// what someone who recorded the air can do with it
+static void recordings(uint8_t level)
 {
-    const uint64_t A = 0x00AA000000000001ULL, B = 0x00BB000000000002ULL;
-    tCrypto rx;
-    tFrame first, again;
+    tCrypto tx, rx;
+    tx.Init(tCrypto::TX, phrase, tx_uid, BIND_RANDOM, level, no_key);
+    rx.Init(tCrypto::RX, phrase, tx_uid, BIND_RANDOM, level, no_key);
+    tx.SetTransmitKey(0xAAAA000011112222ULL);
+    tx.SetReceiveKey(0, 0xBBBB000011112222ULL);
 
-    rx.Init(tCrypto::RX, phrase, tx_uid, 0x1122334455667788ULL, 2, no_key);
+    tStartup early = startup(tx, 0, 0); // before the Tx knows the receiver's random
+    check("a STARTUP that does not name the receiver's random only makes it ask", take(rx, early, 0) == CRYPTO_STARTUP_ASK && !rx.SessionKeys());
+    uint64_t hello1 = rx.Hello(noise);
+    check("  with a random of its own, the same until it is used", hello1 && hello1 == rx.Hello(noise));
+    tStartup first = startup(tx, 0, hello1);
+    check("  and the STARTUP that names it is taken", take(rx, first, 0) == CRYPTO_STARTUP_NEW_KEYS && rx.SessionKeys());
 
-    // the Tx's STARTUP gives the receiver transmit key A (own_random), then B, then A again (a replay of the first)
-    rx.SetTransmitKey(A);
-    send(rx, first, "same text");                       // key A, nonce 1
-    rx.SetTransmitKey(B);
-    send(rx, again, "filler under B");                  // key B
-    rx.SetTransmitKey(A);                           // the replay: back to A
-    send(rx, again, "same text");                       // key A, nonce must be 2, not 1
+    tAir down = sealed(tx, "recorded down");
+    check("a frame is taken", opens(rx, 0, down, "recorded down"));
+    check("  and the recording of it is not", !opens(rx, 0, down, "recorded down") || level == 1);
+    tAir up = sealed(rx, "the same text");
 
-    check("replay to an old key does not reset its nonce", again.len == first.len && memcmp(again.payload, first.payload, first.len) != 0);
+    // the receiver restarts, linked again under a new key; then the first STARTUP comes again from a recording
+    rx.Init(tCrypto::RX, phrase, tx_uid, BIND_RANDOM, level, no_key);
+    noise[0]++; // time has passed
+    uint64_t hello2 = rx.Hello(noise);
+    check("after a restart the receiver has another random", hello2 && hello2 != hello1);
+    check("  and the recorded STARTUP is worth nothing", take(rx, first, 0) == CRYPTO_STARTUP_ASK && !rx.SessionKeys());
+    tx.SetReceiveKey(0, 0xCCCC000011112222ULL);
+    check("  the Tx's new one is taken", take(rx, startup(tx, 0, rx.Hello(noise)), 0) == CRYPTO_STARTUP_NEW_KEYS);
+    check("  after it the frames recorded under the group's key are still refused", !opens(rx, 0, down, "recorded down") || level == 1);
+    tAir up2 = sealed(rx, "the same text");
+    check("  and its own frames do not repeat a key stream", memcmp(up.buf + HEADER_LEN, up2.buf + HEADER_LEN, up.len + rx.NonceLen()) != 0);
+    check("the recorded STARTUP does not bring back the old key of a running link", take(rx, first, 0, true) == CRYPTO_STARTUP_ASK);
+    check("  which goes on", opens(tx, 0, sealed(rx, "still here"), "still here") && opens(rx, 0, sealed(tx, "me too"), "me too"));
 
-    // a restart of the link alone (Mode = auto's steps) drops the keys but not what the session used: the replay
-    // after it must still find key A's high-water
-    rx.Restart();
-    rx.SetTransmitKey(A);
-    send(rx, again, "same text");
-    check("  nor after a restart of the link", again.len == first.len && memcmp(again.payload, first.payload, first.len) != 0);
-
-    // a restart of the controller (a store, a bind) runs Init() again in the same process: the keys used before it
-    // must not come back at zero either
-    rx.Init(tCrypto::RX, phrase, tx_uid, 0x1122334455667788ULL, 2, no_key);
-    rx.SetTransmitKey(A);
-    send(rx, again, "same text");
-    check("  nor after Init() runs again", again.len == first.len && memcmp(again.payload, first.payload, first.len) != 0);
-
-    // a key never seen this session still starts at nonce 1: fresh keys are not held back
-    tCrypto rx2;
-    rx2.Init(tCrypto::RX, phrase, tx_uid, 0x1122334455667788ULL, 2, no_key);
-    rx2.SetTransmitKey(A);
-    send(rx2, again, "same text");
-    check("a fresh key starts its nonce at the beginning", again.len == first.len && memcmp(again.payload, first.payload, first.len) == 0);
+    // one way: the Tx cannot hear the random
+    tStartup one_way = startup(tx, 0, CRYPTO_HELLO_ONE_WAY);
+    tCrypto rx1;
+    rx1.Init(tCrypto::RX, phrase, tx_uid, BIND_RANDOM, level, no_key);
+    check("one way: a STARTUP without the random is taken without a link", take(rx1, one_way, 0, false) == CRYPTO_STARTUP_NEW_KEYS);
+    tx.SetTransmitKey(0x7777000011112222ULL);
+    check("  and with one it is not", take(rx1, startup(tx, 0, CRYPTO_HELLO_ONE_WAY), 0, true) == CRYPTO_STARTUP_ASK);
 }
 
 
 int main(void)
 {
     nonce_runs_out();
-    replay_no_nonce_reuse();
     tCrypto tx, rx, rx2;
-    uint8_t buf[CRYPTO_STARTUP_RANDOM_BUF_LEN];
-    tFrame f;
 
     for (uint8_t level = 1; level <= 3; level++) {
         printf("privacy level %u\n", level);
-        tx.Init(tCrypto::TX, phrase, tx_uid, 0x1122334455667788ULL, level, no_key);
-        rx.Init(tCrypto::RX, phrase, tx_uid, 0x1122334455667788ULL, level, no_key);
-        rx2.Init(tCrypto::RX, phrase, tx_uid, 0x1122334455667788ULL, level, no_key);
+        recordings(level);
+
+        tx.Init(tCrypto::TX, phrase, tx_uid, BIND_RANDOM, level, no_key);
+        rx.Init(tCrypto::RX, phrase, tx_uid, BIND_RANDOM, level, no_key);
+        rx2.Init(tCrypto::RX, phrase, tx_uid, BIND_RANDOM, level, no_key);
 
         check("the Tx cannot connect before it holds the slot's key", !tx.ValidKeys(0));
         tx.SetTransmitKey(0xAAAA000011112222ULL);
         tx.SetReceiveKey(0, 0xBBBB000011112222ULL);
         check("  and can once it does", tx.ValidKeys(0) && !tx.ValidKeys(1));
+        check("before the STARTUP the receiver cannot read the Tx", !opens(rx, 0, sealed(tx, "early"), "early"));
 
-        send(tx, f, "down before startup");
-        check("before the STARTUP the receiver cannot read the Tx", !receive(rx, 0, f, "down before startup") || level == 1);
+        tStartup s = startup(tx, 0, rx.Hello(noise));
+        for (uint8_t i : { 3, 12, 20, 25, 30, 38, 44 }) { // every part of it
+            tStartup bad = s;
+            bad.buf[i] ^= 0x01;
+            if (take(rx, bad, 0) != CRYPTO_STARTUP_REFUSED) check("a tampered STARTUP is refused", false);
+        }
+        check("a tampered STARTUP is refused", rx.SessionRandom() == 0 && !rx.SessionKeys());
+        check("the STARTUP gives the receiver both keys", take(rx, s, 0) == CRYPTO_STARTUP_NEW_KEYS && rx.SessionRandom() == 0xAAAA000011112222ULL && rx.SessionKeys());
+        check("  repeated it changes nothing", take(rx, s, 0) == CRYPTO_STARTUP_SAME);
 
-        tx.EncryptSessionRandoms(buf, 0, 0x0102030405060708ULL, 0x1112131415161718ULL);
-        uint8_t bad[CRYPTO_STARTUP_RANDOM_BUF_LEN];
-        memcpy(bad, buf, sizeof(bad));
-        bad[3] ^= 0x01;
-        check("a tampered STARTUP is refused", rx.SetSessionKeysFromEncryptedBuf(bad, 0) == CRYPTO_STARTUP_REFUSED && rx.SessionRandom() == 0);
-        check("  and the receiver holds no keys", !rx.SessionKeys());
-        check("the STARTUP gives the receiver the group random, and a new transmit key",
-              rx.SetSessionKeysFromEncryptedBuf(buf, 0) == CRYPTO_STARTUP_NEW_KEY && rx.SessionRandom() == 0xAAAA000011112222ULL && rx.SessionKeys());
-
-        send(tx, f, "down");
-        check("the receiver reads the Tx with the group key", receive(rx, 0, f, "down"));
-        send(rx, f, "up from slot 0");
-        check("the Tx reads slot 0 with its key", receive(tx, 0, f, "up from slot 0"));
-        check("  and not as another slot", !receive(tx, 1, f, "up from slot 0") || level == 1);
+        check("the receiver reads the Tx with the group key", opens(rx, 0, sealed(tx, "down"), "down"));
+        tAir f = sealed(rx, "up from slot 0");
+        check("the Tx does not read slot 0 as another slot", !opens(tx, 1, f, "up from slot 0"));
+        check("  and reads it with its key", opens(tx, 0, f, "up from slot 0"));
 
         // a second receiver on slot 1
         tx.SetReceiveKey(1, 0xCCCC000011112222ULL);
-        tx.EncryptSessionRandoms(buf, 1, 0x0102030405060708ULL, 0x1112131415161718ULL);
-        check("a STARTUP sealed for slot 1 is refused at slot 2 and slot 0", rx2.SetSessionKeysFromEncryptedBuf(buf, 2) == CRYPTO_STARTUP_REFUSED &&
-              rx2.SetSessionKeysFromEncryptedBuf(buf, 0) == CRYPTO_STARTUP_REFUSED && !rx2.SessionKeys());
-        rx2.SetSessionKeysFromEncryptedBuf(buf, 1);
-        send(rx2, f, "up from slot 1");
-        check("slot 1 has its own key", receive(tx, 1, f, "up from slot 1") && (!receive(tx, 0, f, "up from slot 1") || level == 1));
-        send(tx, f, "down to all");
-        check("both receivers read the same Tx frame", receive(rx, 0, f, "down to all") && receive(rx2, 0, f, "down to all"));
+        uint32_t other[4] = { 5, 6, 7, 8 };
+        s = startup(tx, 1, rx2.Hello(other));
+        check("a STARTUP for slot 1 is refused at slot 2 and slot 0", take(rx2, s, 2) == CRYPTO_STARTUP_REFUSED && take(rx2, s, 0) == CRYPTO_STARTUP_REFUSED && !rx2.SessionKeys());
+        check("  and taken there", take(rx2, s, 1) == CRYPTO_STARTUP_NEW_KEYS);
+        f = sealed(rx2, "up from slot 1");
+        check("slot 1 has its own key", !opens(tx, 0, f, "up from slot 1") && opens(tx, 1, f, "up from slot 1"));
+        f = sealed(tx, "down to all");
+        check("both receivers read the same Tx frame", opens(rx, 0, f, "down to all") && opens(rx2, 0, f, "down to all"));
 
-        // the receiver of slot 0 restarts: the Tx reconnects it with a fresh slot random
-        rx.Init(tCrypto::RX, phrase, tx_uid, 0x1122334455667788ULL, level, no_key);
-        tx.SetReceiveKey(0, 0xDDDD000011112222ULL);
-        tx.EncryptSessionRandoms(buf, 0, 0x0102030405060708ULL, 0x1112131415161718ULL);
-        rx.SetSessionKeysFromEncryptedBuf(buf, 0);
-        send(rx, f, "up after restart");
-        check("a restarted receiver comes back under a new key", receive(tx, 0, f, "up after restart"));
-        tFrame same = f;
-        uint8_t again = rx.SetSessionKeysFromEncryptedBuf(buf, 0); // the Tx repeats the command until answered
-        send(rx, f, "up after restart");
-        check("  the repeated STARTUP changes nothing", again == CRYPTO_STARTUP_SAME && receive(tx, 0, f, "up after restart") && memcmp(same.payload, f.payload, f.len) != 0);
+        // the header is plain text but nobody can change it, the data nobody can read
+        f = sealed(tx, "header");
+        tAir changed = f;
+        changed.buf[0] ^= 0x01;
+        check("a changed header is refused", !opens(rx, 0, changed, "header") || level == 1);
+        check("  and the data is not in plain text", memcmp(f.buf + HEADER_LEN + tx.NonceLen(), "header", 6) != 0);
 
-        // the Tx restarts: a new group random, the receiver takes it
-        tx.Init(tCrypto::TX, phrase, tx_uid, 0x1122334455667788ULL, level, no_key);
+        // bonded radios: a frame of one lane does not pass on the other
+        f = sealed(tx, "lane B", 1);
+        check("a frame of lane B is refused on lane A", !opens(rx, 0, f, "lane B", 0));
+        check("  and taken on its own", opens(rx, 0, sealed(tx, "lane B", 1), "lane B", 1));
+
+        // the longest frame, past the first 32 bytes of the key stream
+        char text[162];
+        for (uint8_t i = 0; i < 161; i++) text[i] = 'a' + i % 26;
+        text[161] = '\0';
+        for (uint8_t len : { 0, 1, 31, 32, 33, 96, 97, 161 }) {
+            char part[162];
+            memcpy(part, text, len); part[len] = '\0';
+            if (!opens(rx, 0, sealed(tx, part), part)) check("frames of any length", false);
+        }
+        check("frames of any length arrive as they were", opens(rx, 0, sealed(tx, text), text));
+
+        // the Tx restarts: a new group random, the receiver takes it once the Tx has heard its random
+        tx.Init(tCrypto::TX, phrase, tx_uid, BIND_RANDOM, level, no_key);
         tx.SetTransmitKey(0xEEEE000011112222ULL);
         tx.SetReceiveKey(0, 0xFFF0000011112222ULL);
-        tx.EncryptSessionRandoms(buf, 0, 0x0102030405060709ULL, 0x1112131415161718ULL);
-        rx.SetSessionKeysFromEncryptedBuf(buf, 0);
-        send(tx, f, "down after Tx restart");
-        check("a restarted Tx re-keys the receiver", receive(rx, 0, f, "down after Tx restart") && rx.SessionRandom() == 0xEEEE000011112222ULL);
-
-        // a resend: the stats change, the ciphertext stays, the MAC follows the header
-        send(tx, f, "resent");
-        f.status[0] = 0x11;
-        tFrame stale = f;
-        tx.RecalculateMac(f.status, 5, f.payload, f.len);
-        check("a resend with a new header passes after the MAC is redone", receive(rx, 0, f, "resent"));
-        check("  and fails without it", !receive(rx, 0, stale, "resent") || level == 1);
+        check("a restarted Tx is asked for the random", take(rx, startup(tx, 0, 0), 0, true) == CRYPTO_STARTUP_ASK);
+        check("  and then re-keys the receiver", take(rx, startup(tx, 0, rx.Hello(noise)), 0, true) == CRYPTO_STARTUP_NEW_KEYS && opens(rx, 0, sealed(tx, "again"), "again"));
     }
 
     // the link key: no air bind needed, uid and bind random differ between the two
     uint8_t other_uid[12];
     memset(other_uid, 0xFF, 12);
-    tx.Init(tCrypto::TX, phrase, tx_uid, 0x1122334455667788ULL, 2, key);
+    tx.Init(tCrypto::TX, phrase, tx_uid, BIND_RANDOM, 2, key);
     rx.Init(tCrypto::RX, phrase, other_uid, UINT64_MAX, 2, key);
     check("with a link key the Rx is valid without an air bind", rx.ValidKeys());
     tx.SetTransmitKey(0x1111000011112222ULL);
     tx.SetReceiveKey(0, 0x2222000011112222ULL);
-    tx.EncryptSessionRandoms(buf, 0, 0x0102030405060708ULL, UINT64_MAX);
-    rx.SetSessionKeysFromEncryptedBuf(buf, 0);
-    send(tx, f, "fleet");
-    check("  and reads the Tx it never bound with", receive(rx, 0, f, "fleet"));
+    take(rx, startup(tx, 0, rx.Hello(noise)), 0);
+    check("  and reads the Tx it never bound with", opens(rx, 0, sealed(tx, "fleet"), "fleet"));
     rx.Init(tCrypto::RX, phrase, other_uid, UINT64_MAX, 2, no_key);
     check("without a link key the air bind's random is needed", !rx.ValidKeys());
 
     // privacy off
     tx.Init(tCrypto::TX, phrase, tx_uid, UINT64_MAX, 0, no_key);
     rx.Init(tCrypto::RX, phrase, tx_uid, UINT64_MAX, 0, no_key);
-    check("privacy off: valid, no nonce, plain text", tx.ValidKeys() && tx.NonceLen() == 0);
-    send(tx, f, "plain");
-    check("  and the frame goes as it is", memcmp(f.payload, "plain", 5) == 0 && receive(rx, 0, f, "plain"));
+    check("privacy off: valid, no nonce, plain text", tx.ValidKeys() && rx.SessionKeys() && tx.NonceLen() == 0);
+    tAir f = sealed(tx, "plain");
+    check("  and the frame goes as it is", memcmp(f.buf + HEADER_LEN, "plain", 5) == 0 && opens(rx, 0, f, "plain"));
 
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails ? 1 : 0;

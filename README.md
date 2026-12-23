@@ -15,10 +15,11 @@ receiver, which can be the aircraft radio or the ground radio.
 - **A serial link, both ways**: MAVLink (ArduPilot, PX4, INAV), MSP (INAV) or any data in transparent mode, between
   a ground station program and the flight controller. No RC channels: fly with your usual radio link, TetherLRS
   carries the telemetry, missions and commands.
-- **A speed for every distance**: Turbo (9.1 kB/s each way), Fast (4.1), Medium (2.5), Long (1.6) and XLong (0.7), on
+- **A speed for every distance**: Turbo (11 kB/s each way), Fast (4.1), Medium (2.5), Long (1.6) and XLong (0.7), on
   LoRa, FSK and FLRC, with frequency hopping and optional encryption with a link key that never goes over the air;
-  2.4 GHz, 915 MHz (US), 868 MHz, 866 MHz (India) and 433 MHz, on SX1280, SX127x and LR1121 radios. Every frame carries 82 bytes each way, and **Link Split** moves
-  bytes to the direction that needs them (64 down and 100 up, or the reverse).
+  2.4 GHz, 915 MHz (US), 868 MHz, 866 MHz (India) and 433 MHz, on SX1280, SX127x and LR1121 radios.
+- **The air goes to whoever has data**: the two directions share every cycle by themselves, nothing to set. With data
+  one way only it gets up to twice the speed, with data both ways half each.
 - **Two radios, two lanes**: boards with two radios on both ends (true diversity receivers, Gemini modules) run two
   lanes for twice the data, and fall back to the same frame on both while a channel is poor; dual band boards send
   every frame on both bands.

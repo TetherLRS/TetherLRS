@@ -19,7 +19,8 @@ describe('parameter lines, as cli.h print_param() writes them', () => {
   it('list value with its index', () => {
     expect(parseParamLine('  Mode = Medium [1]\r')).toMatchObject({ name: 'Mode', group: 'common', kind: 'list', text: 'Medium', index: 1, unchangeable: false });
   });
-  it('indices from 10 up come as the characters after 9', () => {
+  it('indices from 10 up come as numbers, before 2.0 as the characters after 9', () => {
+    expect(parseParamLine('  Mode = Auto [10]')).toMatchObject({ text: 'Auto', index: 10 });
     expect(parseParamLine('  Tx Power = 14 [:]')?.index).toBe(10);
     expect(parseParamLine('  Rx Power = 16 [<]')?.index).toBe(12);
   });
@@ -28,7 +29,7 @@ describe('parameter lines, as cli.h print_param() writes them', () => {
     expect(parseParamLine('  Tx Buzzer = - (unavailable)')).toMatchObject({ unavailable: true, text: '' });
   });
   it('bind phrase, with the 2.4 GHz except note dropped', () => {
-    expect(parseParamLine('  Bind Phrase = mlrs.0 /e6')).toMatchObject({ kind: 'phrase', text: 'mlrs.0' });
+    expect(parseParamLine('  Bind Phrase = tlrs.0 /e6')).toMatchObject({ kind: 'phrase', text: 'tlrs.0' });
   });
   it('Rx Count belongs to the ground radio, with the common parameters', () => {
     expect(parseParamLine('  Rx Count = 3 [2]')).toMatchObject({ group: 'common', index: 2 });
@@ -44,7 +45,7 @@ describe('parameter lines, as cli.h print_param() writes them', () => {
     expect(parseParamLine('  0 = Fast')).toBeUndefined(); // option lines have a one-character "name"
   });
   it('a whole pl output', () => {
-    const list = parseParamList('pl>\r\nConfigId:0\r\n  Bind Phrase = mlrs.0\r\n  Mode = FSK [4]\r\n  Region = EU [1]\r\n');
+    const list = parseParamList('pl>\r\nConfigId:0\r\n  Bind Phrase = tlrs.0\r\n  Mode = FSK [4]\r\n  Region = EU [1]\r\n');
     expect(list.map((p) => p.name)).toEqual(['Bind Phrase', 'Mode', 'Region']);
   });
 });
@@ -74,13 +75,13 @@ describe('options, versions, stats', () => {
     expect(parseStatsLine('098(100),096, -029/ 127,-071,  009/ 127; 00000, 00000; pwr -018; rxp -;')?.rxPower).toBeUndefined();
     expect(parseStatsLine('098(100),097, -061/-127,-063,  008/ 000; 00120, 00410; cca 0000000003, lim 0000000002; pwr  012;')).toMatchObject({ ccaBusy: 3, txPower: 12 });
     expect(parseStatsLine('  starts streaming stats')).toBeUndefined();
-    // a 2.0 Tx ends with the scheme the pair runs and the Link Split
-    expect(parseStatsLine('098(100),096, -029/ 127,-071,  009/ 127; 00000, 00000; pwr -018; rxp 100 mW; sch 2; split 1;')).toMatchObject({ scheme: 2, split: 1 });
+    // a 2.0 Tx ends with the scheme the pair runs
+    expect(parseStatsLine('098(100),096, -029/ 127,-071,  009/ 127; 00000, 00000; pwr -018; rxp 100 mW; sch 2;')).toMatchObject({ scheme: 2 });
     // and, each when it applies: the mode and band in use with Mode = auto, the bonded lanes, the antennas, the receivers
-    const s = parseStatsLine('098(100),096, -029/ 127,-071,  009/ 127; 00000, 00000; pwr -018; rxp 100 mW; sch 3; split 0; mode 002; band 0; lanes 2; ant 098/095; mp 0*098/-061 1:095/-070 2:-;');
+    const s = parseStatsLine('098(100),096, -029/ 127,-071,  009/ 127; 00000, 00000; pwr -018; rxp 100 mW; sch 3; mode 002; band 0; lanes 2; ant 098/095; mp 0*098/-061 1:095/-070 2:-;');
     expect(s).toMatchObject({ scheme: 3, mode: 2, band: 0, lanes: 2, ant: [98, 95] });
     expect(s?.mp).toEqual([{ slot: 0, selected: true, lq: 98, rssi: -61 }, { slot: 1, selected: false, lq: 95, rssi: -70 }, { slot: 2, selected: false }]);
-    expect(parseStatsLine('098(100),096, -029/ 127,-071,  009/ 127; 00000, 00000; pwr -018; rxp 100 mW; sch 1; split 0;')?.mp).toBeUndefined();
+    expect(parseStatsLine('098(100),096, -029/ 127,-071,  009/ 127; 00000, 00000; pwr -018; rxp 100 mW; sch 1;')?.mp).toBeUndefined();
   });
   it('the receivers of a multipoint Tx, as rxlist prints them', () => {
     const l = parseRxList('rxlist\r\n  *0: DAKEFPV 900 NANOPRO, v2.0-dev, LQ 098 %, RSSI -061 dBm\r\n   1: setup pending, LQ 095 %, RSSI -070 dBm\r\n   2: not connected\r\n');

@@ -1,444 +1,87 @@
 //*******************************************************
-// Copyright (c) MLRS project
+// Copyright (c) TetherLRS project
 // GPL3
-// https://www.gnu.org/licenses/gpl-3.0.de.html
-// OlliW @ www.olliw.eu
-// TetherLRS changes: Copyright (c) TetherLRS project
+// https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// ARQ Transmit/Receive
+// Each payload arrives once and in order, or is given up
 //*******************************************************
+// A payload has a number, 0 to 7, and goes out again every cycle until the other end has it: every frame back carries
+// the number of the last payload that arrived. Only a payload moves the number on. A frame without one has no number,
+// is not sent again and waits for no answer.
+// One payload in flight, numbered and acked in the frames back, is the way of mLRS's ARQ by OlliW. There the ack is one
+// bit, so the payload after one that was given up looked acked before it arrived; with the whole number it does not.
 #ifndef ARQ_H
 #define ARQ_H
 #pragma once
 
-#define USE_ARQ // just for the moment, eventually should go
-//#define USE_ARQ_DBG
-#define USE_ARQ_RETRY_CNT     -1 // -1: set by SetRetryCnt(), 0 = off, 255 = infinite,
-#define ARQ_RETRY_CNT_SHARED  8 // transparent data that several receivers or two lanes wait for together
-#define USE_ARQ_TX_SIM_MISS   4 //9 // 0 = off
-#define USE_ARQ_RX_SIM_MISS   3 //5 //5 // 0 = off
 
-#ifdef USE_ARQ
+#include <inttypes.h>
 
-/*
-theory of operation
-- data frame has a seq_no field of 3 bits
-  seq_no numbers the serial data payload
-  this allows the recipient to identify which payload it got, and decide if it is a
-  fresh payload or an old
-- response frame has an ack field of 1 bit
-  ack holds the seq_no of the last received payload
-  this allows the sender to determine if the current payload has been successfully
-  delivered
 
-a diagram showing the communication is here https://github.com/olliw42/mLRS/pull/185#issuecomment-2134020873
-*/
+#define ARQ_SEQ_MASK        0x07
+#define ARQ_TRIES_FOREVER   0
+#define ARQ_TRIES_SHARED    9 // transparent data that several receivers or two lanes wait for together
 
-//-------------------------------------------------------
-// Transmit
-//-------------------------------------------------------
 
-class tTransmitArq
+class tArqSender
 {
   public:
-    void Init(void);
+    void Init(void)
+    {
+        seq = 0;
+        tries = 0;
+        tries_max = ARQ_TRIES_FOREVER;
+        pending = false;
+        acked = false;
+    }
 
-    typedef enum {
-        ARQ_TX_IDLE = 0,
-        ARQ_TX_FRAME_MISSED,
-        ARQ_TX_RECEIVED,
-    } ARQ_TX_ENUM;
+    // a payload that has gone out so many times makes room for a newer one, if there is any
+    void SetTries(uint8_t _tries_max) { tries_max = _tries_max; }
 
-    void Disconnected(void);
-    void FrameMissed(void);
-    void AckReceived(uint8_t ack_seq_no);
+    void Drop(void) { pending = false; acked = false; } // the link is gone, nobody waits for it
 
-    bool GetFreshPayload(void);
-    bool WouldAdvance(void); // what GetFreshPayload() would answer, nothing changed: bonded lanes decide together
-    bool Acked(void); // the recipient acked the payload in flight: an advance for retries run out is not one
-    void Settle(bool advance); // GetFreshPayload()'s bookkeeping with the answer imposed
-    uint8_t SeqNo(void);
-    void SetRetryCnt(uint8_t retry_cnt);
+    void Answer(bool has_it) { acked = pending && has_it; if (acked) pending = false; }
+    void NoAnswer(void) { acked = false; }
+    bool Has(uint8_t ack) const { return ack == seq; }
 
-    void SetRetryCntAuto(int32_t _frame_cnt, uint8_t mode);
-    void SetRetryCntTransparent(bool shared);
+    // nothing is in flight: the next number must not be the one the other end took last, or it would look acked
+    void Skip(uint8_t ack) { if (((ack - seq) & ARQ_SEQ_MASK) == 1) seq = ack; }
 
-    uint8_t status;
-    uint8_t received_ack_seq_no;  // attention: is 0/1 only, 0 = even, 1 = odd
-    uint8_t payload_seq_no;       // the seq_no associated to this payload
-    uint8_t payload_retry_cnt;    // maximum number of allowed retries for this payload, 0 = off, 255 = infinite
-    uint8_t payload_retries;      // number of retries for this payload
+    bool Free(void) const { return !pending || (tries_max != ARQ_TRIES_FOREVER && tries >= tries_max); }
+    void Take(void) { seq = (seq + 1) & ARQ_SEQ_MASK; tries = 0; pending = true; }
+    void Sent(void) { if (tries < UINT8_MAX) tries++; }
+    void NotSent(void) { if (tries) tries--; }
 
-    bool SimulateMiss(void);
+    uint8_t seq; // of the payload in flight, or the last one
+    uint8_t tries; // times it went out
+    uint8_t tries_max;
+    bool pending; // it is not acked yet
+    bool acked; // the last answer acked it
 };
 
 
-void tTransmitArq::Init(void)
-{
-    status = ARQ_TX_IDLE;
-    received_ack_seq_no = 0;
-    payload_seq_no = 0;
-    payload_retry_cnt = UINT8_MAX; // 0 = off, 255 = infinite
-    payload_retries = 0;
-}
-
-
-// methods called upon receive or expected receive (in doPostReceive)
-// the calling sequence is:
-// 1. Received(seq_no) or FrameMissed() (in handle_receive() or handle_receive_none())
-// 2. Disconnected()
-
-void tTransmitArq::Disconnected(void)
-{
-    status = ARQ_TX_IDLE;
-}
-
-
-void tTransmitArq::FrameMissed(void)
-{
-    status = ARQ_TX_FRAME_MISSED;
-}
-
-
-void tTransmitArq::AckReceived(uint8_t ack_seq_no)
-{
-    received_ack_seq_no = ack_seq_no; // is 0/1
-    status = ARQ_TX_RECEIVED;
-}
-
-
-// methods called for transmit
-
-// called at begin of prepare_transmit_frame()
-// return true: send new payload
-//        false: resend previous payload
-bool tTransmitArq::GetFreshPayload(void)
-{
-    bool advance = WouldAdvance();
-    Settle(advance);
-    return advance;
-}
-
-
-bool tTransmitArq::Acked(void)
-{
-    return (status == ARQ_TX_RECEIVED) && ((received_ack_seq_no & 0x01) == (payload_seq_no & 0x01));
-}
-
-
-bool tTransmitArq::WouldAdvance(void)
-{
-    if (payload_retry_cnt == 0) return true; // ARQ disabled, new payload each time
-
-    switch (status) {
-    case ARQ_TX_IDLE:
-        // we have no history info
-        // so send new payload
-        return true;
-
-    case ARQ_TX_RECEIVED:
-        // frame received, hence we got ack/nack
-        // if received_ack_seq_no == payload_seq_no
-        //   => the recipient has acked the reception => send new payload
-        // else
-        //   => the recipient wants the previous payload again => no new payload
-        // attention: received_ack_seq_no is 1 bit!
-        // next = (received_ack_seq_no & 0x01) == (payload_seq_no & 0x01)
-        if ((received_ack_seq_no & 0x01) != (payload_seq_no & 0x01)) {
-            // nack, recipient wants the previous payload again
-            if (payload_retry_cnt == UINT8_MAX) return false; // ARQ with infinite retries, so never next
-            return (payload_retries + 1 > payload_retry_cnt); // too many retries, send new payload
-        }
-        // recipient acked the previous payload, shall send new payload
-        return true;
-
-    case ARQ_TX_FRAME_MISSED:
-        // no frame or invalid frame received, hence no ack/nack received
-        // needs thus to be treated as nack
-        // => no new payload, unless too many retries
-        if (payload_retry_cnt == UINT8_MAX) return false; // ARQ with infinite retries, so never next
-        return (payload_retries + 1 > payload_retry_cnt);
-    }
-
-    return false;
-}
-
-
-void tTransmitArq::Settle(bool advance)
-{
-    if (advance) {
-        payload_seq_no++; // give this payload the next seq_no
-        payload_retries = 0;
-    } else if (payload_retry_cnt == UINT8_MAX) {
-        payload_retries = 0;
-    } else {
-        payload_retries++;
-    }
-}
-
-
-uint8_t tTransmitArq::SeqNo(void)
-{
-    return payload_seq_no; // will be converted to 3 bit or 0...7
-}
-
-
-void tTransmitArq::SetRetryCnt(uint8_t retry_cnt)
-{
-#ifndef USE_ARQ_DBG
-    payload_retry_cnt = retry_cnt;
-#else
-  #if USE_ARQ_RETRY_CNT < 0
-    payload_retry_cnt = retry_cnt;
-  #else
-    payload_retry_cnt = USE_ARQ_RETRY_CNT;
-  #endif
-#endif
-}
-
-
-void tTransmitArq::SetRetryCntAuto(int32_t _frame_cnt, uint8_t mode)
-{
-    switch (mode) {
-    case MODE_FLRC_111HZ: // 3 -> 2 -> 1
-        if (_frame_cnt >= 800) {
-            SetRetryCnt(3);
-        } else if (_frame_cnt >= 700) {
-            SetRetryCnt(2);
-        } else {
-            SetRetryCnt(1);
-        }
-        return;
-    case MODE_FSK_50HZ: // 2 -> 1
-    case MODE_50HZ:
-    case MODE_31HZ:
-    case MODE_19HZ:
-    case MODE_19HZ_7X:
-    case MODE_18HZ:
-    case MODE_LR:
-    case MODE_17HZ:
-    case MODE_8HZ:
-        SetRetryCnt((_frame_cnt >= 800) ? 2 : 1);
-        return;
-    }
-
-    SetRetryCnt(1); // should never be called
-}
-
-
-// in transparent mode a payload goes again until it is acked or the link drops: nobody knows what the data is, nor
-// whether whoever reads it notices a hole. MAVLink and MSP do notice, and rather have the next message in time.
-// shared: a receiver out of range or a dead radio would hold up the others, and bonded lanes leave a poor channel only
-// between two payloads, so there it is given up after some tries
-void tTransmitArq::SetRetryCntTransparent(bool shared)
-{
-    SetRetryCnt((shared) ? ARQ_RETRY_CNT_SHARED : UINT8_MAX);
-}
-
-
-// miscellaneous
-
-bool tTransmitArq::SimulateMiss(void)
-{
-#if defined USE_ARQ_DBG && USE_ARQ_RX_SIM_MISS > 0
-    static uint8_t miss_cnt = 0;
-    DECc(miss_cnt, USE_ARQ_RX_SIM_MISS);
-    if (miss_cnt == 0) return true;
-#endif
-    return false;
-}
-
-
-//-------------------------------------------------------
-// Receive
-//-------------------------------------------------------
-
-class tReceiveArq
+class tArqReceiver
 {
   public:
-    void Init(void);
+    void Init(void) { seq = 0; known = false; lost = false; }
 
-    typedef enum {
-        ARQ_RX_IDLE = 0,
-        ARQ_RX_FRAME_MISSED,
-        ARQ_RX_RECEIVED_WAS_IDLE,
-        ARQ_RX_RECEIVED,
-    } ARQ_RX_ENUM;
+    void Drop(void) { known = false; } // the link is gone; the ack stays the last payload's
 
-    void Disconnected(void);
-    void FrameMissed(void);
-    void Received(uint8_t seq_no);
-
-    bool AcceptPayload(void);
-    bool FrameLost(void);
-
-    uint8_t AckSeqNo(void);
-
-    uint8_t status;
-    uint8_t received_seq_no_last;   // all seq_no here are 3 bit,  0..7
-    uint8_t received_seq_no;
-    uint8_t ack_seq_no;
-    bool accept_received_payload;   // maybe a state?
-    bool frame_lost;                // maybe a state?
-
-    void spin(void);
-
-    bool SimulateMiss(void);
-};
-
-
-void tReceiveArq::Init(void)
-{
-    status = ARQ_RX_IDLE;
-    received_seq_no = 0;
-    received_seq_no_last = 0;
-    accept_received_payload = false;
-    frame_lost = false;
-    ack_seq_no = 0;
-}
-
-
-// methods called upon receive or expected receive (in doPreTransmit)
-// the calling sequence is:
-// 1. Received(seq_no) or FrameMissed() (in handle_receive() or handle_receive_none())
-// 2. AcceptPayload() (in process_received_frame())
-// 3. FrameLost()
-// 4. Disconnected()
-
-void tReceiveArq::Disconnected(void)
-{
-    status = ARQ_RX_IDLE;
-}
-
-
-void tReceiveArq::spin(void)
-{
-    frame_lost = false;
-
-    switch (status) {
-    case ARQ_RX_RECEIVED_WAS_IDLE:
-        // we got a frame with valid payload, but have no history info
-        // so accept it
-        // let's also indicate that we have had lost frames
-        accept_received_payload = true;
-        frame_lost = true;
-        received_seq_no_last = received_seq_no;
-        ack_seq_no = received_seq_no;
-        break;
-
-    case ARQ_RX_RECEIVED:
-        // we got a frame with valid payload
-        // if payload's seq_no is different from the last => we got a new payload
-        accept_received_payload = (received_seq_no != received_seq_no_last); // new seq no received, so accept it
-
-        // the received seq_no is 3 bits
-        // we can check if we lost a frame if the received seq no is larger than just +1
-        // this fails if it had been 8-1 = 7 missed frames
-        if (((received_seq_no - received_seq_no_last) & 0x07) > 1) frame_lost = true;
-
-        received_seq_no_last = received_seq_no;
-        ack_seq_no = received_seq_no;
-        break;
-
-    case ARQ_RX_FRAME_MISSED:
-        // no frame or invalid frame received, hence no new payload received
-        accept_received_payload = false;
-        break;
-
-    default: // ARQ_RX_IDLE
-        while(1){} // must not happen, should have been called after FrameMissed(), Received()
+    // a payload came: true when it is a new one; lost then tells that one before it never came
+    bool Payload(uint8_t _seq)
+    {
+        uint8_t step = (_seq - seq) & ARQ_SEQ_MASK;
+        bool fresh = !known || step != 0;
+        lost = !known || step > 1;
+        seq = _seq & ARQ_SEQ_MASK;
+        known = true;
+        return fresh;
     }
-}
 
-
-void tReceiveArq::FrameMissed(void)
-{
-    status = ARQ_RX_FRAME_MISSED;
-    spin();
-}
-
-
-void tReceiveArq::Received(uint8_t seq_no)
-{
-    received_seq_no = seq_no;
-    status = (status == ARQ_RX_IDLE) ? ARQ_RX_RECEIVED_WAS_IDLE : ARQ_RX_RECEIVED;
-    spin();
-}
-
-
-bool tReceiveArq::AcceptPayload(void)
-{
-    return accept_received_payload;
-}
-
-
-// called to check if parsers need to be reset
-// must be called after FrameMissed(), Received(), but before payload is passed on
-bool tReceiveArq::FrameLost(void)
-{
-    return frame_lost;
-}
-
-
-// methods called for transmit
-
-uint8_t tReceiveArq::AckSeqNo(void)
-{
-    return ack_seq_no; // will be converted by 1 bit to 0/1
-}
-
-
-// miscellaneous
-
-bool tReceiveArq::SimulateMiss(void)
-{
-#if defined USE_ARQ_DBG && USE_ARQ_TX_SIM_MISS > 0
-    static uint8_t miss_cnt = 0;
-    DECc(miss_cnt, USE_ARQ_TX_SIM_MISS);
-    if (miss_cnt == 0) return true;
-#endif
-    return false;
-}
-
-
-#else
-// these should be nfc, i.e., result in exactly the same behavior as before
-
-class tTransmitArq
-{
-  public:
-    void Init(void) { seq_no = 0; }
-
-    void Disconnected(void) {}
-    void FrameMissed(void) {}
-    void AckReceived(uint8_t ack_seq_no) {}
-
-    bool GetFreshPayload(void) { return true; }
-    bool Acked(void) { return true; }
-    uint8_t SeqNo(void) { seq_no++; return seq_no; }
-    void SetRetryCnt(uint8_t retry_cnt) {}
-    void SetRetryCntAuto(int32_t _frame_cnt, uint8_t mode) {}
-    void SetRetryCntTransparent(bool shared) {}
-
-    uint8_t seq_no;
+    uint8_t seq; // of the last payload: the ack
+    bool known; // there was one since the link came up
+    bool lost;
 };
 
-
-class tReceiveArq
-{
-  public:
-    void Init(void) {}
-
-    void Disconnected(void) {}
-    void FrameMissed(void) {}
-    void Received(uint8_t _seq_no) {}
-    bool AcceptPayload(void) { return true; }
-    bool FrameLost(void) { return false; }
-
-    uint8_t AckSeqNo(void) { return 1; }
-};
-
-#undef USE_ARQ_DBG
-#endif
 
 #endif // ARQ_H

@@ -32,40 +32,32 @@ const tSxLoraConfiguration Sx126xLoraConfiguration[] = {
       .Bandwidth = SX126X_LORA_BW_500,
       .CodingRate = SX126X_LORA_CR_4_5,
       .PreambleLength = 12,
-      .HeaderType = SX126X_LORA_HEADER_DISABLE,
       .CrcEnabled = SX126X_LORA_CRC_DISABLE,
       .InvertIQ = SX126X_LORA_IQ_NORMAL,
-      .TimeOverAir = 13200,
       .ReceiverSensitivity = -111,
     },
     { .SpreadingFactor = SX126X_LORA_SF6, // 900 MHz, 19 Hz
       .Bandwidth = SX126X_LORA_BW_500,
       .CodingRate = SX126X_LORA_CR_4_5,
       .PreambleLength = 12,
-      .HeaderType = SX126X_LORA_HEADER_DISABLE,
       .CrcEnabled = SX126X_LORA_CRC_DISABLE,
       .InvertIQ = SX126X_LORA_IQ_NORMAL,
-      .TimeOverAir = 22560,
       .ReceiverSensitivity = -112, // Q: SF5 with CR4/8 would be -111 dBm, 20.1 ms, better option??
     },
     { .SpreadingFactor = SX126X_LORA_SF5, // 900 MHz, 17 Hz
       .Bandwidth = SX126X_LORA_BW_250,
       .CodingRate = SX126X_LORA_CR_4_5,
       .PreambleLength = 12,
-      .HeaderType = SX126X_LORA_HEADER_DISABLE,
       .CrcEnabled = SX126X_LORA_CRC_DISABLE,
       .InvertIQ = SX126X_LORA_IQ_NORMAL,
-      .TimeOverAir = 26400, // the 31 Hz frame at half the bandwidth
       .ReceiverSensitivity = -114,
     },
     { .SpreadingFactor = SX126X_LORA_SF5, // 900 MHz, 8 Hz
       .Bandwidth = SX126X_LORA_BW_125,
       .CodingRate = SX126X_LORA_CR_4_5,
       .PreambleLength = 12,
-      .HeaderType = SX126X_LORA_HEADER_DISABLE,
       .CrcEnabled = SX126X_LORA_CRC_DISABLE,
       .InvertIQ = SX126X_LORA_IQ_NORMAL,
-      .TimeOverAir = 52800, // the 31 Hz frame at a quarter of the bandwidth
       .ReceiverSensitivity = -117,
     }
 };
@@ -79,10 +71,9 @@ const tSxGfskConfiguration Sx126xGfskConfiguration[] = { // 900 MHz, 50 Hz FSK
       .PreambleDetectorLength = SX126X_GFSK_PREAMBLE_DETECTOR_LENGTH_8BITS,
       .SyncWordLength = 16,
       .AddrComp = SX126X_GFSK_ADDRESS_FILTERING_DISABLE,
-      .PacketType = SX126X_GFSK_PKT_FIX_LEN,
+      .PacketType = SX126X_GFSK_PKT_VAR_LEN,
       .CRCType = SX126X_GFSK_CRC_OFF,
       .Whitening = SX126X_GFSK_WHITENING_ENABLE,
-      .TimeOverAir = 7600,
       .ReceiverSensitivity = -106, // this is a guess, data sheet is vague here
     }
 };
@@ -143,7 +134,7 @@ class Sx126xDriverCommon : public Sx126xDriverBase
                             config->CodingRate);
 
         SetPacketParams(config->PreambleLength,
-                        config->HeaderType,
+                        header_type(),
                         frame_len,
                         config->CrcEnabled,
                         config->InvertIQ);
@@ -290,33 +281,20 @@ class Sx126xDriverCommon : public Sx126xDriverBase
 
     //-- these are the API functions used in the loop
 
-    // the frame length of the direction coming up: the Link Split profiles differ per direction
-    void SetFrameLength(uint8_t len)
+    // returns how long it is, at most len_max
+    uint8_t ReadFrame(uint8_t* const data, uint8_t len_max)
     {
-        if (len == frame_len) return;
-        frame_len = len;
-        if (!gconfig) return;
-        if (gconfig->modeIsLora()) {
-            if (lora_configuration) SetPacketParams(lora_configuration->PreambleLength, lora_configuration->HeaderType, frame_len, lora_configuration->CrcEnabled, lora_configuration->InvertIQ);
-        } else {
-            if (gfsk_configuration) SetPacketParamsGFSK(gfsk_configuration->PreambleLength, gfsk_configuration->PreambleDetectorLength, gfsk_configuration->SyncWordLength, gfsk_configuration->AddrComp, gfsk_configuration->PacketType, frame_len, gfsk_configuration->CRCType, gfsk_configuration->Whitening);
-        }
-    }
-
-    void ReadFrame(uint8_t* const data, uint8_t len)
-    {
-/*        uint8_t rxStartBufferPointer;
-        uint8_t rxPayloadLength;
-
-        GetRxBufferStatus(&rxPayloadLength, &rxStartBufferPointer);
-        ReadBuffer(rxStartBufferPointer, data, len); */
-
-        // it seems that rxStartBufferPointer is always 0, so we assume that
+        uint8_t len = frame_len;
+        uint8_t start; // always 0
+        if (!gconfig->FrameLenFixed) GetRxBufferStatus(&len, &start);
+        if (len > len_max) len = len_max;
         ReadBuffer(0, data, len);
+        return len;
     }
 
     void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
     {
+        set_frame_len(len);
         WriteBuffer(0, data, len);
         ClearIrqStatus(SX126X_IRQ_ALL);
         SetTx(tmo_ms * 64); // 0 = no timeout. TimeOut period in ms. sx1262 has 15p625 period, so 1 ms needs 64 ticks
@@ -324,6 +302,7 @@ class Sx126xDriverCommon : public Sx126xDriverBase
 
     void SetToRx(void)
     {
+        set_frame_len(gconfig->FrameLenMax);
         uint16_t tmo_ms = 0;
         ClearIrqStatus(SX126X_IRQ_ALL);
         SetRx(tmo_ms * 64); // 0 = no timeout
@@ -386,16 +365,6 @@ class Sx126xDriverCommon : public Sx126xDriverBase
         }
     }
 
-    // cumbersome to calculate in general, so use hardcoded for a specific settings
-    uint32_t TimeOverAir_us(void)
-    {
-        if (!gconfig) return 0; // should not happen in practice
-
-        if (lora_configuration == nullptr && gfsk_configuration == nullptr) _config_calc(); // ensure it is set
-
-        return (((gconfig->modeIsLora()) ? lora_configuration->TimeOverAir : gfsk_configuration->TimeOverAir) * frame_len) / FRAME_TX_RX_LEN; // the tables hold the 91 byte frame, the fixed preamble makes this a few percent off
-    }
-
     int16_t ReceiverSensitivity_dbm(void)
     {
         if (!gconfig) return 0; // should not happen in practice
@@ -419,6 +388,21 @@ class Sx126xDriverCommon : public Sx126xDriverBase
     uint8_t osc_configuration; // "hidden" variable, TXCO 1.8 V per default, allow child access
 
   private:
+    uint8_t header_type(void) { return (gconfig->FrameLenFixed) ? SX126X_LORA_HEADER_DISABLE : SX126X_LORA_HEADER_ENABLE; }
+
+    // every frame tells its own length, in the packet's header; only the 19 Hz 7x mode has none, all its frames are
+    // equally long. For receiving it is the longest one
+    void set_frame_len(uint8_t len)
+    {
+        if (len == frame_len) return;
+        frame_len = len;
+        if (gconfig->modeIsLora()) {
+            if (lora_configuration) SetPacketParams(lora_configuration->PreambleLength, header_type(), frame_len, lora_configuration->CrcEnabled, lora_configuration->InvertIQ);
+        } else {
+            if (gfsk_configuration) SetPacketParamsGFSK(gfsk_configuration->PreambleLength, gfsk_configuration->PreambleDetectorLength, gfsk_configuration->SyncWordLength, gfsk_configuration->AddrComp, gfsk_configuration->PacketType, frame_len, gfsk_configuration->CRCType, gfsk_configuration->Whitening);
+        }
+    }
+
     const tSxLoraConfiguration* lora_configuration;
     uint8_t frame_len = FRAME_TX_RX_LEN; // what the packet params hold
     const tSxGfskConfiguration* gfsk_configuration;

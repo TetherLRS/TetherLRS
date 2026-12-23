@@ -58,7 +58,7 @@ class tRxSerialOut2
     {
         if (mode == RX_SERIAL_OUT2_OFF) return;
 #ifdef ESP32
-        Serial1.write(buf, len);
+        if (Serial1.availableForWrite() >= len + 64) Serial1.write(buf, len); // the driver's own notes take room too
 #elif defined USE_SERIAL_OUT2
         uart_putbuf(buf, len);
 #else

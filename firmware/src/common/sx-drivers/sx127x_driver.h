@@ -35,10 +35,8 @@ const tSxLoraConfiguration Sx127xLoraConfiguration[] = {
       .Bandwidth = SX1276_LORA_BW_500,
       .CodingRate = SX1276_LORA_CR_4_5,
       .PreambleLength = 12,
-      .HeaderType = SX1276_LORA_HEADER_DISABLE,
       .CrcEnabled = SX1276_LORA_CRC_DISABLE,
       .InvertIQ = SX1276_LORA_IQ_NORMAL,
-      .TimeOverAir = 22300,
       .ReceiverSensitivity = -112,
     }
 };
@@ -96,7 +94,7 @@ class Sx127xDriverCommon : public Sx127xDriverBase
                             config->CodingRate);
 
         SetPacketParams(config->PreambleLength,
-                        config->HeaderType,
+                        SX1276_LORA_HEADER_DISABLE,
                         frame_len,
                         config->CrcEnabled,
                         config->InvertIQ);
@@ -194,29 +192,17 @@ class Sx127xDriverCommon : public Sx127xDriverBase
 
     //-- these are the API functions used in the loop
 
-    // the frame length of the direction coming up: the Link Split profiles differ per direction
-    void SetFrameLength(uint8_t len)
+    // returns how long it is, at most len_max
+    uint8_t ReadFrame(uint8_t* const data, uint8_t len_max)
     {
-        if (len == frame_len) return;
-        frame_len = len;
-        if (!gconfig) return;
-        if (lora_configuration) SetPacketParams(lora_configuration->PreambleLength, lora_configuration->HeaderType, frame_len, lora_configuration->CrcEnabled, lora_configuration->InvertIQ);
-    }
-
-    void ReadFrame(uint8_t* const data, uint8_t len)
-    {
-/*        uint8_t rxStartBufferPointer;
-        uint8_t rxPayloadLength;
-
-        GetRxBufferStatus(&rxPayloadLength, &rxStartBufferPointer);
-        ReadBuffer(rxStartBufferPointer, data, len); */
-
-        // it seems that rxStartBufferPointer is always 0, so we assume that
-        ReadBuffer(0, data, len);
+        uint8_t len = (frame_len < len_max) ? frame_len : len_max;
+        ReadBuffer(0, data, len); // the buffer pointer is always 0
+        return len;
     }
 
     void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms) // SX1276 doesn't have a Tx timeout
     {
+        set_frame_len(len);
         WriteBuffer(0, data, len);
         ClearIrqStatus(SX1276_IRQ_ALL);
         SetTx();
@@ -224,6 +210,7 @@ class Sx127xDriverCommon : public Sx127xDriverBase
 
     void SetToRx(void)
     {
+        set_frame_len(gconfig->FrameLenMax);
         uint16_t tmo_ms = 0;
         WriteRegister(SX1276_REG_FifoAddrPtr, 0);
         ClearIrqStatus(SX1276_IRQ_ALL);
@@ -282,16 +269,6 @@ class Sx127xDriverCommon : public Sx127xDriverBase
         symbol_time_us = calc_symbol_time_us(lora_configuration->SpreadingFactor, lora_configuration->Bandwidth);
     }
 
-    // cumbersome to calculate in general, so use hardcoded for a specific settings
-    uint32_t TimeOverAir_us(void)
-    {
-        if (!gconfig) return 0; // should not happen in practice
-
-        if (lora_configuration == nullptr) _config_calc(); // ensure it is set
-
-        return ((lora_configuration->TimeOverAir) * frame_len) / FRAME_TX_RX_LEN; // the tables hold the 91 byte frame, the fixed preamble makes this a few percent off
-    }
-
     int16_t ReceiverSensitivity_dbm(void)
     {
         if (!gconfig) return 0; // should not happen in practice
@@ -314,6 +291,14 @@ class Sx127xDriverCommon : public Sx127xDriverBase
     tSxGlobalConfig* gconfig;
 
   private:
+    // bind frames and the link's are equally long, there is no header
+    void set_frame_len(uint8_t len)
+    {
+        if (len == frame_len) return;
+        frame_len = len;
+        if (lora_configuration) SetPacketParams(lora_configuration->PreambleLength, SX1276_LORA_HEADER_DISABLE, frame_len, lora_configuration->CrcEnabled, lora_configuration->InvertIQ);
+    }
+
     const tSxLoraConfiguration* lora_configuration;
     uint8_t frame_len = FRAME_TX_RX_LEN; // what the packet params hold
     uint8_t low_frequency_mode;

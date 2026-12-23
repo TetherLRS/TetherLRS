@@ -40,6 +40,7 @@ typedef enum {
 
 
 uint16_t mode_bandwidth_khz(uint8_t mode, bool is_2p4); // setup.h
+uint32_t radio_toa_us(uint8_t antenna, uint8_t len);
 
 
 class tRegulatory
@@ -61,12 +62,13 @@ class tRegulatory
     }
 
     // radio idle on freq_reg; may listen for REGULATORY_CCA_TIME_US, leaves the radio idle
-    // true: send now, its time is booked
-    bool TxGo(uint8_t antenna, uint32_t freq_reg)
+    // true: send now the frame of that length, its time is booked
+    bool TxGo(uint8_t antenna, uint32_t freq_reg, uint8_t len)
     {
         uint32_t tnow_ms = millis32();
+        uint32_t toa_us = radio_toa_us(antenna, len);
         int8_t slot;
-        if (!time_allowed(antenna, freq_reg, tnow_ms, &slot)) return false;
+        if (!time_allowed(antenna, freq_reg, toa_us, tnow_ms, &slot)) return false;
 
         bool a1 = (antenna == ANTENNA_1);
         if (CcaNeeded(antenna, freq_reg) && !cca_clear(a1, !a1, threshold(antenna, freq_reg), threshold(antenna, freq_reg))) {
@@ -74,18 +76,20 @@ class tRegulatory
             return false;
         }
 
-        book(antenna, slot, tnow_ms);
+        book(slot, toa_us, tnow_ms);
         return true;
     }
 
     // both radios at once, each on its own channel: one held back holds both, so neither books time it does not use,
     // and they listen in the same window
-    bool TxGoBoth(uint32_t freq1_reg, uint32_t freq2_reg)
+    bool TxGoBoth(uint32_t freq1_reg, uint32_t freq2_reg, uint8_t len1, uint8_t len2)
     {
         uint32_t tnow_ms = millis32();
+        uint32_t toa1_us = radio_toa_us(ANTENNA_1, len1);
+        uint32_t toa2_us = radio_toa_us(ANTENNA_2, len2);
         int8_t slot1, slot2;
-        bool ok1 = time_allowed(ANTENNA_1, freq1_reg, tnow_ms, &slot1);
-        bool ok2 = time_allowed(ANTENNA_2, freq2_reg, tnow_ms, &slot2); // both: each channel's bucket starts and fills alike
+        bool ok1 = time_allowed(ANTENNA_1, freq1_reg, toa1_us, tnow_ms, &slot1);
+        bool ok2 = time_allowed(ANTENNA_2, freq2_reg, toa2_us, tnow_ms, &slot2); // both: each channel's bucket starts and fills alike
         if (!ok1 || !ok2) return false;
 
         bool cca1 = CcaNeeded(ANTENNA_1, freq1_reg);
@@ -95,8 +99,8 @@ class tRegulatory
             return false;
         }
 
-        book(ANTENNA_1, slot1, tnow_ms);
-        book(ANTENNA_2, slot2, tnow_ms);
+        book(slot1, toa1_us, tnow_ms);
+        book(slot2, toa2_us, tnow_ms);
         return true;
     }
 
@@ -123,26 +127,24 @@ class tRegulatory
         return (antenna == ANTENNA_1) ? sx.RfPower_dbm() : sx2.RfPower_dbm();
     }
 
-    // its channel and its time allow a frame; slot: the channel's bucket, -1 when the rule has none
-    bool time_allowed(uint8_t antenna, uint32_t freq_reg, uint32_t tnow_ms, int8_t* const slot)
+    // its channel and its time allow the frame; slot: the channel's bucket, -1 when the rule has none
+    bool time_allowed(uint8_t antenna, uint32_t freq_reg, uint32_t toa_us, uint32_t tnow_ms, int8_t* const slot)
     {
         *slot = -1;
         uint8_t r = rule(antenna, freq_reg);
         if (r != REGULATORY_RULE_PSA && r != REGULATORY_RULE_DUTY10) return true;
         *slot = find_slot(freq_reg, tnow_ms);
-        if (*slot < 0 || !time_ok(*slot, r, toa_us(antenna), tnow_ms)) { blocked_cnt++; return false; }
+        if (*slot < 0 || !time_ok(*slot, r, toa_us, tnow_ms)) { blocked_cnt++; return false; }
         return true;
     }
 
-    void book(uint8_t antenna, int8_t slot, uint32_t tnow_ms)
+    void book(int8_t slot, uint32_t toa_us, uint32_t tnow_ms)
     {
         if (slot < 0) return;
-        credit_us[slot] -= toa_us(antenna);
+        credit_us[slot] -= toa_us;
         tlast_tx_ms[slot] = tnow_ms;
         tx_seen[slot] = true;
     }
-
-    uint32_t toa_us(uint8_t antenna) { return (antenna == ANTENNA_1) ? sx.TimeOverAir_us() : sx2.TimeOverAir_us(); }
 
     int8_t threshold(uint8_t antenna, uint32_t freq_reg) { return cca_threshold_dbm(antenna, rule(antenna, freq_reg), power_dbm(antenna)); }
 

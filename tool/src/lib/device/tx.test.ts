@@ -55,11 +55,11 @@ describe('a session with the demo Tx', () => {
   it('after pstore the Tx restarts into data mode, and +++ brings the CLI back', async () => {
     const { link, tx } = await session();
     await tx.enterCommandMode();
-    await tx.setParam('Link Split', 2);
+    await tx.setParam('Dyn Power', 0);
     expect(await tx.store()).toMatch(/parameters stored/);
     await new Promise((r) => setTimeout(r, 1500));
     expect(await tx.enterCommandMode()).toBe(true);
-    expect((await tx.params()).find((p) => p.name === 'Link Split')?.text).toBe('uplink');
+    expect((await tx.params()).find((p) => p.name === 'Dyn Power')?.text).toBe('off');
     await link.close();
   }, 15000);
 

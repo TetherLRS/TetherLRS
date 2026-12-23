@@ -36,7 +36,7 @@ volatile uint32_t millis32(void) { return now_ms; }
 static bool is_connected;
 bool connected(void) { return is_connected; }
 uint16_t rx_link_data_up(void) { return 0; }
-uint16_t rx_link_data_down(void) { return 0; }
+uint16_t rx_link_data_max(void) { return 0; }
 tSetup Setup;
 tGlobalConfig Config;
 #include "../src/common/common_stats.cpp"
@@ -82,10 +82,11 @@ tRxSxSerial sx_serial;
 #include "../src/rx/rx_cli.h"
 tRxCli rxcli;
 void rxcli_handle_cmd_long(fmav_message_t* const msg) { rxcli.HandleCmdLong(msg); }
-void rxcli_listen(char c) { rxcli.Listen(c); }
+void rxcli_listen(const uint8_t* const buf, uint16_t len) { rxcli.Listen(buf, len); }
 
 
 static uint32_t cycle_ms = 20;
+static bool in_bind = false; // no session then, and the link takes no data
 static bool link_takes_data = true; // else the downlink is off, or the loopback test runs
 static std::string link_data;
 
@@ -95,11 +96,12 @@ static void run(bool tx_heard, uint32_t ms)
     is_connected = tx_heard;
     for (uint32_t i = 0; i < ms; i++) {
         now_ms++;
-        if (tx_heard && !(now_ms % cycle_ms)) { // a frame up, rx_main.cpp
+        if (tx_heard && !in_bind && !(now_ms % cycle_ms)) { // a frame up, rx_main.cpp
             if (!link_takes_data) sx_serial.discard();
-            for (uint8_t n = 0; n < 66 && sx_serial.available(); n++) link_data += sx_serial.getc();
+            uint8_t payload[66];
+            link_data.append((char*)payload, sx_serial.getbuf(payload, sizeof(payload)));
         }
-        rxcli.Do(!tx_heard);
+        rxcli.Do(!tx_heard && !in_bind, !tx_heard || in_bind);
         if (!rxcli.Active()) { mavlink.Do(); msp.Do(); }
     }
 }
@@ -230,10 +232,26 @@ int main(void)
             CHECK(link_data == sent, "%s: 3000 bytes with pauses go through as they are", n);
         }
 
+        in_bind = true; // the app has to reach a receiver someone left in bind
+        for (bool tx_heard : { false, true }) {
+            start(mode);
+            run(tx_heard, 1000);
+            send_version();
+            run(tx_heard, 30);
+            bool told = acked(31010) == VERSION;
+            for (uint8_t i = 0; i < 3; i++) { run(tx_heard, 1000); send_reboot(i); }
+            run(tx_heard, 1500);
+            CHECK(told && bootloader_cnt > 0, "%s: in a bind%s it says its version and restarts into the boot loader", n, tx_heard ? " with its Tx" : "");
+        }
+        in_bind = false;
+
         start(mode);
         send_unlock();
         run(false, 5);
         CHECK(acked(31010) == 1234322 && rxcli.Active(), "%s: the settings session opens", n);
+        for (char c : std::string("p rx_ser_link_mode = MSPX\r")) port.in.push_back(c);
+        run(false, 5);
+        CHECK(port.out.find("Rx Ser Link Mode = mspX [3]") != std::string::npos, "%s: takes an option by its name", n);
         for (char c : std::string("v\r")) port.in.push_back(c);
         run(false, 5);
         CHECK(port.out.find("Rx: ") != std::string::npos, "%s: and answers v", n);

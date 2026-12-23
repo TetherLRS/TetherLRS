@@ -6,6 +6,7 @@
 // Some Utilities
 //*******************************************************
 
+#include <ctype.h>
 #include <string.h>
 #include "utils.h"
 
@@ -43,6 +44,18 @@ bool strbufeq(char* const s1, const char* const s2, uint16_t len)
         if (s1[i] != s2[i]) return false;
     }
     return true;
+}
+
+
+// whether name, as typed, is that option's; blanks and case aside
+bool optstr_is(const char* opt, const char* name)
+{
+    for (; *opt; opt++) {
+        if (*opt == ' ') continue;
+        if (tolower(*opt) != tolower(*name)) return false;
+        name++;
+    }
+    return !*name;
 }
 
 

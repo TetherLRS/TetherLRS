@@ -70,14 +70,24 @@ class tSerialBase
     virtual void SetBaudRate(uint32_t baud) {}
     virtual bool full(void) { return false; }
     virtual void putbuf(uint8_t* const buf, uint16_t len) {}
+    virtual uint16_t tx_room(void) { return UINT16_MAX; } // without waiting. An STM32's port never waits, it drops
     virtual bool available(void) { return false; }
     virtual char getc(void) { return '\0'; }
+    virtual uint16_t getbuf(uint8_t* const buf, uint16_t len_max) // what is there, up to len_max
+    {
+        uint16_t len = 0;
+        while (len < len_max && available()) buf[len++] = getc();
+        return len;
+    }
     virtual void flush(void) {}
     virtual uint16_t bytes_available(void) { return 0; }
     virtual bool has_systemboot(void) { return false; }
 
     void putc(char c) { putbuf((uint8_t*)&c, 1); }
     void puts(const char* const s) { putbuf((uint8_t*)s, strlen(s)); }
+
+    // the link's data, whole or not at all: to wait for a port slower than the link would lose the link too
+    void putmsg(uint8_t* const buf, uint16_t len) { if (len <= tx_room()) putbuf(buf, len); }
 };
 
 

@@ -7,7 +7,7 @@ import { keyBytes, randomKey, validKey, validPhrase, writeBindPhrase } from './b
 // a 1.0 build's tlrs_bind ends at the stamp, with 0 in the byte that is the reply slot now, and other data after it
 function esp32Image(v1 = false): Uint8Array {
   const data = new Uint8Array(80);
-  data.set(new TextEncoder().encode('TLRSBND\0mlrs.0\0'), 16);
+  data.set(new TextEncoder().encode('TLRSBND\0tlrs.0\0'), 16);
   data[31] = v1 ? 0 : 0xff;
   new DataView(data.buffer).setUint32(32, 0xffffffff, true);
   if (v1) data.fill(0x5a, 36);

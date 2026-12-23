@@ -100,7 +100,6 @@
   X( Setup.Common[0].Privacy,       LIST, "Privacy",          "PRIVACY",          0,0,0,"", "off,lvl 1,lvl 2,lvl 3", SETUP_MSK_PRIVACY )\
   X( Setup.Common[0].Region,        LIST, "Region",           "REGION",           0,0,0,"", "free,EU,custom", SETUP_MSK_REGION )\
   X( Setup.Common[0].DynPower,      LIST, "Dyn Power",        "DYN_POWER",        0,0,0,"", "off,on", MSK_ALL )\
-  X( Setup.Common[0].LinkSplit,     LIST, "Link Split",       "LINK_SPLIT",       0,0,0,"", "balanced,downlink,uplink", MSK_ALL )\
   X( Setup.Common[0].RadioScheme,   LIST, "Radio Scheme",     "RADIO_SCHEME",     0,0,0,"", "auto,single,dual redund,dual bonded,dual band", SETUP_MSK_RADIO_SCHEME )\
   X( Setup.Common[0].RxCount,       LIST, "Rx Count",         "RX_COUNT",         0,0,0,"", "1,2,3,4", MSK_ALL )\
   X( Setup.Common[0].Band2,         LIST, "RF Band 2",        "RF_BAND_2",        0,0,0,"", "off,2.4,915 US,868,433,430 ham,866 IN", SETUP_MSK_BAND2 )

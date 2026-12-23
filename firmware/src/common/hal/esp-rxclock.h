@@ -63,14 +63,19 @@
 volatile bool doPostReceive;
 
 static uint32_t CLOCK_PERIOD_US;
-static uint32_t CLOCK_SHIFT_US = 1000; // from the frame to doPostReceive and the reply: 1 ms, plus this receiver's slot
+static uint32_t CLOCK_SHIFT_US = 1000; // from the frame's end to doPostReceive and the reply: RX_ANSWER_US, plus this receiver's slot
 static volatile tick_t next_tick_us;
 static volatile tick_t next_rx_us;
+static volatile tick_t mark_us; // when a radio's interrupt came last
+static volatile int32_t rx_late_us; // what the next event after this one is off the period
 
 #ifdef ESP32
 static esp_timer_handle_t event_timer;
 static portMUX_TYPE rx_spinlock = portMUX_INITIALIZER_UNLOCKED;
 #endif
+
+// from the radios' interrupts: the frame ended now, however long the main loop takes to read it
+static inline __attribute__((always_inline)) void rxclock_mark(void) { mark_us = GET_MICROS(); }
 
 //-------------------------------------------------------
 // Timer scheduling
@@ -122,7 +127,8 @@ static void IRAM_ATTR event_callback(void)
     // fire rx event if due
     if (TIME_GE(now, next_rx_us)) {
         doPostReceive = true;
-        next_rx_us += CLOCK_PERIOD_US;
+        next_rx_us += CLOCK_PERIOD_US + rx_late_us;
+        rx_late_us = 0;
         while (TIME_GE(GET_MICROS(), next_rx_us)) {
             next_rx_us += CLOCK_PERIOD_US;
         }
@@ -151,6 +157,8 @@ class tRxClock
     void SetPeriod(uint16_t period_ms);
     void SetShift(uint32_t shift_us);
     void Reset(void);
+    void Heard(int32_t late_us, bool nominal = false);
+    void Wait(int32_t us);
 
   private:
     bool initialized = false;
@@ -203,7 +211,18 @@ IRAM_ATTR void tRxClock::SetShift(uint32_t shift_us)
 }
 
 
-IRAM_ATTR void tRxClock::Reset(void)
+void tRxClock::Reset(void)
+{
+    ENTER_CRITICAL_API();
+    mark_us = GET_MICROS();
+    EXIT_CRITICAL_API();
+    Heard(0);
+}
+
+
+// a frame ended at the mark, late_us before one of half a cycle would have: the clock counts from that nominal end,
+// where the next frame is due a period later. The answer goes at once, or with nominal it waits for that end too
+IRAM_ATTR void tRxClock::Heard(int32_t late_us, bool nominal)
 {
     ENTER_CRITICAL_API();
 
@@ -213,9 +232,26 @@ IRAM_ATTR void tRxClock::Reset(void)
 #endif
 
     tick_t now = GET_MICROS();
-    next_rx_us = now + CLOCK_SHIFT_US;
+    next_rx_us = mark_us + CLOCK_SHIFT_US;
+    if (nominal) {
+        next_rx_us += late_us;
+        rx_late_us = 0;
+    } else {
+        rx_late_us = late_us;
+    }
+    doPostReceive = false; // a frame that came at the last moment: its own is still to come
     schedule_next(now);
 
+    EXIT_CRITICAL_API();
+}
+
+
+// the next frame may end so much later than the nominal one: that event alone waits for it
+IRAM_ATTR void tRxClock::Wait(int32_t us)
+{
+    ENTER_CRITICAL_API();
+    next_rx_us += us;
+    rx_late_us -= us;
     EXIT_CRITICAL_API();
 }
 

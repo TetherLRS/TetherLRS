@@ -28,70 +28,56 @@ const tSxLoraConfiguration Lr20xxLoraConfiguration[] = {
       .Bandwidth = LR20XX_LORA_BW_500,
       .CodingRate = LR20XX_LORA_CR_4_5,
       .PreambleLength = 12,
-      .HeaderType = LR20XX_LORA_HEADER_DISABLE,
       .CrcEnabled = LR20XX_LORA_CRC_DISABLE,
       .InvertIQ = LR20XX_LORA_IQ_NORMAL,
-      .TimeOverAir = 13200,
       .ReceiverSensitivity = -111, // ??
     },
     { .SpreadingFactor = LR20XX_LORA_SF6,// 900 MHz, 19 Hz
       .Bandwidth = LR20XX_LORA_BW_500,
       .CodingRate = LR20XX_LORA_CR_4_5,
       .PreambleLength = 12,
-      .HeaderType = LR20XX_LORA_HEADER_DISABLE,
       .CrcEnabled = LR20XX_LORA_CRC_DISABLE,
       .InvertIQ = LR20XX_LORA_IQ_NORMAL,
-      .TimeOverAir = 22560,
       .ReceiverSensitivity = -112, // ??
     },
     { .SpreadingFactor = LR20XX_LORA_SF5, // 2.4 GHz, 50 Hz
       .Bandwidth = LR20XX_LORA_BW_812,
       .CodingRate = LR20XX_LORA_CR_LI_4_5,
       .PreambleLength = 12,
-      .HeaderType = LR20XX_LORA_HEADER_DISABLE,
       .CrcEnabled = LR20XX_LORA_CRC_DISABLE,
       .InvertIQ = LR20XX_LORA_IQ_NORMAL,
-      .TimeOverAir = 7892,
       .ReceiverSensitivity = -105, // ??
     },
     { .SpreadingFactor = LR20XX_LORA_SF6, // 2.4 GHz, 31 Hz
       .Bandwidth = LR20XX_LORA_BW_812,
       .CodingRate = LR20XX_LORA_CR_LI_4_5,
       .PreambleLength = 12,
-      .HeaderType = LR20XX_LORA_HEADER_DISABLE,
       .CrcEnabled = LR20XX_LORA_CRC_DISABLE,
       .InvertIQ = LR20XX_LORA_IQ_NORMAL,
-      .TimeOverAir = 13418,
       .ReceiverSensitivity = -108, // ??
     },
     { .SpreadingFactor = LR20XX_LORA_SF7, // 2.4 GHz, 19 Hz
       .Bandwidth = LR20XX_LORA_BW_812,
       .CodingRate = LR20XX_LORA_CR_LI_4_5,
       .PreambleLength = 12,
-      .HeaderType = LR20XX_LORA_HEADER_DISABLE,
       .CrcEnabled = LR20XX_LORA_CRC_DISABLE,
       .InvertIQ = LR20XX_LORA_IQ_NORMAL,
-      .TimeOverAir = 23527,
       .ReceiverSensitivity = -112, // ??
     },
     { .SpreadingFactor = LR20XX_LORA_SF5, // 900 MHz, 17 Hz
       .Bandwidth = LR20XX_LORA_BW_250,
       .CodingRate = LR20XX_LORA_CR_4_5,
       .PreambleLength = 12,
-      .HeaderType = LR20XX_LORA_HEADER_DISABLE,
       .CrcEnabled = LR20XX_LORA_CRC_DISABLE,
       .InvertIQ = LR20XX_LORA_IQ_NORMAL,
-      .TimeOverAir = 26400, // the 31 Hz frame at half the bandwidth
       .ReceiverSensitivity = -114,
     },
     { .SpreadingFactor = LR20XX_LORA_SF5, // 900 MHz, 8 Hz
       .Bandwidth = LR20XX_LORA_BW_125,
       .CodingRate = LR20XX_LORA_CR_4_5,
       .PreambleLength = 12,
-      .HeaderType = LR20XX_LORA_HEADER_DISABLE,
       .CrcEnabled = LR20XX_LORA_CRC_DISABLE,
       .InvertIQ = LR20XX_LORA_IQ_NORMAL,
-      .TimeOverAir = 52800, // the 31 Hz frame at a quarter of the bandwidth
       .ReceiverSensitivity = -117,
     }
 };
@@ -105,10 +91,9 @@ const tSxGfskConfiguration Lr20xxGfskConfiguration[] = { // 900 MHz, FSK 50 Hz
       .PreambleDetectorLength = LR20XX_FSK_PREAMBLE_DETECTOR_LENGTH_8_BITS,
       .SyncWordLength = 16,
       .AddrComp = LR20XX_FSK_ADDR_COMP_DISABLE,
-      .PacketType = LR20XX_FSK_PKT_FORMAT_FIX_LEN,
+      .PacketType = LR20XX_FSK_PKT_FORMAT_VAR_LEN_8_BIT_HEADER,
       .CRCType = LR20XX_FSK_CRC_OFF,
       .Whitening = LR20XX_FSK_WHITENING_ENABLE,
-      .TimeOverAir = 7600,
       .ReceiverSensitivity = -106, // ??
     }
 };
@@ -120,9 +105,8 @@ const tSxFlrcConfiguration Lr20xxFlrcConfiguration[] = { // 2.4 GHz, FLRC 111 Hz
       .AGCPreambleLength = LR20XX_FLRC_PREAMBLE_LENGTH_32_BITS,
       .SyncWordLength = LR20XX_FLRC_SYNCWORD_LEN_32_BITS,
       .SyncWordMatch = LR20XX_FLRC_SYNC_MATCH_1,
-      .PacketType = LR20XX_FLRC_PKT_FORMAT_FIX_LEN,
+      .PacketType = LR20XX_FLRC_PKT_FORMAT_VAR_LEN,
       .CrcLength = LR20XX_FLRC_CRC_OFF,
-      .TimeOverAir = 2383,
       .ReceiverSensitivity = -104, // ??
     }
 };
@@ -185,7 +169,7 @@ class Lr20xxDriverCommon : public Lr20xxDriverBase
         if (Config.Mode == MODE_19HZ_7X) { EnableSx127xCompatibility(); }
 
         SetLoraPacketParams(config->PreambleLength,
-                            config->HeaderType,
+                            header_type(),
                             frame_len,
                             config->CrcEnabled,
                             config->InvertIQ);
@@ -406,37 +390,22 @@ class Lr20xxDriverCommon : public Lr20xxDriverBase
         rx_buf_pos = len;
     }
 
-    // the frame length of the direction coming up: the Link Split profiles differ per direction
-    void SetFrameLength(uint8_t len)
-    {
-        if (len == frame_len) return;
-        frame_len = len;
-        if (!gconfig) return;
-        switch (mode()) {
-        case IS_LORA:
-            if (lora_configuration) SetLoraPacketParams(lora_configuration->PreambleLength, lora_configuration->HeaderType, frame_len, lora_configuration->CrcEnabled, lora_configuration->InvertIQ);
-            break;
-        case IS_GFSK:
-            if (gfsk_configuration) SetPacketParamsFSK(gfsk_configuration->PreambleLength, gfsk_configuration->PreambleDetectorLength, LR20XX_FSK_LONG_PREAMBLE_MODE_OFF, LR20XX_FSK_PREAMBLE_LEN_UNIT_BYTES, gfsk_configuration->AddrComp, gfsk_configuration->PacketType, frame_len, gfsk_configuration->CRCType, gfsk_configuration->Whitening);
-            break;
-        default: // IS_FLRC
-            if (flrc_configuration) SetPacketParamsFLRC(flrc_configuration->AGCPreambleLength, flrc_configuration->SyncWordLength, LR20XX_FLRC_SYNC_TX_1, LR20XX_FLRC_SYNC_MATCH_1, flrc_configuration->PacketType, flrc_configuration->CrcLength, frame_len);
-        }
-    }
-
-    void ReadFrame(uint8_t* const data, uint8_t len)
+    // returns how long it is, at most len_max
+    uint8_t ReadFrame(uint8_t* const data, uint8_t len_max)
     {
         if (rx_buf_pos == 0) while(1){} // must not happen!
-        if (rx_buf_pos >= len) while(1){} // play it safe
-        memcpy(data, rx_buf, rx_buf_pos);
-        len -= rx_buf_pos;
-
-        ReadRadioRxFifo(data + rx_buf_pos, len);
+        uint16_t pkt_len = (gconfig->FrameLenFixed) ? frame_len : GetRxPktLength();
+        uint8_t len = (pkt_len < len_max) ? pkt_len : len_max;
+        uint8_t have = (rx_buf_pos < len) ? rx_buf_pos : len;
+        memcpy(data, rx_buf, have);
+        if (len > have) ReadRadioRxFifo(data + have, len - have);
         ClearRxFifo();
+        return len;
     }
 
     void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
     {
+        set_frame_len(len);
         ClearTxFifo();
         WriteRadioTxFifo(data, len);
         ClearIrq(LR20XX_IRQ_ALL);
@@ -446,6 +415,7 @@ class Lr20xxDriverCommon : public Lr20xxDriverBase
 
     void SetToRx(void)
     {
+        set_frame_len(gconfig->FrameLenMax);
         ClearRxFifo();
         ClearIrq(LR20XX_IRQ_ALL);
         SetRx(0); // 0 = no timeout
@@ -514,21 +484,6 @@ class Lr20xxDriverCommon : public Lr20xxDriverBase
         }
     }
 
-    uint32_t TimeOverAir_us(void)
-    {
-        if (!gconfig) return 0; // should not happen in practice
-
-        if (lora_configuration == nullptr && gfsk_configuration == nullptr && flrc_configuration == nullptr) {
-            _config_calc(); // ensure it is set
-        }
-
-        switch (mode()) {
-        case IS_LORA: return ((lora_configuration->TimeOverAir) * frame_len) / FRAME_TX_RX_LEN; // 91 byte table, see the note at sx128x
-        case IS_GFSK: return ((gfsk_configuration->TimeOverAir) * frame_len) / FRAME_TX_RX_LEN; // 91 byte table, see the note at sx128x
-        default: return ((flrc_configuration->TimeOverAir) * frame_len) / FRAME_TX_RX_LEN; // 91 byte table, see the note at sx128x
-        }
-    }
-
     int16_t ReceiverSensitivity_dbm(void)
     {
         if (!gconfig) return 0; // should not happen in practice
@@ -570,6 +525,26 @@ class Lr20xxDriverCommon : public Lr20xxDriverBase
     tSxGlobalConfig* gconfig;
 
   private:
+    uint8_t header_type(void) { return (gconfig->FrameLenFixed) ? LR20XX_LORA_HEADER_DISABLE : LR20XX_LORA_HEADER_ENABLE; }
+
+    // every frame tells its own length, in the packet's header; only the 19 Hz 7x mode has none, all its frames are
+    // equally long. For receiving it is the longest one
+    void set_frame_len(uint8_t len)
+    {
+        if (len == frame_len) return;
+        frame_len = len;
+        switch (mode()) {
+        case IS_LORA:
+            if (lora_configuration) SetLoraPacketParams(lora_configuration->PreambleLength, header_type(), frame_len, lora_configuration->CrcEnabled, lora_configuration->InvertIQ);
+            break;
+        case IS_GFSK:
+            if (gfsk_configuration) SetPacketParamsFSK(gfsk_configuration->PreambleLength, gfsk_configuration->PreambleDetectorLength, LR20XX_FSK_LONG_PREAMBLE_MODE_OFF, LR20XX_FSK_PREAMBLE_LEN_UNIT_BYTES, gfsk_configuration->AddrComp, gfsk_configuration->PacketType, frame_len, gfsk_configuration->CRCType, gfsk_configuration->Whitening);
+            break;
+        default: // IS_FLRC
+            if (flrc_configuration) SetPacketParamsFLRC(flrc_configuration->AGCPreambleLength, flrc_configuration->SyncWordLength, LR20XX_FLRC_SYNC_TX_1, LR20XX_FLRC_SYNC_MATCH_1, flrc_configuration->PacketType, flrc_configuration->CrcLength, frame_len);
+        }
+    }
+
     const tSxLoraConfiguration* lora_configuration;
     uint8_t frame_len = FRAME_TX_RX_LEN; // what the packet params hold
     const tSxGfskConfiguration* gfsk_configuration;

@@ -13,6 +13,7 @@
 
 
 #include "setup_types.h"
+#include "airtime.h"
 #include "hal/hal.h"
 #include "auto_ladder.h"
 #include "setup_storage.h"
@@ -407,7 +408,6 @@ void setup_default(uint8_t config_id)
     Setup.Common[config_id].Privacy = SETUP_PRIVACY;
     Setup.Common[config_id].Region = SETUP_REGION;
     Setup.Common[config_id].DynPower = SETUP_DYN_POWER;
-    Setup.Common[config_id].LinkSplit = LINK_SPLIT_BALANCED;
     Setup.Common[config_id].RadioScheme = RADIO_SCHEME_AUTO;
     Setup.Common[config_id].CustomFreqKHz = 869525; // the EU 500 mW channel, as the LR mode
     Setup.Common[config_id].CustomSpanKHz = 250;
@@ -487,7 +487,6 @@ void _setup_sanitize_config(uint8_t config_id, bool only_rx)
     // the region limits the bands, so it comes first
     SANITIZE(Common[config_id].Region, REGION_NUM, SETUP_REGION, REGION_FREE);
     SANITIZE(Common[config_id].DynPower, 2, SETUP_DYN_POWER, 1);
-    SANITIZE(Common[config_id].LinkSplit, LINK_SPLIT_NUM, LINK_SPLIT_BALANCED, LINK_SPLIT_BALANCED);
     SANITIZE(Common[config_id].RadioScheme, RADIO_SCHEME_NUM, RADIO_SCHEME_AUTO, RADIO_SCHEME_AUTO);
     TST_NOTALLOWED(RadioScheme_allowed_mask, Common[config_id].RadioScheme, RADIO_SCHEME_AUTO);
     if (Setup.Common[config_id].PeerRadioCount < 1 || Setup.Common[config_id].PeerRadioCount > 2) Setup.Common[config_id].PeerRadioCount = 1;
@@ -677,6 +676,7 @@ if (!only_rx) {
 
     for (uint8_t n = 0; n < sizeof(Setup.spare)/sizeof(Setup.spare[0]); n++) Setup.spare[n] = 0xFF;
     for (uint8_t n = 0; n < sizeof(Setup.spare1)/sizeof(Setup.spare1[0]); n++) Setup.spare1[n] = 0xFF;
+    Setup.Common[config_id].spare0 = 0xFF;
     for (uint8_t n = 0; n < sizeof(Setup.Common[config_id].spare)/sizeof(Setup.Common[config_id].spare[0]); n++) Setup.Common[config_id].spare[n] = 0xFF;
     for (uint8_t n = 0; n < sizeof(Setup.Tx[config_id].spare)/sizeof(Setup.Tx[config_id].spare[0]); n++) Setup.Tx[config_id].spare[n] = 0xFF;
     for (uint8_t n = 0; n < sizeof(Setup.Rx.spare)/sizeof(Setup.Rx.spare[0]); n++) Setup.Rx.spare[n] = 0xFF;
@@ -700,48 +700,39 @@ void configure_mode(uint8_t mode, uint8_t frequencyband)
     case MODE_50HZ:
         Config.frame_rate_ms = 20; // 20 ms = 50 Hz
         Config.frame_rate_hz = 50;
-        Config.send_frame_tmo_ms = MODE_50HZ_SEND_FRAME_TMO_MS; // 10;
         break;
     case MODE_31HZ:
         Config.frame_rate_ms = 32; // 32 ms = 31.25 Hz
         Config.frame_rate_hz = 31;
-        Config.send_frame_tmo_ms = MODE_31HZ_SEND_FRAME_TMO_MS; // 15
         break;
     case MODE_19HZ:
     case MODE_19HZ_7X:
         Config.frame_rate_ms = 53; // 53 ms = 18.9 Hz
         Config.frame_rate_hz = 19;
-        Config.send_frame_tmo_ms = MODE_19HZ_SEND_FRAME_TMO_MS; // 25;
         break;
     case MODE_FLRC_111HZ:
         Config.frame_rate_ms = 9; // 9 ms = 111 Hz
-        Config.frame_rate_hz = 111,
-        Config.send_frame_tmo_ms = MODE_FLRC_111HZ_SEND_FRAME_TMO_MS; // 7;
+        Config.frame_rate_hz = 111;
         break;
     case MODE_FSK_50HZ:
         Config.frame_rate_ms = 20; // 20 ms = 50 Hz
         Config.frame_rate_hz = 50;
-        Config.send_frame_tmo_ms = MODE_FSK_50HZ_SEND_FRAME_TMO_MS; // 10;
         break;
     case MODE_18HZ:
         Config.frame_rate_ms = 55; // 55 ms = 18.2 Hz
         Config.frame_rate_hz = 18;
-        Config.send_frame_tmo_ms = MODE_18HZ_SEND_FRAME_TMO_MS; // 15
         break;
     case MODE_LR:
         Config.frame_rate_ms = 560; // 560 ms = 1.8 Hz, 52.8 ms in air each side is 9.4 %
         Config.frame_rate_hz = 2;
-        Config.send_frame_tmo_ms = MODE_LR_SEND_FRAME_TMO_MS; // 60
         break;
     case MODE_17HZ:
         Config.frame_rate_ms = 60; // 60 ms = 16.7 Hz, 26.4 ms in air each side
         Config.frame_rate_hz = 17;
-        Config.send_frame_tmo_ms = MODE_17HZ_SEND_FRAME_TMO_MS; // 30
         break;
     case MODE_8HZ:
         Config.frame_rate_ms = 120; // 120 ms = 8.3 Hz, 52.8 ms in air each side
         Config.frame_rate_hz = 8;
-        Config.send_frame_tmo_ms = MODE_8HZ_SEND_FRAME_TMO_MS; // 60
         break;
     default:
         while(1){} // must not happen, should have been resolved in setup_sanitize_config()
@@ -1093,21 +1084,31 @@ bool mode_auto_lost_next(void)
     return true;
 }
 
-// a 91-byte frame's time in the air, the drivers' tables; where the chips of a band differ, the slower one, so both
-// ends of a link compute the same reply slot
-uint32_t mode_toa_us(uint8_t mode, bool is_2p4)
+// a frame's time in the air, out of one radio; and out of the slower one where a dual band link has two
+uint32_t radio_toa_us(uint8_t antenna, uint8_t len)
 {
-    switch (mode) {
-    case MODE_50HZ: return 7892;
-    case MODE_31HZ: return 13418;
-    case MODE_19HZ:
-    case MODE_19HZ_7X: return (is_2p4) ? 23527 : 22560;
-    case MODE_FLRC_111HZ: return 2383;
-    case MODE_FSK_50HZ: return 7600;
-    case MODE_18HZ: return 22300;
-    case MODE_17HZ: return 26400;
-    }
-    return 52800; // MODE_LR, MODE_8HZ
+    uint8_t band = (antenna == ANTENNA_1) ? Config.Sx.FrequencyBand : Config.Sx2.FrequencyBand;
+    return mode_toa_us(Config.Mode, band == SX_FHSS_FREQUENCY_BAND_2P4_GHZ, len);
+}
+
+uint32_t link_toa_us(uint8_t len)
+{
+    if (!Config.IsDualBand) return mode_toa_us(Config.Mode, Config.FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ, len);
+    uint32_t toa1_us = radio_toa_us(ANTENNA_1, len);
+    uint32_t toa2_us = radio_toa_us(ANTENNA_2, len);
+    return (toa1_us > toa2_us) ? toa1_us : toa2_us;
+}
+
+
+// how long the frames can get, after the mode and band; also called by bind, whose frames are all equally long
+void configure_frame_len(uint8_t half, uint8_t cap, bool fixed)
+{
+    Config.FrameLenHalf = half;
+    Config.FrameLenCap = cap;
+    Config.FrameLenFixed = fixed;
+    Config.Sx.FrameLenMax = Config.Sx2.FrameLenMax = cap;
+    Config.Sx.FrameLenFixed = Config.Sx2.FrameLenFixed = fixed;
+    Config.send_frame_tmo_ms = link_toa_us(cap) / 1000 + 4; // for a chip that hangs, no frame needs it
 }
 
 
@@ -1147,23 +1148,6 @@ void setup_configure_link(void)
         mode = mode_auto_current;
     }
     configure_mode(mode, Config.FrequencyBand);
-
-    //-- Multipoint: the cycle grows by one slot for each receiver beyond the first
-
-    Config.LinkHeader = (Config.RxCount > 1);
-    {
-    bool is_2p4 = Config.IsDualBand || (Config.Sx.FrequencyBand == SX_FHSS_FREQUENCY_BAND_2P4_GHZ);
-    uint32_t toa_us = mode_toa_us(Config.Mode, is_2p4);
-    uint32_t toa_tx_us = (toa_us * Config.FrameLenTx) / FRAME_TX_RX_LEN;
-    uint32_t toa_rx_us = (toa_us * Config.FrameLenRx) / FRAME_TX_RX_LEN;
-    Config.SlotPeriod_ms = (toa_rx_us + RX_SLOT_GUARD_US + 999) / 1000;
-    Config.FirstReplyEnd_ms = (1000 + toa_tx_us + 1000 + toa_rx_us + 999) / 1000; // the Tx sends 0.75 ms after its tick, the Rx answers 1 ms after the frame
-    if (Config.RxCount > 1) {
-        Config.frame_rate_ms += (Config.RxCount - 1) * Config.SlotPeriod_ms;
-        Config.frame_rate_hz = (1000 + Config.frame_rate_ms / 2) / Config.frame_rate_ms;
-        if (Config.frame_rate_hz < 1) Config.frame_rate_hz = 1;
-    }
-    }
 
     //-- Sx12xx power: the region's cap for the band and mode in use
 
@@ -1237,7 +1221,6 @@ void setup_configure_link(void)
         Config.TransmitUseAntenna1 = Config.TransmitUseAntenna2 = true;
     }
     Config.TransmitBoth = (Config.RadioScheme != RADIO_SCHEME_SINGLE);
-    if (Config.Bonded) Config.LinkHeader = true;
 
 #if defined DEVICE_HAS_DUAL_SX126x_SX128x
     if (Config.IsDualBand) { // only modify if in dual band mode, otherwise keep fhss1 = fhss2
@@ -1249,6 +1232,30 @@ void setup_configure_link(void)
     Config.Fhss2.FrequencyBand = SX_FHSS_FREQUENCY_BAND_433_MHZ;
     Config.Fhss2.Num = FHSS_NUM_433_MHZ;
 #endif
+
+    //-- Frame lengths: one receiver and one frame at a time share the cycle as they need it
+
+    Config.LinkHeader = (Config.RxCount > 1) || Config.Bonded;
+    Config.ReplyNominal = (Config.RxCount > 1) || Config.Bonded || Config.IsDualBand;
+    // in the EU below 1 GHz the on-time limits are full with half frames
+    bool eu_sub_ghz = (Config.Region == REGION_EU && Config.FrequencyBand != SETUP_FREQUENCY_BAND_2P4_GHZ);
+    bool fixed = (Config.Mode == MODE_19HZ_7X); // LoRa SF6 as the SX127x has it
+    bool flrc = (Config.Mode == MODE_FLRC_111HZ);
+    uint8_t half = (flrc) ? FRAME_TX_RX_LEN_FLRC : FRAME_TX_RX_LEN;
+    uint8_t cap = (flrc) ? FRAME_LEN_MAX_FLRC : FRAME_LEN_MAX;
+    if (Config.ReplyNominal || eu_sub_ghz || fixed) cap = half;
+    configure_frame_len(half, cap, fixed);
+
+    //-- Multipoint: the cycle grows by one slot for each receiver beyond the first
+
+    uint32_t toa_half_us = link_toa_us(half);
+    Config.SlotPeriod_ms = (toa_half_us + RX_SLOT_GUARD_US + 999) / 1000;
+    Config.FirstReplyEnd_ms = (1000 + toa_half_us + 1000 + toa_half_us + 999) / 1000; // the Tx sends 0.75 ms after its tick, the Rx answers 1 ms after the frame
+    if (Config.RxCount > 1) {
+        Config.frame_rate_ms += (Config.RxCount - 1) * Config.SlotPeriod_ms;
+        Config.frame_rate_hz = (1000 + Config.frame_rate_ms / 2) / Config.frame_rate_ms;
+        if (Config.frame_rate_hz < 1) Config.frame_rate_hz = 1;
+    }
 
     //-- More Config, may depend on above config settings
 
@@ -1318,14 +1325,6 @@ void setup_configure_config(uint8_t config_id)
     Config.Region = Setup.Common[config_id].Region;
     Config.Mode = Setup.Common[config_id].Mode;
     Config.ModeAuto = (Config.Mode == MODE_AUTO);
-
-    //-- Link Split: the frame length of each direction, their sum stays the same so a cycle's air time does too
-
-    Config.FrameLenTx = Config.FrameLenRx = FRAME_TX_RX_LEN;
-    switch (Setup.Common[config_id].LinkSplit) {
-    case LINK_SPLIT_DOWNLINK: Config.FrameLenTx = FRAME_LEN_MIN; Config.FrameLenRx = FRAME_LEN_MAX; break;
-    case LINK_SPLIT_UPLINK: Config.FrameLenTx = FRAME_LEN_MAX; Config.FrameLenRx = FRAME_LEN_MIN; break;
-    }
 
     //-- Multipoint: a reply slot per receiver
 

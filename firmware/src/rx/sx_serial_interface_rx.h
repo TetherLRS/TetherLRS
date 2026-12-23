@@ -27,34 +27,33 @@ class tRxSxSerial : public tSerialBase
         tSerialBase::Init();
     }
 
-    bool available(void) override
+    // how much waits for the link, the ground leaves room for it
+    uint16_t queued(void)
     {
-        if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) {
-            return mavlink.available(); // get from serial via MAVLink parser
-        }
-        if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) {
-            return msp.available(); // get from serial via MSP parser
-        }
-        return serial->available(); // get from serial
+        if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) return mavlink.queued();
+        if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) return msp.queued();
+        return serial->bytes_available();
     }
 
-    char getc(void) override
+    // all at once: byte by byte a full frame took an ESP8285 0.4 ms, while the ground waits for the answer
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) override
     {
         if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) {
-            return mavlink.getc(); // get from serial via MAVLink parser
+            return mavlink.getbuf(buf, len_max); // get from serial via MAVLink parser
         }
         if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) {
-            return msp.getc(); // get from serial via MSP parser
+            return msp.getbuf(buf, len_max); // get from serial via MSP parser
         }
-        char c = serial->getc(); // get from serial
-        rxcli_listen(c);
-        return c;
+        uint16_t len = serial->getbuf(buf, len_max); // get from serial
+        rxcli_listen(buf, len);
+        return len;
     }
 
     // the link has no use for the data now, but a command to the receiver in it still arrives
     void discard(void)
     {
-        while (available()) getc();
+        uint8_t buf[64];
+        while (getbuf(buf, sizeof(buf))) {}
     }
 
     void putbuf(uint8_t* const buf, uint16_t len) override
@@ -68,7 +67,7 @@ class tRxSxSerial : public tSerialBase
             for (uint16_t i = 0; i < len; i++) msp.putc(buf[i]); // send to serial via MSP parser
             return;
         }
-        serial->putbuf(buf, len); // send to serial
+        serial->putmsg(buf, len); // send to serial
     }
 
     void flush(void) override

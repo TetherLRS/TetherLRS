@@ -16,34 +16,34 @@
 
 #include <inttypes.h>
 #include <string.h>
+#include "frame_types.h"
 
 
 #define BOND_LANE_A  0
 #define BOND_LANE_B  1
+#define BOND_DATA_MAX  (FRAME_TX_RX_LEN_FLRC - FRAME_HEADER_LEN - FRAME_CRC_LEN) // bonded radios send half frames at most
 
 
 class tBondReorder
 {
   public:
-    void Init(void (*_emit)(uint8_t* const data, uint8_t len), uint8_t _hold_size);
+    void Init(void (*_emit)(uint8_t* const data, uint8_t len));
     void Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, uint8_t len);
 
   private:
     void (*emit)(uint8_t* const data, uint8_t len);
-    uint8_t hold_size;
     uint8_t out_seq_a; // the seq no of the last A put out
     bool out_a_valid;
-    uint8_t hold[100]; // FRAME_PAYLOAD_MAX
+    uint8_t hold[BOND_DATA_MAX];
     uint8_t hold_len;
     uint8_t hold_seq;
     bool hold_valid;
 };
 
 
-void tBondReorder::Init(void (*_emit)(uint8_t* const data, uint8_t len), uint8_t _hold_size)
+void tBondReorder::Init(void (*_emit)(uint8_t* const data, uint8_t len))
 {
     emit = _emit;
-    hold_size = (_hold_size > sizeof(hold)) ? sizeof(hold) : _hold_size;
     out_seq_a = 0;
     out_a_valid = false;
     hold_len = 0;
@@ -75,7 +75,7 @@ void tBondReorder::Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, u
         return;
     }
     if (hold_valid && hold_seq != seq_no) emit(hold, hold_len); // an older B still waiting: its A is lost, out in order
-    if (len > hold_size) len = hold_size;
+    if (len > sizeof(hold)) len = sizeof(hold);
     memcpy(hold, data, len);
     hold_len = len;
     hold_seq = seq_no;

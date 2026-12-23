@@ -15,10 +15,12 @@ export const SECTIONS = [
   { id: 'advanced', title: 'Advanced', help: 'Two receivers on one Tx, custom plans, the link key, tests.' },
 ] as const;
 
-const ADVANCED = new Set(['Link Split', 'Radio Scheme', 'Rx Count', 'RF Band 2', 'Rx Downlink', 'Rx Ser Out2', 'Rx Ser Baudrate2', 'Rx Test', 'Rx Slot']);
+const ADVANCED = new Set(['Radio Scheme', 'Rx Count', 'RF Band 2', 'Rx Downlink', 'Rx Ser Out2', 'Rx Ser Baudrate2', 'Rx Test', 'Rx Slot']);
 
-// cycles a second by the firmware's index, each with 82 bytes each way for one radio and one receiver
+// cycles a second by the firmware's index, each with 82 bytes each way for one radio and one receiver, Turbo with 101;
+// with nothing to send the other way it is up to twice that
 const MODE_HZ = [50, 31, 19, 111, 50, 19, 18, 1.9, 17, 8];
+const cycleBytes = (mode: number) => (mode === 3 ? 101 : 82);
 
 // an option as the list shows it, the speeds from the fastest with what they carry, Auto last
 export function choicesOf(name: string, list: { index: number; text: string }[]): { index: number; text: string }[] {
@@ -26,7 +28,7 @@ export function choicesOf(name: string, list: { index: number; text: string }[])
   const hz = (i: number) => MODE_HZ[i] ?? 0;
   return [...list]
     .sort((a, b) => hz(b.index) - hz(a.index))
-    .map((o) => (hz(o.index) ? { ...o, text: `${o.text} · ${((hz(o.index) * 82) / 1000).toFixed(1)} kB/s` } : o));
+    .map((o) => (hz(o.index) ? { ...o, text: `${o.text} · ${((hz(o.index) * cycleBytes(o.index)) / 1000).toFixed(1)} kB/s` } : o));
 }
 
 export type SectionId = (typeof SECTIONS)[number]['id'];
@@ -68,10 +70,6 @@ const META: Record<string, ParamMeta> = {
   'Rx Ser Link Mode': { label: 'Serial protocol', help: 'Transparent passes any data. MAVLink modes add flow control towards the autopilot; mavlinkX also compresses.' },
   'Rx Mav System ID': { label: 'MAVLink system ID' },
   'Rx Snd RadioStat': { label: 'RADIO_STATUS to the autopilot', help: 'ardu_1 for ArduPilot and PX4.' },
-  'Link Split': {
-    label: 'Link split',
-    help: 'How the air time is shared: balanced carries 82 bytes a frame each way, downlink 64 up and 100 down (telemetry), uplink the other way round (corrections, commands).',
-  },
   'Radio Scheme': {
     label: 'Radio scheme', experimental: true,
     help: 'With two radios on both ends: dual bonded runs two lanes for twice the data and falls back to one frame on both radios while a channel is poor; dual redundant always sends every frame on two channels; single keeps the second radio for receiving only. Auto is bonded when the pair can. In the EU on 868 MHz one radio sends whatever the scheme: the on-time limits there are used up by one.',

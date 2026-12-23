@@ -25,7 +25,7 @@ extern tSetup Setup;
 extern tGlobalConfig Config;
 extern tStats stats;
 
-void rxcli_listen(char c); // TetherLRS, rx_cli.h
+void rxcli_listen(const uint8_t* const buf, uint16_t len); // TetherLRS, rx_cli.h
 
 
 #define MSP_BUF_SIZE  (MSP_FRAME_LEN_MAX + 16) // needs to be larger than max supported msp frame size
@@ -41,8 +41,8 @@ class tRxMsp
     void FrameLost(void);
 
     void putc(char c);
-    bool available(void);
-    uint8_t getc(void);
+    uint16_t queued(void) { return fifo_link_out.Available(); }
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) { return fifo_link_out.GetBuf(buf, len_max); }
     void flush(void);
 
   private:
@@ -216,7 +216,7 @@ void tRxMsp::parse_serial_in_link_out(void)
     if (fifo_link_out.HasSpace(MSP_FRAME_LEN_MAX + 16)) { // we have space for a full MSP message, so can safely parse
         while (serial->available()) {
             char c = serial->getc();
-            rxcli_listen(c);
+            rxcli_listen((uint8_t*)&c, 1);
             if (msp_parse_to_msg(&msp_msg_ser_in, &status_ser_in, c)) {
                 bool send = true;
 
@@ -298,7 +298,7 @@ void tRxMsp::parse_serial_in_link_out(void)
                                 MSP_REBOOT,
                                 0, // dummy pointer
                                 0);
-                            serial->putbuf(_buf, len);
+                            serial->putmsg(_buf, len);
                         }
                         send = false; // don't forward to ground
                     }
@@ -328,7 +328,7 @@ void tRxMsp::parse_link_in_serial_out(char c)
     // parse link in -> serial out
     if (msp_parseX_to_msg(&msp_msg_link_in, &status_link_in, c)) { // converting from mspX
         uint16_t len = msp_msg_to_frame_buf(_buf, &msp_msg_link_in);
-        serial->putbuf(_buf, len);
+        serial->putmsg(_buf, len);
 
         if (msp_msg_link_in.type == MSP_TYPE_REQUEST) { // this is a request from a gcs
             for (uint8_t n = 0; n < MSP_TELM_COUNT; n++) {
@@ -360,20 +360,6 @@ void tRxMsp::putc(char c)
 }
 
 
-bool tRxMsp::available(void)
-{
-    return fifo_link_out.Available();
-    //return serial.available();
-}
-
-
-uint8_t tRxMsp::getc(void)
-{
-    return fifo_link_out.Get();
-    //return serial.getc();
-}
-
-
 void tRxMsp::flush(void)
 {
     fifo_link_out.Flush();
@@ -393,7 +379,7 @@ void tRxMsp::send_request(uint16_t function)
         MSP_FLAG_SOURCE_ID_RC_LINK,
         function);
 
-    serial->putbuf(_buf, len);
+    serial->putmsg(_buf, len);
 }
 
 
@@ -421,7 +407,7 @@ tMspCommonSetMspRcLinkStats payload;
         (uint8_t*)&payload,
         MSP_COMMON_SET_MSP_RC_LINK_STATS_LEN);
 
-    serial->putbuf(_buf, len);
+    serial->putmsg(_buf, len);
 }
 
 
@@ -451,7 +437,7 @@ tMspCommonSetMspRcInfo payload;
         (uint8_t*)&payload,
         MSP_COMMON_SET_MSP_RC_INFO_LEN);
 
-    serial->putbuf(_buf, len);
+    serial->putmsg(_buf, len);
 }
 
 

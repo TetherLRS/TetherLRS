@@ -13,6 +13,8 @@
 
 
 #include "frame_types.h"
+#include "share.h"
+#include "link_sender.h"
 #include "crypto.h"
 #include "hal/hal.h"
 
@@ -27,7 +29,7 @@ extern tCrypto crypto;
 
 
 //-------------------------------------------------------
-// Tx, Rx Frames
+// Building and reading frames
 //-------------------------------------------------------
 
 typedef enum {
@@ -38,337 +40,165 @@ typedef enum {
 } CHECK_ENUM;
 
 
-#ifdef FAIL_ENABLED
-#define CHECK_PAYLOAD_MAX_LEN(pl,ml) if (pl > ml - crypto.NonceLen()) while(1){} // must not happen
-#define CHECK_PAYLOAD_MIN_LEN(pl) if (pl < crypto.NonceLen()) while(1){} // must not happen
+typedef enum {
+    FRAME_OPEN_BAD = 0, // not from the other end, or one of its old ones
+    FRAME_OPEN_PLAIN, // of the key exchange: nothing in its header can be trusted
+    FRAME_OPEN_OK,
+} FRAME_OPEN_ENUM;
+
+
+// where the parts of a frame are: the same in every frame of a link
+typedef struct
+{
+    uint8_t plain; // bytes of the body the MAC covers with the status: the fixed frames' data length, the link header
+    uint8_t data_at; // the data comes after them, MAC and nonce
+    uint8_t empty; // the length on air of a frame without data
+} tFrameLayout;
+
+tFrameLayout frame_layout;
+
+
+// needs the link's configuration and the privacy level
+void frame_layout_init(void)
+{
+    frame_layout.plain = ((Config.FrameLenFixed) ? 1 : 0) + ((Config.LinkHeader) ? 1 : 0);
+    frame_layout.data_at = frame_layout.plain + crypto.NonceLen();
+    frame_layout.empty = FRAME_HEADER_LEN + frame_layout.data_at + FRAME_CRC_LEN;
+}
+
+
+tShareConf frame_share_conf(void)
+{
+    tShareConf conf;
+    conf.half = Config.FrameLenHalf;
+    conf.sum = 2 * Config.FrameLenHalf;
+    conf.cap = Config.FrameLenCap;
+    conf.empty = frame_layout.empty;
+    return conf;
+}
+
+
+uint8_t* frame_data(tFrame* const frame) { return frame->body + frame_layout.data_at; }
+
+uint8_t frame_link_header(tFrame* const frame) { return (Config.LinkHeader) ? frame->body[frame_layout.plain - 1] : 0; }
+
+void frame_set_link_header(tFrame* const frame, uint8_t link_header)
+{
+    if (Config.LinkHeader) frame->body[frame_layout.plain - 1] = link_header;
+}
+
+
+// Tx frames: the number of the last payload that arrived from a receiver, or on a lane when the frame is of both
+void frame_set_acks(tFrame* const frame, const tArqReceiver* const rarq)
+{
+    frame->tx.ack = rarq[0].seq;
+    frame->tx.ack_1 = rarq[1].seq;
+    frame->tx.ack_2 = rarq[2].seq;
+}
+
+uint8_t frame_ack(tFrame* const frame, uint8_t slot)
+{
+    switch (slot) {
+    case 1: return frame->tx.ack_1;
+    case 2: return frame->tx.ack_2;
+    case 3: return frame_link_header(frame) & LINK_HDR_TX_ACK_3_MASK;
+    }
+    return frame->tx.ack;
+}
+
+
+// the status, the link header and the data are in place: seals them and closes the frame
+void frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
+{
+    frame->data_len = data_len;
+    frame->len = frame_layout.empty + data_len;
+    frame->sync_word = Config.FrameSyncWord;
+#ifdef DEVICE_IS_RECEIVER
+    frame->status.from_rx = 1;
 #else
-#define CHECK_PAYLOAD_MAX_LEN(pl,ml) if (pl > ml - crypto.NonceLen()) pl = ml - crypto.NonceLen(); // handle it gracefully and hope for the best
-#define CHECK_PAYLOAD_MIN_LEN(pl) if (pl < crypto.NonceLen()) return false; // probably the best to do
+    frame->status.from_rx = 0;
 #endif
 
-// Note to Claude: we know that replay attack prevention is disabled/not working.
-// This is momentarily by design, no need to comment on that ;)
-
-// CMDs are currently encrypted/authenticated only for Tx -> Rx
-#define FRAME_TYPE_IS_ENCRYPTABLE(ft)  (ft == FRAME_TYPE_TX || ft == FRAME_TYPE_CMD_ENCRYPTED)
-
-// the link header byte opens the payload when Config.LinkHeader: in plain text, under the MAC with the status
-#define FRAME_HDR_LEN          ((Config.LinkHeader) ? 1 : 0)
-#define FRAME_DATA(frame)      ((frame)->payload + FRAME_HDR_LEN)
-#define FRAME_DATA_LEN(frame)  ((frame)->status.payload_len - FRAME_HDR_LEN)
-#define FRAME_LINK_HDR(frame)  ((Config.LinkHeader) ? (frame)->payload[0] : 0)
-
-
-// the CRC closes the frame: the last two bytes of the length its direction runs with
-void frame_set_crc(void* const frame, uint8_t frame_len)
-{
-    uint16_t crc = fmav_crc_calculate((uint8_t*)frame, frame_len - 2);
-    memcpy((uint8_t*)frame + frame_len - 2, &crc, 2);
-}
-
-bool frame_crc_ok(void* const frame, uint8_t frame_len)
-{
-    uint16_t crc = fmav_crc_calculate((uint8_t*)frame, frame_len - 2);
-    uint16_t crc_in;
-    memcpy(&crc_in, (uint8_t*)frame + frame_len - 2, 2);
-    return (crc == crc_in);
-}
-
-
-//-------------------------------------------------------
-// Tx Frames (send from Tx to Rx)
-//-------------------------------------------------------
-
-#ifdef DEVICE_IS_TRANSMITTER
-
-// lowest level routine to construct a tTxFrame, finalizes it
-// used by
-//   pack_txframe()
-//   pack_txcmdframe_cmd()
-//   pack_txcmdframe_setrxparams()
-void _pack_txframe_w_type(
-    tTxFrame* const frame,
-    uint8_t type,
-    tFrameStats* const frame_stats,
-    uint8_t* const payload,
-    uint8_t payload_len)
-{
-uint8_t hdr = FRAME_HDR_LEN;
-uint8_t data_len = FRAME_PAYLOAD_LEN(Config.FrameLenTx) - hdr;
-
-    if (payload_len > data_len) payload_len = data_len; // should never occur, but play it safe
-
-    memset((uint8_t*)frame, 0, sizeof(tTxFrame));
-
-    // generate header
-    frame->sync_word = Config.FrameSyncWord;
-    frame->status.seq_no = frame_stats->seq_no;
-    frame->status.ack = frame_stats->ack;
-    frame->status.frame_type = type; // FRAME_TYPE_TX, FRAME_TYPE_CMD, FRAME_TYPE_CMD_ENCRYPTED
-    frame->status.antenna = frame_stats->antenna;
-    frame->status.transmit_antenna = frame_stats->transmit_antenna;
-    frame->status.rssi_u7 = rssi_u7_from_i8(frame_stats->rssi);
-    frame->status.fhss_index_band = frame_stats->tx_fhss_index_band;
-    frame->status.fhss_index = frame_stats->tx_fhss_index;
-    frame->status.LQ_serial = frame_stats->LQ_serial;
-    frame->status.rx_silent = frame_stats->rx_silent;
-    frame->status.payload_len = hdr + payload_len;
-
-    // pack the payload, the link header first
-    if (hdr) frame->payload[0] = frame_stats->link_header;
-    for (uint8_t i = 0; i < payload_len; i++) {
-        frame->payload[hdr + i] = payload[i];
+    if (Config.FrameLenFixed) {
+        frame->body[0] = data_len;
+        memset(frame_data(frame) + data_len, 0, FRAME_TX_RX_LEN - frame->len);
+        frame->len = FRAME_TX_RX_LEN;
     }
 
-    // encrypt only normal TX frames and encryptable CMD frames
-    if (crypto.PrivacyLevel() && FRAME_TYPE_IS_ENCRYPTABLE(frame->status.frame_type)) {
-        CHECK_PAYLOAD_MAX_LEN(payload_len,data_len);
-        // encrypt data, move data to payload + N, copy nonce & mac into payload, correct len
-        frame->status.payload_len = hdr + payload_len + crypto.NonceLen(); // adjust to new payload len
-        crypto.Encrypt(&(frame->status), 5 + hdr, frame->payload + hdr, payload_len);
+    uint8_t header_len = FRAME_STATUS_LEN + frame_layout.plain;
+    if (frame->status.kind != FRAME_KIND_PLAIN) {
+        crypto.Seal(lane, (uint8_t*)&(frame->status), header_len, data_len);
+    } else {
+        memset(frame->body + frame_layout.plain, 0, crypto.NonceLen());
     }
 
-    frame_set_crc(frame, Config.FrameLenTx);
+    uint16_t crc = fmav_crc_calculate(FRAME_AIR(frame), frame->len - FRAME_CRC_LEN);
+    memcpy(FRAME_AIR(frame) + frame->len - FRAME_CRC_LEN, &crc, FRAME_CRC_LEN);
 }
 
 
-// construct a normal tTxFrame
-void pack_txframe(
-    tTxFrame* const frame,
-    tFrameStats* const frame_stats,
-    uint8_t* const payload,
-    uint8_t payload_len)
-{
-    _pack_txframe_w_type(frame, FRAME_TYPE_TX, frame_stats, payload, payload_len);
-}
-
-
-// update header info of a tTxFrame, keep payload: the ARQ sends the same payload again under the current stats
-void update_txframe_stats(tTxFrame* const frame, tFrameStats* const frame_stats)
-{
-    frame->sync_word = Config.FrameSyncWord;
-    // keep !! frame->status.seq_no = frame_stats->seq_no;
-    frame->status.ack = frame_stats->ack;
-    // keep !! frame->status.frame_type = type;
-    frame->status.antenna = frame_stats->antenna;
-    frame->status.transmit_antenna = frame_stats->transmit_antenna;
-    frame->status.rssi_u7 = rssi_u7_from_i8(frame_stats->rssi);
-    frame->status.fhss_index_band = frame_stats->tx_fhss_index_band;
-    frame->status.fhss_index = frame_stats->tx_fhss_index;
-    frame->status.LQ_serial = frame_stats->LQ_serial;
-    frame->status.rx_silent = frame_stats->rx_silent;
-    // keep !! frame->status.payload_len = payload_len;
-    uint8_t hdr = FRAME_HDR_LEN;
-    if (hdr) frame->payload[0] = frame_stats->link_header;
-
-    // the ciphertext and its nonce stay, the MAC covers the new header
-    if (crypto.PrivacyLevel() && FRAME_TYPE_IS_ENCRYPTABLE(frame->status.frame_type)) {
-        crypto.RecalculateMac(&(frame->status), 5 + hdr, frame->payload + hdr, frame->status.payload_len - hdr);
-    }
-
-    frame_set_crc(frame, Config.FrameLenTx);
-}
-
-#endif
-#ifdef DEVICE_IS_RECEIVER
-
-// check credentials of a tTxFrame (sync word, frame type, payload len, CRC)
-// returns 0 if OK !!
-uint8_t check_txframe(tTxFrame* const frame)
+// a frame as it came from the radio, that long: whether it is one of this link and whole
+uint8_t frame_check(tFrame* const frame, uint8_t len)
 {
     if (frame->sync_word != Config.FrameSyncWord) return CHECK_ERROR_SYNCWORD;
 
-    if ((frame->status.frame_type != FRAME_TYPE_TX) &&
-        (frame->status.frame_type != FRAME_TYPE_CMD) &&
-        (frame->status.frame_type != FRAME_TYPE_CMD_ENCRYPTED)) {
-        return CHECK_ERROR_HEADER;
+#ifdef DEVICE_IS_RECEIVER // another receiver's answer has the link's sync word too
+    if (frame->status.from_rx) return CHECK_ERROR_HEADER;
+#else
+    if (!frame->status.from_rx) return CHECK_ERROR_HEADER;
+#endif
+
+    if (len < frame_layout.empty || len > FRAME_LEN_MAX) return CHECK_ERROR_HEADER;
+    frame->len = len;
+    frame->data_len = len - frame_layout.empty;
+    if (Config.FrameLenFixed) {
+        if (frame->body[0] > frame->data_len) return CHECK_ERROR_HEADER;
+        frame->data_len = frame->body[0];
     }
 
-    if (frame->status.payload_len > FRAME_PAYLOAD_LEN(Config.FrameLenTx)) return CHECK_ERROR_HEADER;
-    if (frame->status.payload_len < FRAME_HDR_LEN) return CHECK_ERROR_HEADER;
-    if (FRAME_TYPE_IS_ENCRYPTABLE(frame->status.frame_type) && FRAME_DATA_LEN(frame) < crypto.NonceLen()) {
-        return CHECK_ERROR_HEADER;
-    }
-    // multipoint: another receiver's answer, heard after the Tx's frame was missed, has its sync word, CRC and length
-    if (frame->status.frame_type == FRAME_TYPE_CMD && ((tCmdFrameHeader*)FRAME_DATA(frame))->cmd == FRAME_CMD_RX_SETUPDATA) {
-        return CHECK_ERROR_HEADER;
-    }
+    uint16_t crc;
+    memcpy(&crc, FRAME_AIR(frame) + len - FRAME_CRC_LEN, FRAME_CRC_LEN);
+    if (crc != fmav_crc_calculate(FRAME_AIR(frame), len - FRAME_CRC_LEN)) return CHECK_ERROR_CRC;
 
-    if (!frame_crc_ok(frame, Config.FrameLenTx)) return CHECK_ERROR_CRC;
-
-    // we don't do the encryption here
-    // might be logically cleaner, but performance-wise it's better to do in pre loop
-
+    // it is opened later, in the loop's slack time
     return CHECK_OK;
 }
 
 
-// decrypt a tTxFrame, comes before any payload processing
-bool decrypt_txframe(tTxFrame* const frame)
+// slot: the receiver it came from, its key; the Rx has one, 0
+uint8_t frame_open(tFrame* const frame, uint8_t slot, uint8_t lane)
 {
-    // decrypt only normal TX frames and encryptable CMD frames
-    if (crypto.PrivacyLevel() && FRAME_TYPE_IS_ENCRYPTABLE(frame->status.frame_type)) {
-        uint8_t hdr = FRAME_HDR_LEN;
-        uint8_t data_len = frame->status.payload_len - hdr;
-        CHECK_PAYLOAD_MIN_LEN(data_len);
-        if (!crypto.Decrypt(0, &(frame->status), 5 + hdr, frame->payload + hdr, data_len)) return false;
-        frame->status.payload_len -= crypto.NonceLen(); // adjust to new payload len
+    if (frame->status.kind == FRAME_KIND_PLAIN) {
+        return (crypto.PrivacyLevel() && frame->data_len) ? FRAME_OPEN_PLAIN : FRAME_OPEN_BAD;
     }
-
-    // prevent plaintext CMDs to get through, except of GET_RX_SETUPDATA_STARTUP
-    if (crypto.PrivacyLevel() && frame->status.frame_type == FRAME_TYPE_CMD &&
-        FRAME_DATA(frame)[0] != FRAME_CMD_GET_RX_SETUPDATA_STARTUP) {
-        return false;
-    }
-
-    return true;
+    bool ok = crypto.Open(slot, lane, (uint8_t*)&(frame->status), FRAME_STATUS_LEN + frame_layout.plain, frame->data_len);
+    return (ok) ? FRAME_OPEN_OK : FRAME_OPEN_BAD;
 }
 
 
-#endif
+// what a lane sends now: its payload, when it has one that fits, else an empty frame; the rest of the status and the
+// link header are in place. The number of tries counts here
+void frame_fill(tFrame* const frame, tLinkSender* const sender, uint8_t lane, uint8_t ack, uint8_t data_room)
+{
+    uint8_t len = 0;
+    frame->status.ack = ack;
+    frame->status.kind = FRAME_KIND_EMPTY;
+    if (sender->Pending(lane) && sender->Fits(lane, data_room)) {
+        len = sender->Len(lane);
+        memcpy(frame_data(frame), sender->Data(lane), len);
+        frame->status.seq_no = sender->arq[lane].seq;
+        frame->status.kind = sender->Kind(lane);
+        sender->Sent(lane);
+    }
+    frame_close(frame, lane, len);
+}
+
+
+bool frame_has_payload(const tFrame* const frame) { return (frame->status.kind <= FRAME_KIND_CMD); }
 
 
 //-------------------------------------------------------
-// Rx Frames (send from Rx to Tx)
-//-------------------------------------------------------
-
-#ifdef DEVICE_IS_RECEIVER
-
-// update header info of a tRxFrame, keep payload
-void update_rxframe_stats(tRxFrame* const frame, tFrameStats* const frame_stats)
-{
-    frame->sync_word = Config.FrameSyncWord;
-    // keep !! frame->status.seq_no = frame_stats->seq_no;
-    frame->status.ack = frame_stats->ack;
-    // keep !! frame->status.frame_type = type; // FRAME_TYPE_RX, FRAME_TYPE_CMD
-    frame->status.antenna = frame_stats->antenna;
-    frame->status.transmit_antenna = frame_stats->transmit_antenna;
-    frame->status.rssi_u7 = rssi_u7_from_i8(frame_stats->rssi);
-    frame->status.LQ_link = frame_stats->LQ_link;
-    frame->status.LQ_serial = frame_stats->LQ_serial;
-    frame->status.power_hi = frame_stats->power_code >> 2;
-    frame->status.power_lo = frame_stats->power_code & 0x03;
-    // keep !! frame->status.payload_len = payload_len;
-    uint8_t hdr = FRAME_HDR_LEN;
-    if (hdr) frame->payload[0] = frame_stats->link_header;
-
-    // the ciphertext and its nonce stay, the MAC covers the new header
-    if (crypto.PrivacyLevel() && frame->status.frame_type == FRAME_TYPE_RX) {
-        crypto.RecalculateMac(&(frame->status), 5 + hdr, frame->payload + hdr, frame->status.payload_len - hdr);
-    }
-
-    frame_set_crc(frame, Config.FrameLenRx);
-}
-
-
-// lowest level routine to construct a tRxFrame, finalizes it
-// used by
-//   pack_rxframe()
-//   pack_rxcmdframe_rxsetupdata()
-void _pack_rxframe_w_type(
-    tRxFrame* const frame,
-    uint8_t type,
-    tFrameStats* const frame_stats,
-    uint8_t* const payload,
-    uint8_t payload_len)
-{
-uint8_t hdr = FRAME_HDR_LEN;
-uint8_t data_len = FRAME_PAYLOAD_LEN(Config.FrameLenRx) - hdr;
-
-    if (payload_len > data_len) payload_len = data_len; // should never occur, but play it safe
-
-    memset((uint8_t*)frame, 0, sizeof(tRxFrame));
-
-    // generate header
-    frame->sync_word = Config.FrameSyncWord;
-    frame->status.seq_no = frame_stats->seq_no;
-    frame->status.ack = frame_stats->ack;
-    frame->status.frame_type = type; // FRAME_TYPE_RX, FRAME_TYPE_CMD
-    frame->status.antenna = frame_stats->antenna;
-    frame->status.transmit_antenna = frame_stats->transmit_antenna;
-    frame->status.rssi_u7 = rssi_u7_from_i8(frame_stats->rssi);
-    frame->status.LQ_link = frame_stats->LQ_link;
-    frame->status.LQ_serial = frame_stats->LQ_serial;
-    frame->status.power_hi = frame_stats->power_code >> 2;
-    frame->status.power_lo = frame_stats->power_code & 0x03;
-    frame->status.payload_len = hdr + payload_len;
-
-    // pack the payload, the link header first
-    if (hdr) frame->payload[0] = frame_stats->link_header;
-    for (uint8_t i = 0; i < payload_len; i++) {
-        frame->payload[hdr + i] = payload[i];
-    }
-
-    // encrypt only normal RX frames; the setup data command carries no secret and goes as it is
-    if (crypto.PrivacyLevel() && frame->status.frame_type == FRAME_TYPE_RX) {
-        CHECK_PAYLOAD_MAX_LEN(payload_len,data_len);
-        // encrypt data, move data to payload + N, copy nonce & mac into payload, correct len
-        frame->status.payload_len = hdr + payload_len + crypto.NonceLen(); // adjust to new payload len
-        crypto.Encrypt(&(frame->status), 5 + hdr, frame->payload + hdr, payload_len);
-    }
-
-    frame_set_crc(frame, Config.FrameLenRx);
-}
-
-
-// construct a normal tRxFrame
-void pack_rxframe(
-    tRxFrame* const frame,
-    tFrameStats* const frame_stats,
-    uint8_t* const payload,
-    uint8_t payload_len)
-{
-    _pack_rxframe_w_type(frame, FRAME_TYPE_RX, frame_stats, payload, payload_len);
-}
-
-#endif
-#ifdef DEVICE_IS_TRANSMITTER
-
-// check credentials of a tRxFrame (sync word, frame type, payload len, CRC)
-// returns 0 if OK !!
-uint8_t check_rxframe(tRxFrame* const frame)
-{
-    if (frame->sync_word != Config.FrameSyncWord) return CHECK_ERROR_SYNCWORD;
-
-    if ((frame->status.frame_type != FRAME_TYPE_RX) && (frame->status.frame_type != FRAME_TYPE_CMD)) {
-        return CHECK_ERROR_HEADER;
-    }
-
-    if (frame->status.payload_len > FRAME_PAYLOAD_LEN(Config.FrameLenRx)) return CHECK_ERROR_HEADER;
-    if (frame->status.payload_len < FRAME_HDR_LEN) return CHECK_ERROR_HEADER;
-    if (frame->status.frame_type == FRAME_TYPE_RX && FRAME_DATA_LEN(frame) < crypto.NonceLen()) {
-        return CHECK_ERROR_HEADER;
-    }
-
-    if (!frame_crc_ok(frame, Config.FrameLenRx)) return CHECK_ERROR_CRC;
-
-    return CHECK_OK;
-}
-
-
-// decrypt a normal tRxFrame, comes before any payload processing; slot: the receiver it came from, its key
-// Note: There are currently no encrypted CMDs in this direction
-bool decrypt_rxframe(tRxFrame* const frame, uint8_t slot)
-{
-    // decrypt only normal RX frames
-    if (crypto.PrivacyLevel() && frame->status.frame_type == FRAME_TYPE_RX) {
-        uint8_t hdr = FRAME_HDR_LEN;
-        uint8_t data_len = frame->status.payload_len - hdr;
-        CHECK_PAYLOAD_MIN_LEN(data_len);
-        if (!crypto.Decrypt(slot, &(frame->status), 5 + hdr, frame->payload + hdr, data_len)) {
-            return false;
-        }
-        frame->status.payload_len -= crypto.NonceLen(); // adjust to new payload len
-    }
-
-    return true;
-}
-
-#endif
-
-
-//-------------------------------------------------------
-// Tx/Rx Cmd Frames
+// Commands
 //-------------------------------------------------------
 
 // lowest level routine to copy Rx.Setup values to tCmdFrameRxParameters frame
@@ -446,38 +276,10 @@ uint8_t device_radio_bands(void)
 
 #ifdef DEVICE_IS_TRANSMITTER
 
-// Tx: send CMD to Rx; slot: the receiver it is for, STARTUP carries that receiver's session random; SET_LINK: mode, band
-void pack_txcmdframe_cmd(tTxFrame* const frame, tFrameStats* const frame_stats, uint8_t cmd, uint8_t slot, uint8_t arg = 0, uint8_t arg2 = 0)
-{
-uint8_t payload[40]; // 1 + CRYPTO_STARTUP_RANDOM_BUF_LEN (=36) = 37
-uint8_t len;
-uint8_t frame_type;
-
-    frame_type = (crypto.PrivacyLevel()) ? FRAME_TYPE_CMD_ENCRYPTED : FRAME_TYPE_CMD;
-    payload[0] = cmd;
-    len = 1;
-
-    if (cmd == FRAME_CMD_SET_LINK) {
-        payload[1] = arg;
-        payload[2] = arg2;
-        len = 3;
-    }
-
-    // CMD_GET_RX_SETUPDATA_STARTUP adds the session randoms, under the static key
-    if (cmd == FRAME_CMD_GET_RX_SETUPDATA_STARTUP) {
-        crypto.EncryptSessionRandoms(&(payload[1]), slot, Config.StartupRandom, Config.BindRandom);
-        len += CRYPTO_STARTUP_RANDOM_BUF_LEN;
-        frame_type = FRAME_TYPE_CMD; // this one is never encrypted
-    }
-
-    _pack_txframe_w_type(frame, frame_type, frame_stats, payload, len);
-}
-
-
 // Tx: handle FRAME_CMD_RX_SETUPDATA from Rx
-void unpack_rxcmdframe_rxsetupdata(tRxFrame* const frame)
+void unpack_rxcmdframe_rxsetupdata(uint8_t* const data)
 {
-tRxCmdFrameRxSetupData* rx_setupdata = (tRxCmdFrameRxSetupData*)FRAME_DATA(frame);
+tRxCmdFrameRxSetupData* rx_setupdata = (tRxCmdFrameRxSetupData*)data;
 
     SetupMetaData.rx_available = true;
 
@@ -513,9 +315,9 @@ tRxCmdFrameRxSetupData* rx_setupdata = (tRxCmdFrameRxSetupData*)FRAME_DATA(frame
 
 
 // Tx: what FRAME_CMD_RX_SETUPDATA from a receiver other than the selected one is kept of: its name and version
-void unpack_rxcmdframe_rxsetupdata_brief(tRxFrame* const frame, char* const device_name_21, uint32_t* const firmware_version)
+void unpack_rxcmdframe_rxsetupdata_brief(uint8_t* const data, char* const device_name_21, uint32_t* const firmware_version)
 {
-tRxCmdFrameRxSetupData* rx_setupdata = (tRxCmdFrameRxSetupData*)FRAME_DATA(frame);
+tRxCmdFrameRxSetupData* rx_setupdata = (tRxCmdFrameRxSetupData*)data;
 
     *firmware_version = version_from_u16(rx_setupdata->firmware_version_u16);
     strstrbufcpy(device_name_21, rx_setupdata->device_name_20, 20);
@@ -524,8 +326,7 @@ tRxCmdFrameRxSetupData* rx_setupdata = (tRxCmdFrameRxSetupData*)FRAME_DATA(frame
 
 // Tx: send new receiver parameters with FRAME_CMD_SET_RX_PARAMS to Rx
 // we take the values from Tx' Setup.Rx structure
-// Note: Encryptable, so length must be adjusted to free the space for the nonce and MAC.
-void pack_txcmdframe_setrxparams(tTxFrame* const frame, tFrameStats* const frame_stats)
+uint8_t pack_txcmdframe_setrxparams(uint8_t* const data)
 {
 tTxCmdFrameRxParams rx_params = {};
 
@@ -541,7 +342,6 @@ tTxCmdFrameRxParams rx_params = {};
     rx_params.Privacy = Setup.Common[Config.ConfigId].Privacy;
     rx_params.Region = Setup.Common[Config.ConfigId].Region;
     rx_params.DynPower = Setup.Common[Config.ConfigId].DynPower;
-    rx_params.LinkSplit = Setup.Common[Config.ConfigId].LinkSplit;
     rx_params.RadioScheme = Setup.Common[Config.ConfigId].RadioScheme;
     rx_params.CustomFreqKHz = Setup.Common[Config.ConfigId].CustomFreqKHz;
     rx_params.CustomSpanKHz = Setup.Common[Config.ConfigId].CustomSpanKHz;
@@ -552,18 +352,15 @@ tTxCmdFrameRxParams rx_params = {};
 
     _copy_rxsetup_to_cmdframerxparameters(&(rx_params.RxParams));
 
-    uint8_t frame_type = (crypto.PrivacyLevel()) ? FRAME_TYPE_CMD_ENCRYPTED : FRAME_TYPE_CMD;
-    uint8_t payload_len = sizeof(rx_params) - crypto.NonceLen();
-
-    _pack_txframe_w_type(frame, frame_type, frame_stats, (uint8_t*)&rx_params, payload_len);
+    memcpy(data, &rx_params, sizeof(rx_params));
+    return sizeof(rx_params);
 }
 
 #endif
 #ifdef DEVICE_IS_RECEIVER
 
 // Rx: send FRAME_CMD_RX_SETUPDATA to Tx
-// Note: 64 bytes, not encrypted
-void pack_rxcmdframe_rxsetupdata(tRxFrame* const frame, tFrameStats* const frame_stats)
+uint8_t pack_rxcmdframe_rxsetupdata(uint8_t* const data)
 {
 tRxCmdFrameRxSetupData rx_setupdata = {};
 
@@ -592,17 +389,17 @@ tRxCmdFrameRxSetupData rx_setupdata = {};
     rx_setupdata.radio_count = device_radio_count();
     rx_setupdata.radio_bands = device_radio_bands();
 
-    _pack_rxframe_w_type(frame, FRAME_TYPE_CMD, frame_stats, (uint8_t*)&rx_setupdata, sizeof(rx_setupdata));
+    memcpy(data, &rx_setupdata, sizeof(rx_setupdata));
+    return sizeof(rx_setupdata);
 }
 
 
 // Rx: handle FRAME_CMD_SET_RX_PARAMS
 // new parameter values are stored in Rx' Setup.Rx fields
-// Note: This frame has 64 bytes, but can be shortened by 12 bytes, so can be encrypted.
 // own: the receiver the frame names; the others of a multipoint Tx take only the common parameters
-void unpack_txcmdframe_setrxparams(tTxFrame* const frame, bool own = true)
+void unpack_txcmdframe_setrxparams(uint8_t* const data, bool own = true)
 {
-tTxCmdFrameRxParams* rx_params = (tTxCmdFrameRxParams*)FRAME_DATA(frame);
+tTxCmdFrameRxParams* rx_params = (tTxCmdFrameRxParams*)data;
 
     strstrbufcpy(Setup.Common[0].BindPhrase, rx_params->BindPhrase_6, 6);
     Setup.Common[0].FrequencyBand = (SETUP_FREQUENCY_BAND_ENUM)rx_params->FrequencyBand;
@@ -611,7 +408,6 @@ tTxCmdFrameRxParams* rx_params = (tTxCmdFrameRxParams*)FRAME_DATA(frame);
     Setup.Common[0].Privacy = rx_params->Privacy;
     Setup.Common[0].Region = rx_params->Region;
     Setup.Common[0].DynPower = rx_params->DynPower;
-    Setup.Common[0].LinkSplit = rx_params->LinkSplit;
     Setup.Common[0].RadioScheme = rx_params->RadioScheme;
     Setup.Common[0].CustomFreqKHz = rx_params->CustomFreqKHz;
     Setup.Common[0].CustomSpanKHz = rx_params->CustomSpanKHz;

@@ -77,15 +77,16 @@ class tRxCli
     bool StoreRequested(void) { return store_requested; }
     tSetup* Copy(void) { return &copy; }
 
-    // each loop, before MAVLink and MSP; allowed: no Tx heard and not binding
-    void Do(bool allowed);
+    // each loop, before MAVLink and MSP; allowed: no Tx heard and not binding; unread: the link does not take the
+    // serial's data, as in a bind, where the tool's version and boot loader commands still count
+    void Do(bool allowed, bool unread);
 
     // from the MAVLink parser in the MAVLink modes
     void HandleCmdLong(fmav_message_t* const msg);
 
     // in the other modes each serial byte: from the MSP parser, which needs them too, and in transparent mode from
     // whoever reads the serial, Do() or the link
-    void Listen(char c);
+    void Listen(const uint8_t* const buf, uint16_t len);
 
   private:
     bool is_tool_cmd(fmav_command_long_t* const cmd, char last);
@@ -107,6 +108,7 @@ class tRxCli
 
     void puts(const char* s) { serial->puts(s); }
     void putsn(const char* s) { serial->puts(s); serial->puts("\r\n"); }
+    void putnum(uint8_t n) { if (n >= 10) serial->putc('0' + n / 10); serial->putc('0' + n % 10); } // of an option
 
     bool active;
     bool allowed;
@@ -172,7 +174,7 @@ void tRxCli::HandleCmdLong(fmav_message_t* const msg)
 }
 
 
-void tRxCli::Do(bool _allowed)
+void tRxCli::Do(bool _allowed, bool unread)
 {
     allowed = _allowed;
 
@@ -187,10 +189,11 @@ void tRxCli::Do(bool _allowed)
         send_ack(VERSION);
     }
 
-    if (!allowed) { unlock_pending = false; return; }
+    if (!allowed) unlock_pending = false;
 
-    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) { // nobody else reads it with no Tx heard
-        while (serial->available() && !unlock_pending) Listen(serial->getc());
+    if (unread && Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) {
+        uint8_t c;
+        while (!unlock_pending && serial->getbuf(&c, 1)) Listen(&c, 1);
     }
 
     if (unlock_pending) open();
@@ -199,11 +202,11 @@ void tRxCli::Do(bool _allowed)
 
 // the tool's commands: the unlock, the version, and the restart into the boot loader. With a Tx heard the bytes are the link's data,
 // and only a frame that comes first after a silence is looked at: a stream costs nothing and is never taken for one
-void tRxCli::Listen(char c)
+void tRxCli::Listen(const uint8_t* const buf, uint16_t len)
 {
     fmav_result_t result;
 
-    if (active) return;
+    if (active || !len) return;
 
     uint32_t tnow_ms = millis32();
     if (!allowed && tnow_ms - listen_tlast_ms >= TLRS_RXCLI_SILENCE_MS) {
@@ -211,15 +214,17 @@ void tRxCli::Listen(char c)
         memset(&status, 0, sizeof(status));
     }
     listen_tlast_ms = tnow_ms;
-    if (!allowed && !listening) return;
 
-    fmav_parse_and_check_to_frame_buf(&result, parse_buf, &status, c);
-    if (status.rx_state == FASTMAVLINK_PARSE_STATE_IDLE) listening = false; // it is over, or was not one
-    if (result.res != FASTMAVLINK_PARSE_RESULT_OK) return;
-    if (result.msgid != FASTMAVLINK_MSG_ID_COMMAND_LONG) return;
-    fmav_frame_buf_to_msg(&msg, &result, parse_buf);
-    HandleCmdLong(&msg);
-    mavlink.HandleCmdLong(&msg);
+    for (uint16_t i = 0; i < len; i++) {
+        if (!allowed && !listening) return;
+        fmav_parse_and_check_to_frame_buf(&result, parse_buf, &status, buf[i]);
+        if (status.rx_state == FASTMAVLINK_PARSE_STATE_IDLE) listening = false; // it is over, or was not one
+        if (result.res != FASTMAVLINK_PARSE_RESULT_OK) continue;
+        if (result.msgid != FASTMAVLINK_MSG_ID_COMMAND_LONG) continue;
+        fmav_frame_buf_to_msg(&msg, &result, parse_buf);
+        HandleCmdLong(&msg);
+        mavlink.HandleCmdLong(&msg);
+    }
 }
 
 
@@ -315,6 +320,7 @@ void tRxCli::linkkey(void)
     while (*s == ' ') s++;
     if (!tlrs_key_from_text(s, copy.LinkKey)) { putsn("err: 64 hex digits, or none"); return; }
     putsn(tlrs_key_is_set(copy.LinkKey) ? "  link key: set, pstore keeps it" : "  link key: cleared, pstore keeps it");
+    if (tlrs_key_is_set(copy.LinkKey) && copy.Common[0].Privacy == PRIVACY_NONE) putsn("  warn: not used while Privacy is off");
 }
 
 
@@ -445,7 +451,7 @@ void tRxCli::print_param(uint8_t idx)
         opt_str(s, idx, *p);
         puts(s);
         puts(" [");
-        serial->putc('0' + *p);
+        putnum(*p);
         puts("]");
         if (allowed_num == 1) puts("(unchangeable)");
         }break;
@@ -471,7 +477,7 @@ void tRxCli::print_options(uint8_t idx)
         uint16_t mask = allowed_mask(idx);
         for (uint8_t i = 0; opt_str(s, idx, i); i++) {
             if (!(mask & (1 << i))) continue;
-            puts("  "); serial->putc('0' + i); puts(" = "); putsn(s);
+            puts("  "); putnum(i); puts(" = "); putsn(s);
         }
         }break;
     case RXCLI_TYPE_STR6:
@@ -492,8 +498,11 @@ bool tRxCli::set_param(uint8_t idx, const char* const svalue)
         *(int8_t*)p = v;
         return true; }
     case RXCLI_TYPE_LIST: {
-        for (const char* c = svalue; *c; c++) if (!isdigit(*c)) return false;
         int32_t v = atoi(svalue);
+        if (!isdigit(svalue[0])) { // an option's name
+            char s[32];
+            for (v = 0; opt_str(s, idx, v) && !optstr_is(s, svalue); v++) {}
+        }
         if (v < 0 || v >= opt_num(idx) || v > 15 || !(allowed_mask(idx) & (1 << v))) return false;
         *p = v;
         return true; }

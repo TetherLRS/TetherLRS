@@ -118,15 +118,6 @@
 // sets various internal values
 // user must not modify
 
-#define MODE_50HZ_SEND_FRAME_TMO_MS           10 // just needs to be larger than toa, not critical
-#define MODE_31HZ_SEND_FRAME_TMO_MS           15 // just needs to be larger than toa, not critical
-#define MODE_19HZ_SEND_FRAME_TMO_MS           25 // just needs to be larger than toa, not critical
-#define MODE_FLRC_111HZ_SEND_FRAME_TMO_MS     7  // just needs to be larger than toa, not critical
-#define MODE_FSK_50HZ_SEND_FRAME_TMO_MS       10 // just needs to be larger than toa, not critical
-#define MODE_18HZ_SEND_FRAME_TMO_MS           15 // just needs to be larger than toa, not critical
-#define MODE_LR_SEND_FRAME_TMO_MS             60 // just needs to be larger than toa, not critical
-#define MODE_17HZ_SEND_FRAME_TMO_MS           30 // just needs to be larger than toa, not critical
-#define MODE_8HZ_SEND_FRAME_TMO_MS            60 // just needs to be larger than toa, not critical
 
 
 #define FHSS_NUM_433_MHZ                2  // 2 since 1 is needed for bind
@@ -142,11 +133,18 @@
 #define FHSS_NUM_868_EU_FSK             21
 #define FHSS_NUM_869_LR                 1
 
-#define FRAME_TX_RX_LEN                 91 // the balanced Link Split, and every bind frame
-#define FRAME_LEN_MIN                   73 // the other profiles: 73 + 109 = 91 + 91, a cycle's air time does not change
-#define FRAME_LEN_MAX                   109
+#define FRAME_TX_RX_LEN                 91 // half a cycle: the longest frame while both ends have data; every bind frame
+#ifdef DEVICE_HAS_SX127x // every frame of its mode has the same length
+#define FRAME_LEN_MAX                   FRAME_TX_RX_LEN
+#else
+#define FRAME_LEN_MAX                   173 // a cycle's 182 bytes less an answer without data
+#endif
+#define FRAME_TX_RX_LEN_FLRC            110 // FLRC frames are short beside the turnaround times: its cycle has room for 220
+#define FRAME_LEN_MAX_FLRC              127 // the chips' limit
 #define RX_SLOT_NUM                     4 // receivers one Tx can serve, a reply slot each
 #define BIND_SLOT_KEEP                  0xFF // a bind that leaves the receiver its own slot
+#define RX_ANSWER_US                    300 // from the end of a frame until the receiver takes it up and answers: the Tx listens by then
+#define RX_LATE_US                      700 // with those, how late a frame may end before the receiver takes it for missed
 #define RX_SLOT_GUARD_US                2000 // between one reply and the next: the Tx re-arms, the Rx listens before talk
 #define BOND_LANE_LQ_MIN                70 // bonded radios: a lane under this for BOND_SINGLE_AFTER_S puts one frame on both
 #define BOND_SINGLE_AFTER_S             2
@@ -167,6 +165,9 @@
 #define CONNECT_TMO_MS                  1250 // time to disconnect, was 500, then 750 to better handle 19 Hz mode, now 1250
 
 #define CONNECT_SYNC_CNT                5 // number of packets to connect
+
+#define ONE_WAY_TRIES                   3 // Downlink off: the last data goes out so often while there is no newer data
+#define ONE_WAY_STARTUP_CYCLES          16 // and with a privacy level the keys, for a receiver that has just been switched on
 
 #define LQ_AVERAGING_MS                 1000
 

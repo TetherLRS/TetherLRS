@@ -25,8 +25,7 @@ class tTxSxSerial : public tSerialBase
   public:
     void Init(void);
 
-    bool available(void) override;
-    char getc(void) override;
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) override;
     void putbuf(uint8_t* const buf, uint16_t len) override { putbuf_from(0, buf, len); }
     void putbuf_from(uint8_t slot, uint8_t* const buf, uint16_t len); // a receiver's data, its slot keeps its stream apart
     void flush(void) override;
@@ -45,31 +44,17 @@ void tTxSxSerial::Init(void)
 }
 
 
-bool tTxSxSerial::available(void)
+uint16_t tTxSxSerial::getbuf(uint8_t* const buf, uint16_t len_max)
 {
     if (!serial_link_up()) return 0;
 
     if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) {
-        return mavlink.available(); // get from serial via MAVLink parser
+        return mavlink.getbuf(buf, len_max); // get from serial via MAVLink parser
     }
     if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) {
-        return msp.available(); // get from serial via MSP parser
+        return msp.getbuf(buf, len_max); // get from serial via MSP parser
     }
-    return ser->available(); // get from serial
-}
-
-
-char tTxSxSerial::getc(void)
-{
-    if (!serial_link_up()) return 0; // not needed as done already by available()
-
-    if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) {
-        return mavlink.getc(); // get from serial via MAVLink parser
-    }
-    if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) {
-        return msp.getc(); // get from serial via MSP parser
-    }
-    return ser->getc(); // get from serial
+    return ser->getbuf(buf, len_max); // get from serial
 }
 
 
@@ -85,7 +70,7 @@ void tTxSxSerial::putbuf_from(uint8_t slot, uint8_t* const buf, uint16_t len)
         for (uint16_t i = 0; i < len; i++) msp.putc(buf[i]);
         return;
     }
-    ser->putbuf(buf, len);
+    ser->putmsg(buf, len);
 }
 
 

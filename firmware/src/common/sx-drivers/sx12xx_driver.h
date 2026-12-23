@@ -72,10 +72,8 @@ typedef struct
     uint8_t Bandwidth;
     uint8_t CodingRate;
     uint8_t PreambleLength;
-    uint8_t HeaderType;
     uint8_t CrcEnabled;
     uint8_t InvertIQ;
-    uint32_t TimeOverAir; // in us
     int16_t ReceiverSensitivity;
 } tSxLoraConfiguration;
 
@@ -90,7 +88,6 @@ typedef struct
     uint8_t SyncWordMatch;
     uint8_t PacketType;
     uint8_t CrcLength;
-    uint32_t TimeOverAir; // in us
     int16_t ReceiverSensitivity;
 } tSxFlrcConfiguration;
 
@@ -108,7 +105,6 @@ typedef struct
     uint8_t PacketType;
     uint8_t CRCType;
     uint8_t Whitening;
-    uint32_t TimeOverAir; // in us
     int16_t ReceiverSensitivity;
 } tSxGfskConfiguration;
 
@@ -123,10 +119,9 @@ class SxDriverDummy
     void SetRfFrequency(uint32_t RfFrequency) {}
     void GetPacketStatus(int8_t* const RssiSync, int8_t* const Snr) {}
     void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms) {}
-    void ReadFrame(uint8_t* const data, uint8_t len) {}
+    uint8_t ReadFrame(uint8_t* const data, uint8_t len_max) { return 0; }
     void SetToRx(void) {}
     void SetToIdle(void) {}
-    void SetFrameLength(uint8_t len) {}
 
     void ResetToLoraConfiguration(tSxGlobalConfig* const _gconfig) {}
     void SetRfPower_dbm(int8_t power_dbm) {}
@@ -135,7 +130,6 @@ class SxDriverDummy
 
     int16_t ReceiverSensitivity_dbm(void) { return 0; }
     int8_t RfPower_dbm(void) { return INT8_MIN; }
-    uint32_t TimeOverAir_us(void) { return 0; }
     int8_t GetRssiInst_dbm(void) { return -127; }
 
     void HandleAFC(void) {}

@@ -28,7 +28,7 @@ extern tSetup Setup;
 extern tGlobalConfig Config;
 extern tStats stats;
 extern uint16_t rx_link_data_up(void);
-extern uint16_t rx_link_data_down(void);
+extern uint16_t rx_link_data_max(void);
 
 
 //-------------------------------------------------------
@@ -91,8 +91,8 @@ class tRxMavlink
     void LinkRestarted(void); // the payloads start over, the compression is the mode's
 
     void putc(char c);
-    bool available(void);
-    uint8_t getc(void);
+    uint16_t queued(void) { return serial_in_available(); }
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max);
     void flush(void);
 
     void HandleCmdLong(fmav_message_t* const msg); // reboot to the bootloader, bind
@@ -132,7 +132,7 @@ class tRxMavlink
     bool link_out_has_space(uint16_t len);
     void link_out_put(uint8_t* const buf, uint16_t len, fmav_message_t* const msg);
     uint16_t link_out_available(void);
-    uint8_t link_out_get(void);
+    uint16_t link_out_get(uint8_t* const buf, uint16_t len_max);
     void link_out_flush(void);
     uint32_t bytes_parser_in; // bytes in the parser
     void parse_serial_in_link_out(void);
@@ -434,7 +434,7 @@ void tRxMavlink::send_msg_serial_out(void)
 {
     uint16_t len = fmav_msg_to_frame_buf(_buf, &msg_serial_out);
 
-    serial->putbuf(_buf, len);
+    serial->putmsg(_buf, len);
 }
 
 
@@ -444,18 +444,12 @@ void tRxMavlink::putc(char c)
 }
 
 
-bool tRxMavlink::available(void)
+uint16_t tRxMavlink::getbuf(uint8_t* const buf, uint16_t len_max)
 {
-    return link_out_available();
-}
-
-
-uint8_t tRxMavlink::getc(void)
-{
-    bytes_link_out++;
-    bytes_link_out_cnt++;
-
-    return link_out_get();
+    uint16_t len = link_out_get(buf, len_max);
+    bytes_link_out += len;
+    bytes_link_out_cnt += len;
+    return len;
 }
 
 
@@ -495,12 +489,16 @@ uint16_t tRxMavlink::link_out_available(void)
 }
 
 
-uint8_t tRxMavlink::link_out_get(void)
+uint16_t tRxMavlink::link_out_get(uint8_t* const buf, uint16_t len_max)
 {
 #ifdef USE_MAVLINK_COALESCE
-    if (coalesce()) return coalesce_link_out.Get();
+    if (coalesce()) {
+        uint16_t len = 0;
+        while (len < len_max && coalesce_link_out.Available()) buf[len++] = coalesce_link_out.Get();
+        return len;
+    }
 #endif
-    return fifo_link_out.Get();
+    return fifo_link_out.GetBuf(buf, len_max);
 }
 
 
@@ -574,7 +572,6 @@ bool tRxMavlink::handle_txbuf_ardupilot(uint32_t tnow_ms)
 
     // method C, with improvements
     // assumes 1 sec delta time
-    // was uint32_t rate_max = ((uint32_t)1000 * FRAME_PAYLOAD_LEN(Config.FrameLenRx)) / Config.frame_rate_ms; // theoretical rate, bytes per sec
     int32_t frame_cnt_filtered = stats.GetFrameCnt();
     static int32_t frame_cnt = 0;
     static int32_t hysteresis = 10;
@@ -671,7 +668,7 @@ bool tRxMavlink::handle_txbuf_method_b(uint32_t tnow_ms)
                 radio_status_tlast_ms = tnow_ms;
                 inject_radio_status = true;
             } else
-            if (serial_in_available() < FRAME_PAYLOAD_LEN(Config.FrameLenRx)*2) { // less than 2 radio messages remain, back to normal
+            if (serial_in_available() < rx_link_data_up() * 2) { // less than 2 radio messages remain, back to normal
                 txbuf_state = TXBUF_STATE_PX4_RECOVER;
                 radio_status_tlast_ms = tnow_ms;
                 inject_radio_status = true;
@@ -930,9 +927,9 @@ uint16_t tx_ser_data_rate, rx_ser_data_rate;
     mlrs_radio_link_information_tlast_ms = tnow_ms;
     mlrs_radio_link_information_power_dbm_last = power_dbm;
 
-    // what each direction carries at most: the Link Split profile's data in every frame, twice with bonded lanes
-    tx_ser_data_rate = rx_link_data_down() * Config.frame_rate_hz;
-    rx_ser_data_rate = rx_link_data_up() * Config.frame_rate_hz;
+    // what each direction carries at most, with nothing to send in the other one
+    tx_ser_data_rate = rx_link_data_max() * Config.frame_rate_hz;
+    rx_ser_data_rate = rx_link_data_max() * Config.frame_rate_hz;
 
     fmav_mlrs_radio_link_information_t payload;
     payload.target_system = autopilot.sysid; // targets, we send to our autopilot sysid only, if not known it is zero // 0, 0,

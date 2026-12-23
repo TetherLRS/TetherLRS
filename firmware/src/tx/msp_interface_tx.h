@@ -38,8 +38,7 @@ class tTxMsp
     void FrameLost(void);
 
     void putc(char c);
-    bool available(void);
-    uint8_t getc(void);
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) { return (ser) ? fifo_link_out.GetBuf(buf, len_max) : 0; }
     void flush(void);
 
   private:
@@ -131,7 +130,7 @@ void tTxMsp::parse_link_in_serial_out(char c)
 
         if (send) {
             uint16_t len = msp_msg_to_frame_buf(_buf, &msp_msg_link_in);
-            ser->putbuf(_buf, len);
+            ser->putmsg(_buf, len);
         }
 
 /*
@@ -153,24 +152,6 @@ void tTxMsp::putc(char c)
 
     // parse link in -> serial out
     parse_link_in_serial_out(c);
-}
-
-
-bool tTxMsp::available(void)
-{
-    if (!ser) return false;
-
-    return fifo_link_out.Available();
-    //return ser->available();
-}
-
-
-uint8_t tTxMsp::getc(void)
-{
-    if (!ser) return 0;
-
-    return fifo_link_out.Get();
-    //return ser->getc();
 }
 
 

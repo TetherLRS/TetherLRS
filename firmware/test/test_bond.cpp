@@ -3,14 +3,11 @@
 // GPL3
 // https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// Host test of the bonded lanes: the lockstep fetch of tTransmitArq (src/common/arq.h) and the order the receiving
-// side puts the two lanes out in (src/common/bond.h). Run with test/run_tests.sh.
+// Host test of the order the receiving side puts bonded radios' lanes out in (src/common/bond.h). Run with
+// test/run_tests.sh.
 #include <cstdio>
 #include <cstring>
 #include <string>
-#include "setup_types.h"
-#define DECc(x, n) x = ((x) + 1) % (n)
-#include "arq.h"
 #include "bond.h"
 
 static int fails = 0;
@@ -31,7 +28,7 @@ static void accepted(tBondReorder& r, uint8_t lane, uint8_t seq, const char* tex
 int main(void)
 {
     tBondReorder r;
-    r.Init(emit, 100);
+    r.Init(emit);
 
     out.clear();
     accepted(r, BOND_LANE_A, 1, "A1");
@@ -65,36 +62,6 @@ int main(void)
     check("two Bs waiting keep their order", out == "B7");
     accepted(r, BOND_LANE_A, 0, "A8");
     check("  the second after its A", out == "B7A8B8");
-
-    // the lockstep fetch: new data for both lanes only when both are free
-    tTransmitArq a, b;
-    a.Init(); b.Init();
-    a.SetRetryCnt(2); b.SetRetryCnt(2);
-    bool fresh = a.WouldAdvance() && b.WouldAdvance();
-    a.Settle(fresh); b.Settle(fresh);
-    check("idle lanes take new data", fresh && a.SeqNo() == 1 && b.SeqNo() == 1);
-    a.AckReceived(1); b.FrameMissed();
-    fresh = a.WouldAdvance() && b.WouldAdvance();
-    a.Settle(fresh); b.Settle(fresh);
-    check("A acked, B missed: both send again", !fresh && a.SeqNo() == 1 && b.SeqNo() == 1);
-    a.AckReceived(1); b.AckReceived(1);
-    fresh = a.WouldAdvance() && b.WouldAdvance();
-    a.Settle(fresh); b.Settle(fresh);
-    check("both acked: both move on together", fresh && a.SeqNo() == 2 && b.SeqNo() == 2);
-    a.AckReceived(0); b.FrameMissed();
-    for (uint8_t i = 0; i < 2; i++) { fresh = a.WouldAdvance() && b.WouldAdvance(); a.Settle(fresh); b.Settle(fresh); }
-    check("  B missing twice: still the same payload", !fresh && b.SeqNo() == 2);
-    b.FrameMissed();
-    fresh = a.WouldAdvance() && b.WouldAdvance();
-    a.Settle(fresh); b.Settle(fresh);
-    check("  a third miss: the retries ran out, both move on", fresh && a.SeqNo() == 3 && b.SeqNo() == 3);
-
-    tTransmitArq c;
-    c.Init(); c.SetRetryCnt(1);
-    c.FrameMissed();
-    bool w = c.WouldAdvance();
-    check("WouldAdvance changes nothing", w == c.WouldAdvance() && c.SeqNo() == 0);
-    check("GetFreshPayload is WouldAdvance and Settle", c.GetFreshPayload() == w && c.SeqNo() == (w ? 1 : 0));
 
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails ? 1 : 0;

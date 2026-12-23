@@ -7,7 +7,7 @@ export interface Param {
   name: string; // as the firmware names it, e.g. "Tx Power"
   group: ParamGroup;
   kind: ParamKind;
-  text: string; // the value as shown, e.g. "Medium", "0 %", "mlrs.0"
+  text: string; // the value as shown, e.g. "Medium", "0 %", "tlrs.0"
   index?: number; // list parameters: the option index
   unchangeable: boolean;
   unavailable: boolean;
@@ -44,7 +44,6 @@ export interface LinkStats {
   txPower?: number; // dBm the Tx transmits with now, lower than set with Dyn Power
   rxPower?: string; // the receiver's power now, as its Rx Power option names it; missing from an mLRS receiver
   scheme?: number; // RADIO_SCHEME_ENUM the pair runs, from a 2.0 Tx
-  split?: number; // LINK_SPLIT_ENUM
   mode?: number; // Mode = auto: the mode in use, MODE_ENUM
   band?: number; // Mode = auto with RF Band 2: the band in use, SETUP_FREQUENCY_BAND_ENUM
   lanes?: number; // bonded radios: 2 a lane out of each, 1 one frame on both while a channel is poor
@@ -61,7 +60,6 @@ export interface RxSlotStat {
 
 export const SCHEMES = ['auto', 'single', 'dual redundant', 'dual bonded', 'dual band'];
 export const BANDS = ['2.4 GHz', '915 MHz US', '868 MHz', '433 MHz', '430 MHz ham', '866 MHz India', '915 MHz + 2.4 GHz', '868 MHz + 2.4 GHz'];
-export const SPLITS = ['balanced', 'downlink', 'uplink'];
 export const MODES = ['Fast', 'Medium', 'Long', 'Turbo', 'Fast', 'Long 7x', 'Long', 'XLong', 'Long+', 'XLong', 'Auto'];
 
 // one line of rxlist: "  *0: DAKEFPV 900 NANOPRO, v2.0-dev, LQ 098 %, RSSI -061 dBm", "   1: not connected",
@@ -107,8 +105,8 @@ export interface CustomPlan {
   bwKHz?: number;
 }
 
-// the CLI prints list indices as '0' + index, so 10 and above come out as ':' ';' '<' ...
-const indexFromChar = (c: string) => c.charCodeAt(0) - 48;
+// before 2.0 the CLI printed list indices as '0' + index, so 10 and above came out as ':' ';' '<' ...
+const optionIndex = (c: string) => (c.length > 1 ? Number(c) : c.charCodeAt(0) - 48);
 
 // Rx Count is the ground radio's, a common parameter named after what it counts
 export function paramGroup(name: string): ParamGroup {
@@ -139,11 +137,11 @@ export function parseParamLine(line: string): Param | undefined {
     p.text = rest.split(' ')[0]; // drops the " /e6" note on 2.4 GHz
     return p;
   }
-  const li = /^(.*) \[(.)\](\(unchangeable\))?$/.exec(rest);
+  const li = /^(.*) \[(\d\d|.)\](\(unchangeable\))?$/.exec(rest);
   if (li) {
     p.kind = 'list';
     p.text = li[1];
-    p.index = indexFromChar(li[2]);
+    p.index = optionIndex(li[2]);
     p.unchangeable = li[3] !== undefined;
   }
   return p;
@@ -158,9 +156,9 @@ export function parseParamOptions(text: string): ParamOptions {
   const o: ParamOptions = {};
   for (const raw of text.split('\n')) {
     const line = raw.replace(/\r$/, '');
-    let m = /^ {2}(.) = (.*)$/.exec(line);
+    let m = /^ {2}(\d\d|.) = (.*)$/.exec(line);
     if (m) {
-      (o.list ??= []).push({ index: indexFromChar(m[1]), text: m[2] });
+      (o.list ??= []).push({ index: optionIndex(m[1]), text: m[2] });
       continue;
     }
     m = /^ {2}(min|max): *(-?\d+)$/.exec(line);
@@ -192,7 +190,7 @@ export function parseRxVersion(text: string): DeviceVersion | undefined {
 
 // one line of the "stats" stream, e.g. " 98(100), 97,-61/-127,-63, 8/ 0; 120, 410; cca 0, lim 2;"
 export function parseStatsLine(line: string): LinkStats | undefined {
-  const m = /^\s*(-?\d+)\(\s*(-?\d+)\),\s*(-?\d+),\s*(-?\d+)\/\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\/\s*(-?\d+);\s*(\d+),\s*(\d+);(?:\s*cca\s*(\d+),\s*lim\s*(\d+);)?(?:\s*pwr\s*(-?\d+);)?(?:\s*rxp\s*([^;]*);)?(?:\s*sch\s*(\d);\s*split\s*(\d);)?/.exec(line);
+  const m = /^\s*(-?\d+)\(\s*(-?\d+)\),\s*(-?\d+),\s*(-?\d+)\/\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\/\s*(-?\d+);\s*(\d+),\s*(\d+);(?:\s*cca\s*(\d+),\s*lim\s*(\d+);)?(?:\s*pwr\s*(-?\d+);)?(?:\s*rxp\s*([^;]*);)?(?:\s*sch\s*(\d);)?/.exec(line);
   if (!m) return undefined;
   const n = (i: number) => parseInt(m[i], 10);
   const s: LinkStats = {
@@ -205,11 +203,8 @@ export function parseStatsLine(line: string): LinkStats | undefined {
   }
   if (m[13] !== undefined) s.txPower = n(13);
   if (m[14] !== undefined && m[14].trim() !== '-') s.rxPower = m[14].trim();
-  if (m[15] !== undefined) {
-    s.scheme = n(15);
-    s.split = n(16);
-  }
-  // what a 2.0 Tx adds after the split, each only when it applies
+  if (m[15] !== undefined) s.scheme = n(15);
+  // what a 2.0 Tx adds after the scheme, each only when it applies
   const tail = line.slice(m[0].length);
   const mode = /mode\s*(\d+);/.exec(tail);
   if (mode) s.mode = parseInt(mode[1], 10);

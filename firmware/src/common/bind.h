@@ -27,7 +27,7 @@ extern void clock_reset(void);
 extern SX_DRIVER sx;
 extern SX2_DRIVER sx2;
 
-void sxReadFrame(uint8_t antenna, void* const data, void* const data2, uint8_t len);
+uint8_t sxReadFrame(uint8_t antenna, void* const data, uint8_t len_max);
 void sxSendFrame(uint8_t antenna, void* const data, uint8_t len, uint16_t tmo_ms);
 void sxGetPacketStatus(uint8_t antenna, tStats* const stats);
 
@@ -135,12 +135,12 @@ void tBindBase::ConfigForBind(void)
         configure_mode(MODE_19HZ, Config.FrequencyBand);
         mode_mask |= (1 << Config.FrequencyBand); // set bit for current frequency band
     }
-    Config.FrameLenTx = Config.FrameLenRx = FRAME_TX_RX_LEN; // the bind frames
     Config.TransmitBoth = Config.IsDualBand; // one band: one radio sends, both are on the bind channel
     Config.RxCount = 1; // one receiver at a time, no link header, no reply slots, no lanes
     Config.RxSlot = 0;
     Config.LinkHeader = false;
     Config.Bonded = false;
+    Config.ReplyNominal = false;
 
     // we may need them both, so ensure they are both started up
     sx.StartUp(&Config.Sx);
@@ -198,6 +198,7 @@ void tBindBase::HopToNextBind(uint16_t frequency_band) // SETUP_FREQUENCY_BAND_E
 // functions on the unconfigured chip which use gconfig (which is nullptr).
 void tBindBase::config_rf(void)
 {
+    configure_frame_len(FRAME_TX_RX_LEN, FRAME_TX_RX_LEN, true); // without a header, as every chip can: an SX127x binds with the others
     IF_SX(sx.ResetToLoraConfiguration(&Config.Sx));
     IF_SX2(sx2.ResetToLoraConfiguration(&Config.Sx2));
     sx.SetToIdle();
@@ -317,7 +318,6 @@ void tBindBase::do_transmit(uint8_t antenna)
     txBindFrame.Region = Setup.Common[Config.ConfigId].Region;
     txBindFrame.DynPower = Setup.Common[Config.ConfigId].DynPower;
 
-    txBindFrame.LinkSplit = Setup.Common[Config.ConfigId].LinkSplit;
     txBindFrame.RadioScheme = Setup.Common[Config.ConfigId].RadioScheme;
     txBindFrame.RxCount = Setup.Common[Config.ConfigId].RxCount;
     txBindFrame.Band2 = Setup.Common[Config.ConfigId].Band2;
@@ -341,7 +341,7 @@ void tBindBase::do_transmit(uint8_t antenna)
 
 uint8_t tBindBase::do_receive(uint8_t antenna, bool do_clock_reset)
 {
-    sxReadFrame(antenna, &rxBindFrame, &rxBindFrame, FRAME_TX_RX_LEN);
+    sxReadFrame(antenna, &rxBindFrame, FRAME_TX_RX_LEN);
 
     bool ok = (rxBindFrame.bind_signature == RxSignature);
     if (ok) {
@@ -370,7 +370,6 @@ void tBindBase::handle_receive(uint8_t antenna, uint8_t rx_status)
     Setup.Common[0].Privacy = txBindFrame.Privacy;
     Setup.Common[0].Region = txBindFrame.Region;
     Setup.Common[0].DynPower = txBindFrame.DynPower;
-    Setup.Common[0].LinkSplit = txBindFrame.LinkSplit;
     Setup.Common[0].RadioScheme = txBindFrame.RadioScheme;
     Setup.Common[0].RxCount = txBindFrame.RxCount;
     Setup.Common[0].Band2 = txBindFrame.Band2;
@@ -417,7 +416,7 @@ void tBindBase::do_transmit(uint8_t antenna)
 
 uint8_t tBindBase::do_receive(uint8_t antenna, bool do_clock_reset)
 {
-    sxReadFrame(antenna, &txBindFrame, &txBindFrame, FRAME_TX_RX_LEN);
+    sxReadFrame(antenna, &txBindFrame, FRAME_TX_RX_LEN);
 
     bool ok = (txBindFrame.bind_signature == TxSignature);
     if (ok) {

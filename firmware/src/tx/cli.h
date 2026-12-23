@@ -279,6 +279,19 @@ bool param_set_str6val(bool* const rx_param_changed, char* const svalue, uint8_t
 }
 
 
+// helper, the option of a list with that name; -1 when there is none
+int8_t param_get_opt_fromname(const char* const name, uint8_t param_idx)
+{
+char s[32];
+
+    if (SetupParameter[param_idx].type != SETUP_PARAM_TYPE_LIST) return -1;
+    for (uint8_t i = 0; _param_get_listval_fromoptstr(s, param_idx, i, PARAM_FORMAT_CLI); i++) {
+        if (optstr_is(s, name)) return i;
+    }
+    return -1;
+}
+
+
 // helper, sets parameter value from an input string
 bool param_set_val_fromstr(bool* const rx_param_changed, char* const svalue, uint8_t param_idx)
 {
@@ -288,6 +301,10 @@ bool param_set_val_fromstr(bool* const rx_param_changed, char* const svalue, uin
     case SETUP_PARAM_TYPE_INT8:
     case SETUP_PARAM_TYPE_LIST:{
         int32_t value = atoi(svalue);
+        if (!isdigit(svalue[0]) && svalue[0] != '-') { // an option's name; a word that is none must not become option 0
+            value = param_get_opt_fromname(svalue, param_idx);
+            if (value < 0) return false;
+        }
         return param_set_val_fromint(rx_param_changed, value, param_idx);
         }break;
     case SETUP_PARAM_TYPE_STR6:
@@ -362,11 +379,13 @@ class tTxCli
     bool is_cmd_set_value(const char* const cmd, int32_t* const value);
     bool is_cmd_set_str(const char* const cmd, char* const str);
     bool cmd_linkkey(void);
+    void print_linkkey_use(void);
     bool cmd_customplan(void);
     void print_customplan(tCommonSetup* const c);
     void print_rx_list(void);
 
     void putc(char c) { com->putc(c); }
+    void putnum(uint8_t n) { if (n >= 10) putc('0' + n / 10); putc('0' + n % 10); } // of an option
     void puts(const char* s) { com->puts(s); }
     void putsn(const char* s) { com->puts(s); com->puts(CLI_LINEND); }
 
@@ -542,6 +561,7 @@ bool tTxCli::cmd_linkkey(void)
     while (*s == ' ') s++;
     if (*s == '\0') {
         putsn(tlrs_key_is_set(Setup.LinkKey) ? "  link key: set" : "  link key: not set");
+        print_linkkey_use();
         return true;
     }
     if (*s != '=') return false;
@@ -549,7 +569,16 @@ bool tTxCli::cmd_linkkey(void)
     while (*s == ' ') s++;
     if (!tlrs_key_from_text(s, Setup.LinkKey)) { putsn("err: 64 hex digits, or none"); return true; }
     putsn(tlrs_key_is_set(Setup.LinkKey) ? "  link key: set, pstore keeps it, the receiver needs the same" : "  link key: cleared, pstore keeps it");
+    print_linkkey_use();
     return true;
+}
+
+
+// the key is the encryption's: without that a link comes up whatever the other radio's key
+void tTxCli::print_linkkey_use(void)
+{
+    if (!tlrs_key_is_set(Setup.LinkKey) || Setup.Common[Config.ConfigId].Privacy != PRIVACY_NONE) return;
+    putsn((SetupMetaData.Privacy_allowed_mask) ? "  warn: not used while Privacy is off" : "  warn: not used, this radio cannot encrypt");
 }
 
 
@@ -703,7 +732,7 @@ char s[32];
         uint16_t allowed_mask = param_get_allowed_mask(idx);
         while (_param_get_listval_fromoptstr(s, idx, i, PARAM_FORMAT_CLI)) {
             if (allowed_mask & (1 << i)) {
-                puts("  "); putc(i + '0'); puts(" = "); putsn(s);
+                puts("  "); putnum(i); puts(" = "); putsn(s);
             }
             i++;
         }
@@ -734,7 +763,7 @@ void tTxCli::print_param(uint8_t idx)
         break;
     case SETUP_PARAM_TYPE_LIST: {
         uint8_t u8 = *(uint8_t*)(SetupParameterPtr(idx));
-        puts(" ["); putc(u8 + '0'); puts("]");
+        puts(" ["); putnum(u8); puts("]");
         if (allowed_num == 1) puts("(unchangeable)"); // unmodifiable unalterable immutable unchangeable
         }break;
     case SETUP_PARAM_TYPE_STR6: {
@@ -835,10 +864,8 @@ void tTxCli::stream(void)
                 }
                 puts(s);
             }
-            puts("; sch "); // what the pair runs, RADIO_SCHEME_ENUM, and its Link Split
+            puts("; sch "); // what the pair runs, RADIO_SCHEME_ENUM
             putc('0' + Config.RadioScheme);
-            puts("; split ");
-            putc('0' + Setup.Common[Config.ConfigId].LinkSplit);
             puts(";");
             if (Config.ModeAuto) { // the mode in use, MODE_ENUM, and with RF Band 2 the band in use
                 puts(" mode ");

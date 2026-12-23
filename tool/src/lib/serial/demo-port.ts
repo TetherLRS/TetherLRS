@@ -42,7 +42,7 @@ export class DemoSerialPort {
     const region = () => p('Region').value as number;
     const band = () => p('RF Band').value as number;
     this.params = [
-      { name: 'Bind Phrase', kind: 'phrase', value: 'mlrs.0' },
+      { name: 'Bind Phrase', kind: 'phrase', value: 'tlrs.0' },
       {
         name: 'Mode', kind: 'list', options: MODES, value: 1,
         allowed: () => (band() === 2 ? (region() === 1 ? [4, 6, 7, 10] : [1, 2, 4, 5, 8, 9, 10]) : [1, 2, 4, 5, 8, 9, 10]),
@@ -52,7 +52,6 @@ export class DemoSerialPort {
       { name: 'Privacy', kind: 'list', options: ['off', 'lvl 1', 'lvl 2', 'lvl 3'], value: 0 },
       { name: 'Region', kind: 'list', options: ['free', 'EU', 'custom'], value: 0 },
       { name: 'Dyn Power', kind: 'list', options: ['off', 'on'], value: 1 },
-      { name: 'Link Split', kind: 'list', options: ['balanced', 'downlink', 'uplink'], value: 0 },
       { name: 'Radio Scheme', kind: 'list', options: ['auto', 'single', 'dual redund', 'dual bonded', 'dual band'], value: 0, allowed: () => [0, 1, 2, 3] },
       { name: 'Rx Count', kind: 'list', options: ['1', '2', '3', '4'], value: 0 },
       { name: 'RF Band 2', kind: 'list', options: ['off', '2.4', '915 US', '868', '433', '430 ham', '866 IN'], value: 0, allowed: () => (p('Mode').value === 10 ? [0, 1] : [0]) },
@@ -217,7 +216,7 @@ export class DemoSerialPort {
       this.putsn(`  ${p.name} = - (unavailable)`);
     } else if (p.kind === 'list') {
       const i = p.value as number;
-      this.putsn(`  ${p.name} = ${p.options![i]} [${String.fromCharCode(48 + i)}]${allowed.length === 1 ? '(unchangeable)' : ''}`);
+      this.putsn(`  ${p.name} = ${p.options![i]} [${i}]${allowed.length === 1 ? '(unchangeable)' : ''}`);
     } else if (p.kind === 'value') {
       this.putsn(`  ${p.name} = ${p.value} ${p.unit ?? ''}`.trimEnd());
     } else {
@@ -251,7 +250,7 @@ export class DemoSerialPort {
       if (v === '?') {
         this.putsn('ConfigId:0');
         this.printParam(p);
-        if (p.kind === 'list') for (const i of this.allowed(p)) this.putsn(`  ${String.fromCharCode(48 + i)} = ${p.options![i]}`);
+        if (p.kind === 'list') for (const i of this.allowed(p)) this.putsn(`  ${i} = ${p.options![i]}`);
         else if (p.kind === 'value') { this.putsn(`  min: ${p.min}`); this.putsn(`  max: ${p.max}`); }
         else this.putsn('  [a-z0-9#-._]');
         return;
@@ -351,7 +350,7 @@ export class DemoSerialPort {
     line += ` pwr ${s8(this.find('DYN_POWER')!.value === 1 ? r(10, 14) : 14)}; rxp ${this.find('RX_POWER')!.options![this.find('RX_POWER')!.value as number]};`;
     const scheme = this.find('RADIO_SCHEME')!.value as number;
     const sch = scheme === 1 ? 1 : scheme === 2 ? 2 : 3; // the demo pretends two radios on both ends: auto is bonded
-    line += ` sch ${sch}; split ${this.find('LINK_SPLIT')!.value};`;
+    line += ` sch ${sch};`;
     if (this.find('MODE')!.value === 10) { // Auto: Long in use, on the band set
       line += ` mode ${p3(2)};`;
       if (this.find('RF_BAND_2')!.value !== 0) line += ` band ${this.find('RF_BAND')!.value};`;

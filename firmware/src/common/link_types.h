@@ -89,10 +89,4 @@ typedef enum {
 } LINK_TASK_ENUM;
 
 
-typedef enum {
-    TRANSMIT_FRAME_TYPE_NORMAL = 0,
-    TRANSMIT_FRAME_TYPE_CMD,
-} TRANSMIT_FRAME_TYPE_ENUM;
-
-
 #endif // LINK_TYPES_H

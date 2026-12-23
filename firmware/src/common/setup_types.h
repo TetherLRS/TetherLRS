@@ -208,15 +208,6 @@ typedef enum {
 } TX_DOWNLINK_ENUM;
 
 
-// how the two frames of a period share the 182 bytes of air time, see frame_types.h
-typedef enum {
-    LINK_SPLIT_BALANCED = 0, // 82 bytes of data each way
-    LINK_SPLIT_DOWNLINK, // 64 up, 100 down: telemetry
-    LINK_SPLIT_UPLINK, // 100 up, 64 down: corrections, commands
-    LINK_SPLIT_NUM,
-} LINK_SPLIT_ENUM;
-
-
 // what a pair with two radios on each side does with them
 typedef enum {
     RADIO_SCHEME_AUTO = 0, // the best the pair can do
@@ -359,7 +350,7 @@ typedef struct
     uint8_t Privacy;
     uint8_t Region;
     uint8_t DynPower;
-    uint8_t LinkSplit;
+    uint8_t spare0;
     uint8_t RadioScheme;
     uint8_t CustomLbt; // Region = custom: listen before every transmission
     uint32_t CustomFreqKHz; // centre of the custom plan
@@ -512,6 +503,8 @@ typedef struct
     uint32_t FlrcSyncWord;
     int8_t Power_dbm;
     SX_FHSS_FREQUENCY_BAND_ENUM FrequencyBand;
+    uint8_t FrameLenMax; // the longest frame of the link
+    bool FrameLenFixed; // all are that long, and go without a header that tells it
     // helper
     bool is_lora;
     bool modeIsLora(void) { return is_lora; }
@@ -560,8 +553,10 @@ typedef struct
     tSxGlobalConfig Sx;
     tSxGlobalConfig Sx2;
     uint8_t send_frame_tmo_ms;
-    uint8_t FrameLenTx; // the Tx->Rx frame, from Link Split
-    uint8_t FrameLenRx; // the Rx->Tx frame
+    uint8_t FrameLenHalf; // the longest frame while both ends have data, see share.h
+    uint8_t FrameLenCap; // the longest frame at all, no longer than half where the cycle cannot be shared
+    bool FrameLenFixed; // the frames have no header that tells their length: all of them are FrameLenHalf long
+    bool ReplyNominal; // the answer waits for the end of a half frame, whatever came: several receivers, or two radios with frames of their own
 
     uint16_t FrameSyncWord;
 

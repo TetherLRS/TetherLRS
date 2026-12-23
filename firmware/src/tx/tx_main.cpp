@@ -139,8 +139,9 @@ tTDiversity tdiversity;
 #ifdef DEVICE_HAS_ANTENNA_SWITCH
 tAntennaSwitch antsw;
 #endif
-tReceiveArq rarq[RX_SLOT_NUM]; // one per receiver, or per lane of bonded radios
-tTransmitArq tarq[2]; // one for all receivers: a new payload once every connected one acked the last; two lanes when bonded
+tArqReceiver rarq[RX_SLOT_NUM]; // what came down, one per receiver or per lane of bonded radios
+tLinkSender sender; // what goes up, to all receivers: a new payload once every connected one has the last; two lanes when bonded
+tShareTx share;
 tCrypto crypto;
 tConfigId config_id;
 tTxInfo txinfo;
@@ -212,8 +213,12 @@ tTxHc04Bridge hc04bridge;
 class tWhileTransmit : public tWhileBase
 {
   public:
-    uint32_t dtmax_us(void) override { return sx.TimeOverAir_us() - 1000; }
+    void Start(uint32_t _dt_us) { dt_us = (_dt_us < 50000) ? _dt_us : 50000; Trigger(); } // it counts in 16 bits
+    uint32_t dtmax_us(void) override { return dt_us; }
     void handle_once(void) override;
+
+  private:
+    uint32_t dt_us = 0;
 };
 
 tWhileTransmit whileTransmit;
@@ -394,11 +399,16 @@ uint16_t tx_tick; // counts the cycle down, in sys ticks
 
 typedef struct {
     uint8_t rx_status; // RX_STATUS_NONE/INVALID/VALID this cycle
-    bool decrypt_ok; // and it could be read
+    bool heard; // and it was this receiver's: its ack counts
     uint8_t antenna; // the antenna its frame was taken from
     int8_t rssi;
     int8_t snr;
-    uint8_t ack; // the ack bit of its last valid frame
+    uint8_t ack; // of its last frame
+    uint8_t ack_b; // bonded radios, one frame on both: the ack for lane B
+    bool single;
+    bool blocked; // it has a payload that did not fit
+    uint8_t queued; // what it has to send, bytes
+    uint64_t hello; // the random it wants to see in the next STARTUP
     uint8_t connect_state;
     uint16_t connect_tmo_cnt;
     uint8_t connect_sync_cnt;
@@ -414,7 +424,7 @@ typedef struct {
 } tRxSlot;
 
 tRxSlot rxslot[RX_SLOT_NUM];
-tRxFrame rxFrames[RX_SLOT_NUM];
+tFrame rxFrames[RX_SLOT_NUM];
 uint8_t rx_selected; // the slot the parameters, the setup data and the stats are of
 uint8_t link_rx_last_slot; // the slot of the last frame read, for re-arming the receiver
 
@@ -436,41 +446,28 @@ uint8_t link_frames(void)
 //-- bonded radios: two lanes, or one frame on both while a channel is poor
 
 bool bond_single; // the Tx's choice, in every frame's link header; the receiver follows it
-bool bond_single_due; // chosen, it takes effect once both lanes' payloads are done, so lane B loses none
+bool bond_single_rx; // how the receiver's frames came last
 uint8_t bond_cnt; // seconds the condition for a switch has held
 uint8_t bond_connected_s; // seconds since the connect, the lanes are judged after a few
 tStatsLQ ant_lq[2]; // valid frames on each antenna: a lane's health, also when one frame goes out on both
 tStatsLQ lane_ack_lq[2]; // with lanes, cycles whose payload the receiver acked: the way there too, which ant_lq misses
 tBondReorder bond; // the receiver's lanes, put out in order
 
-bool txFrameB_valid; // lane B's frame holds a payload it may send again
-bool tx_frame_held; // the regulator did not let the frame out
-
 void bond_emit(uint8_t* const data, uint8_t len) { sx_serial.putbuf(data, len); }
 
-// two lanes again: lane B starts afresh with lane A's seq no, so the receiving side pairs the lanes' payloads, and has
-// no old payload to send again
-void bond_lanes_resume(void)
-{
-    tarq[1].Disconnected();
-    rarq[1].Disconnected();
-    tarq[1].payload_seq_no = tarq[0].payload_seq_no;
-    txFrameB_valid = false;
-}
+bool tx_lanes(void) { return Config.Bonded && !bond_single; }
 
 void bond_init(void)
 {
-    txFrameB_valid = false;
-    tx_frame_held = false;
     bond_single = false;
-    bond_single_due = false;
+    bond_single_rx = false;
     bond_cnt = 0;
     bond_connected_s = 0;
     ant_lq[0].Init(Config.frame_rate_hz);
     ant_lq[1].Init(Config.frame_rate_hz);
     lane_ack_lq[0].Init(Config.frame_rate_hz);
     lane_ack_lq[1].Init(Config.frame_rate_hz);
-    bond.Init(bond_emit, FRAME_PAYLOAD_MAX);
+    bond.Init(bond_emit);
 }
 
 // called at 1 Hz
@@ -483,9 +480,8 @@ void bond_update_1hz(void)
     if (!Config.Bonded) return;
 
     if (!slot_connected(0)) { // a connect starts with the lanes
-        if (bond_single) bond_lanes_resume();
+        if (bond_single) sender.ToLanes();
         bond_single = false;
-        bond_single_due = false;
         bond_cnt = 0;
         bond_connected_s = 0;
         return;
@@ -497,13 +493,19 @@ void bond_update_1hz(void)
         for (uint8_t l = 0; l < 2; l++) if (lane_ack_lq[l].GetLQ() < lq) lq = lane_ack_lq[l].GetLQ();
     }
     if (!bond_single) {
-        if (lq < BOND_LANE_LQ_MIN) { if (++bond_cnt >= BOND_SINGLE_AFTER_S) { bond_single_due = true; bond_cnt = 0; } } else bond_cnt = 0;
+        if (lq < BOND_LANE_LQ_MIN) {
+            if (++bond_cnt >= BOND_SINGLE_AFTER_S) {
+                bond_single = true;
+                bond_cnt = 0;
+                sender.ToSingle(); // a payload of lane B that has not arrived goes next, on both radios
+            }
+        } else bond_cnt = 0;
     } else {
         if (lq > BOND_LANES_LQ_MIN) {
             if (++bond_cnt >= BOND_LANES_AFTER_S) {
                 bond_single = false;
                 bond_cnt = 0;
-                bond_lanes_resume();
+                sender.ToLanes();
             }
         } else bond_cnt = 0;
     }
@@ -518,11 +520,16 @@ void slot_init(uint8_t slot)
 {
     tRxSlot* rs = &rxslot[slot];
     rs->rx_status = RX_STATUS_NONE;
-    rs->decrypt_ok = false;
+    rs->heard = false;
     rs->antenna = ANTENNA_1;
     rs->rssi = RSSI_INVALID;
     rs->snr = SNR_INVALID;
     rs->ack = 0;
+    rs->ack_b = 0;
+    rs->single = false;
+    rs->blocked = false;
+    rs->queued = 0;
+    rs->hello = 0;
     rs->connect_state = CONNECT_STATE_LISTEN;
     rs->connect_tmo_cnt = 0;
     rs->connect_sync_cnt = 0;
@@ -569,7 +576,6 @@ bool tx_rx_slot_info(uint8_t slot, char* const name_21, uint32_t* const version,
 
 uint8_t link_task;
 uint8_t link_task_slot; // the receiver the command is for
-uint8_t transmit_frame_type;
 uint16_t link_task_delay_ms;
 bool link_task_sent; // the command went out at least once
 uint8_t link_task_answers; // multipoint: the receivers that answered a change that goes to all of them
@@ -588,7 +594,6 @@ void link_task_init(void)
     link_task_slot = 0;
     link_task_delay_ms = 0;
     link_task_sent = false;
-    transmit_frame_type = TRANSMIT_FRAME_TYPE_NORMAL;
     link_startup_cnt = 0;
 
     doParamsStore = false;
@@ -615,7 +620,6 @@ bool link_task_set(uint8_t task, uint8_t slot = 0xFF) // 0xFF: the selected rece
     link_task = task;
     link_task_slot = slot;
     link_task_sent = false;
-    transmit_frame_type = TRANSMIT_FRAME_TYPE_CMD;
 
     link_task_delay_ms = 0;
     link_task_answers = 0;
@@ -649,7 +653,6 @@ void link_task_reset(void)
     link_task = LINK_TASK_NONE;
     link_task_delay_ms = 0;
     link_task_sent = false;
-    transmit_frame_type = TRANSMIT_FRAME_TYPE_NORMAL;
 }
 
 
@@ -715,7 +718,13 @@ void link_task_from_queue(void)
 void link_task_pick(void)
 {
     if (link_task != LINK_TASK_NONE || bind.IsInBind()) return;
-    if (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF) return; // a silent receiver never answers
+    if (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF) { // a silent receiver never asks for the keys
+        if (crypto.PrivacyLevel() && ++link_startup_cnt >= ONE_WAY_STARTUP_CYCLES) {
+            link_startup_cnt = 0;
+            link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, (link_task_slot + 1) % Config.RxCount);
+        }
+        return;
+    }
 
     for (uint8_t s = 0; s < Config.RxCount; s++) {
         if (slot_connected(s) && !rxslot[s].setup_known) { link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, s); return; }
@@ -735,20 +744,19 @@ void link_task_pick(void)
 }
 
 
-void process_received_rxcmdframe(tRxFrame* const frame, uint8_t slot)
+void process_received_rxcmdframe(tFrame* const frame, uint8_t slot)
 {
-tCmdFrameHeader* head = (tCmdFrameHeader*)FRAME_DATA(frame);
+uint8_t* data = frame_data(frame);
 
-    switch (head->cmd) {
+    switch (data[0]) {
     case FRAME_CMD_RX_SETUPDATA:
-        // received rx setup data
         rxslot[slot].setup_known = true;
         if (slot == rx_selected) {
-            unpack_rxcmdframe_rxsetupdata(frame);
+            unpack_rxcmdframe_rxsetupdata(data);
             strbufstrcpy(rxslot[slot].device_name, SetupMetaData.rx_device_name, 21);
             rxslot[slot].firmware_version = SetupMetaData.rx_firmware_version;
         } else {
-            unpack_rxcmdframe_rxsetupdata_brief(frame, rxslot[slot].device_name, &rxslot[slot].firmware_version);
+            unpack_rxcmdframe_rxsetupdata_brief(data, rxslot[slot].device_name, &rxslot[slot].firmware_version);
         }
         if (link_task == LINK_TASK_TX_SET_LINK && slot == rx_selected) {
             // the receiver restarts with the mode it names; an answer to an older request names none
@@ -773,31 +781,57 @@ tCmdFrameHeader* head = (tCmdFrameHeader*)FRAME_DATA(frame);
 }
 
 
-void pack_txcmdframe(tTxFrame* const frame, tFrameStats* const frame_stats)
+// the receiver asks for a STARTUP that names its random. Nobody vouches for that, so only one that is not connected is
+// heard; when it is another random the receiver has lost its key or used it up, and gets a new one
+void process_received_hello(tFrame* const frame, uint8_t slot)
 {
-    link_task_sent = true;
+uint64_t hello;
 
+    if (frame_data(frame)[0] != FRAME_CMD_RX_HELLO || frame->data_len != 1 + 8 || slot_connected(slot)) return;
+    memcpy(&hello, frame_data(frame) + 1, 8);
+    if (hello == rxslot[slot].hello) return;
+    rxslot[slot].hello = hello;
+    rxslot[slot].key_fresh = false;
+    if (link_task_free()) link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, slot); // at once, not when its turn comes
+}
+
+
+// a STORE goes out once, then its task waits for the time to store here too; the others until they are answered
+bool link_task_cmd_due(void)
+{
+    return (link_task != LINK_TASK_NONE) && !(link_task == LINK_TASK_TX_STORE_RX_PARAMS && link_task_sent);
+}
+
+
+// with a privacy level the STARTUP deals the keys: it goes in a frame of its own, sealed with the static key
+bool link_task_is_startup(void)
+{
+    return (link_task == LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP && crypto.PrivacyLevel());
+}
+
+
+uint8_t pack_txcmd(uint8_t* const data) // returns its length
+{
     switch (link_task) {
     case LINK_TASK_TX_GET_RX_SETUPDATA:
-        pack_txcmdframe_cmd(frame, frame_stats, FRAME_CMD_GET_RX_SETUPDATA, link_task_slot);
+    case LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP:
+        data[0] = FRAME_CMD_GET_RX_SETUPDATA;
         break;
     case LINK_TASK_TX_GET_RX_SETUPDATA_WRELOAD:
-        pack_txcmdframe_cmd(frame, frame_stats, FRAME_CMD_GET_RX_SETUPDATA_WRELOAD, link_task_slot);
-        break;
-    case LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP:
-        pack_txcmdframe_cmd(frame, frame_stats, FRAME_CMD_GET_RX_SETUPDATA_STARTUP, link_task_slot);
+        data[0] = FRAME_CMD_GET_RX_SETUPDATA_WRELOAD;
         break;
     case LINK_TASK_TX_SET_RX_PARAMS:
-        pack_txcmdframe_setrxparams(frame, frame_stats);
-        break;
+        return pack_txcmdframe_setrxparams(data);
     case LINK_TASK_TX_STORE_RX_PARAMS:
-        pack_txcmdframe_cmd(frame, frame_stats, FRAME_CMD_STORE_RX_PARAMS, link_task_slot);
-        transmit_frame_type = TRANSMIT_FRAME_TYPE_NORMAL;
+        data[0] = FRAME_CMD_STORE_RX_PARAMS;
         break;
     case LINK_TASK_TX_SET_LINK:
-        pack_txcmdframe_cmd(frame, frame_stats, FRAME_CMD_SET_LINK, link_task_slot, mode_auto_pending, band_auto_pending);
-        break;
+        data[0] = FRAME_CMD_SET_LINK;
+        data[1] = mode_auto_pending;
+        data[2] = band_auto_pending;
+        return 3;
     }
+    return 1;
 }
 
 
@@ -944,88 +978,69 @@ void tx_select_rx(uint8_t slot)
 //-- normal Tx, Rx frames handling
 // transmit
 //   -> do_transmit_prepare(antenna, fhss1_curr_i, fhss2_curr_i)
-//       -> prepare_transmit_frame(antenna, fhss1_curr_i, fhss2_curr_i)
-//           -> pack_txframe(...) or pack_txcmdframe(...)
+//       -> prepare_transmit_frame(...)      what goes out: a STARTUP, a payload, or an empty frame; one per lane
 //   -> do_transmit_send(antenna)
 // receive
 //   isr:        -> irq_pending, irq_read() -> irq_status
 //   isr loop:   -> do_receive(antenna)
 //               -> link_rx1_status
-//   post loop:  -> handle_receive(antenna) or handle_receive_none()
-//                  if valid -> process_received_frame(do_payload, frame)
-//                               -> decrypt_rxframe(frame)
-//                                  process_received_rxcmdframe(frame)
+//   post loop:  -> handle_receive(slot)
+//                  if valid -> process_received_frame(slot, frame) or process_received_hello(frame, slot)
+//               -> answers_update()
+
+uint8_t acked_slots; // the receivers that have the payload in flight, a bit each
+
+
+bool link_one_way(void) { return (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF); }
+
+
+uint8_t tx_read_payload(uint8_t* const payload, uint8_t len_max) { return sx_serial.getbuf(payload, len_max); }
+
 
 void prepare_transmit_frame(uint8_t antenna, uint8_t fhss1_curr_i, uint8_t fhss2_curr_i)
 {
-uint8_t payload[FRAME_PAYLOAD_MAX];
-uint8_t payload_len = 0;
-uint8_t payload_b[FRAME_PAYLOAD_MAX];
-uint8_t payload_b_len = 0;
-
-    // bonded radios: a frame per lane, unless a channel is poor and one frame goes out on both; the switch waits for a
-    // cycle that takes new data on both lanes
-    if (bond_single_due && !tx_frame_held && tarq[0].WouldAdvance() && tarq[1].WouldAdvance()) {
-        bond_single = true;
-        bond_single_due = false;
-    }
-    bool lanes = (Config.Bonded && !bond_single);
-
-    // a silent receiver never acks: its data goes one way, every frame a new payload
-    bool one_way = (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF);
-    if (one_way) { tarq[0].SetRetryCnt(0); tarq[1].SetRetryCnt(0); }
-
-    // new data only when every lane is free, so the receiver can keep the lanes in order
-    if (lanes) { // each lane's payload in flight, acked or not: a lane's health both ways
-        if (tarq[0].Acked()) lane_ack_lq[0].Inc();
-        if (tarq[1].Acked()) lane_ack_lq[1].Inc();
-    }
-
-    bool get_fresh_payload;
-    if (tx_frame_held) { // the regulator held the last frame back: it goes now as it was, using no retry
-        get_fresh_payload = false;
-    } else if (lanes) {
-        get_fresh_payload = tarq[0].WouldAdvance() && tarq[1].WouldAdvance();
-        tarq[0].Settle(get_fresh_payload);
-        tarq[1].Settle(get_fresh_payload);
-    } else {
-        get_fresh_payload = tarq[0].GetFreshPayload();
-    }
-    tx_frame_held = false;
-
-    if (get_fresh_payload) {
-        if (transmit_frame_type == TRANSMIT_FRAME_TYPE_NORMAL) {
-            // read data from serial port; not into the last frames before a link restart, they would be lost
-            if (link_restart_cnt) {
-            } else if (connected() || one_way) {
-                uint8_t len_max = FRAME_PAYLOAD_LEN(Config.FrameLenTx) - FRAME_HDR_LEN - crypto.NonceLen();
-                while (payload_len < len_max && sx_serial.available()) payload[payload_len++] = sx_serial.getc();
-                if (lanes) while (payload_b_len < len_max && sx_serial.available()) payload_b[payload_b_len++] = sx_serial.getc();
-
-                stats.bytes_transmitted.Add(payload_len + payload_b_len);
-                stats.serial_data_transmitted.Inc();
-            } else {
-                sx_serial.flush();
-            }
-        }
-    }
+    bool lanes = tx_lanes(); // a frame per lane, or one on both radios while a channel is poor
+    bool one_way = link_one_way(); // nobody acks: every frame a new payload
+    bool startup = link_task_is_startup();
 
     stats.last_transmit_antenna = antenna;
 
-    // whose stats the status fields carry and whom a command is for: the command's receiver, else the connected ones in
-    // turn; a payload sent again keeps its own, and the changes of a multipoint link go to every receiver
-    static uint8_t stats_slot = 0;
-    static bool txFrame_valid = false;
-    uint8_t hdr_all = 0;
-    if (!get_fresh_payload && Config.LinkHeader && txFrame_valid) {
-        stats_slot = (txFrame.payload[0] >> LINK_HDR_TX_SLOT_SHIFT) & LINK_HDR_SLOT_MASK;
-        hdr_all = txFrame.payload[0] & LINK_HDR_TX_ALL;
-    } else if (transmit_frame_type != TRANSMIT_FRAME_TYPE_NORMAL) {
-        stats_slot = link_task_slot;
-        if (Config.RxCount > 1 && (link_task == LINK_TASK_TX_SET_RX_PARAMS || link_task == LINK_TASK_TX_STORE_RX_PARAMS)) {
-            hdr_all = LINK_HDR_TX_ALL;
+    sender.SetTries((one_way) ? 1 : link_tries(Config.Mode, Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT,
+                                               Config.RxCount > 1 || lanes, stats.GetFrameCnt()));
+
+    uint8_t data_max = ((one_way) ? share.Conf().cap : share.Limit()) - frame_layout.empty;
+
+    if (!startup && sender.Free(lanes)) {
+        if (link_task_cmd_due()) {
+            // the changes of a multipoint link go to every receiver
+            uint8_t all = (Config.RxCount > 1 && (link_task == LINK_TASK_TX_SET_RX_PARAMS || link_task == LINK_TASK_TX_STORE_RX_PARAMS)) ? LINK_HDR_TX_ALL : 0;
+            sender.LoadCmd(lanes, pack_txcmd(sender.Data(LINK_LANE_A)), link_task_slot | all);
+            link_task_sent = true;
+            acked_slots = 0;
+        } else
+        if (link_restart_cnt) { // no data into the last frames before a link restart, it would be lost
+        } else
+        if (connected() || one_way) {
+            if (sender.Load(lanes, data_max, tx_read_payload)) {
+                stats.bytes_transmitted.Add(sender.Len(LINK_LANE_A) + ((lanes) ? sender.Len(LINK_LANE_B) : 0));
+                acked_slots = 0;
+            }
+        } else {
+            sx_serial.flush();
         }
-    } else if (Config.RxCount > 1) {
+    }
+
+    // whom a command is for and whose reception the status reports: the command's receiver, else the connected ones in turn
+    static uint8_t stats_slot = 0;
+    uint8_t slot_header = 0;
+    if (startup) {
+        stats_slot = link_task_slot;
+    } else
+    if (sender.Pending(LINK_LANE_A) && sender.Kind(LINK_LANE_A) == FRAME_KIND_CMD) {
+        slot_header = sender.Tag(LINK_LANE_A) & LINK_HDR_TX_ALL;
+        stats_slot = sender.Tag(LINK_LANE_A) & LINK_HDR_SLOT_MASK;
+    } else
+    if (Config.RxCount > 1) {
         for (uint8_t n = 0; n < Config.RxCount; n++) {
             uint8_t s = (stats_slot + 1 + n) % Config.RxCount;
             if (slot_connected(s)) { stats_slot = s; break; }
@@ -1033,80 +1048,59 @@ uint8_t payload_b_len = 0;
     } else {
         stats_slot = 0;
     }
-
-    tFrameStats frame_stats;
-    frame_stats.seq_no = tarq[0].SeqNo();
-    frame_stats.ack = rarq[0].AckSeqNo();
-    frame_stats.antenna = rxslot[stats_slot].antenna;
-    frame_stats.transmit_antenna = antenna;
-    frame_stats.rssi = rxslot[stats_slot].rssi;
-
-    frame_stats.link_header = 0;
-    if (Config.LinkHeader) {
-        for (uint8_t s = 0; s < Config.RxCount; s++) {
-            if (rarq[s].AckSeqNo() & 0x01) frame_stats.link_header |= (1 << s);
-        }
-        frame_stats.link_header |= (stats_slot & LINK_HDR_SLOT_MASK) << LINK_HDR_TX_SLOT_SHIFT;
-        frame_stats.link_header |= hdr_all;
-        if (Config.Bonded && bond_single) frame_stats.link_header |= LINK_HDR_BOND_SINGLE;
-    }
+    slot_header |= stats_slot << LINK_HDR_TX_SLOT_SHIFT;
+    if (bond_single) slot_header |= LINK_HDR_BOND_SINGLE;
+    if (Config.RxCount > 3) slot_header |= rarq[3].seq & LINK_HDR_TX_ACK_3_MASK;
 
     // Note: the receiver wants to see both bands, also single band receivers.
     // It is then important however that fhss1_curr_i and fhss2_curr_i are identical, as otherwise
     // the receiver would jump to wrong frequencies
     // this must be ensured by setup
     uint8_t fhss_band = (Config.IsDualBand) ? fhss_band_next() : 0; // dual band: randomly toggles between 0 and 1; one band: the 2nd sequencer follows the 1st
-    frame_stats.tx_fhss_index_band = fhss_band;
-    frame_stats.tx_fhss_index = ((fhss_band & 0x01) == 0) ? fhss1_curr_i : fhss2_curr_i;
 
 if (!Config.TransmitBoth && (fhss1_curr_i != fhss2_curr_i)) while(1){} // must not happen, catch it
 
-    frame_stats.LQ_serial = stats.GetLQ_serial();
+    uint8_t lq_serial = stats.GetLQ_serial();
     if (Config.RxCount > 1) { // each receiver its own downlink LQ, as with the other fields of its slot
         uint8_t lq = rxslot[stats_slot].lq_serial.GetLQ();
-        frame_stats.LQ_serial = (!slot_connected(stats_slot)) ? 0 : (lq) ? lq : 1;
+        lq_serial = (!slot_connected(stats_slot)) ? 0 : (lq) ? lq : 1;
     }
-    frame_stats.rx_silent = (one_way) ? 1 : 0;
 
-    if (get_fresh_payload) {
-        if (transmit_frame_type == TRANSMIT_FRAME_TYPE_NORMAL) {
-            pack_txframe(&txFrame, &frame_stats, payload, payload_len);
-        } else {
-            pack_txcmdframe(&txFrame, &frame_stats);
-        }
-        txFrame_valid = true;
-
+    if (!sender.Pending(LINK_LANE_A) || !sender.arq[LINK_LANE_A].tries) {
         stats.cntFrameTransmitted();
+        if (connected() || one_way) stats.serial_data_transmitted.Inc();
     } else {
-        // txFrame still holds the previous payload, a receiver asked for it again
-        if (!txFrame_valid) while(1){} // should not happen
-
-        update_txframe_stats(&txFrame, &frame_stats);
-
         stats.cntFrameSkipped();
     }
 
-    if (lanes) { // lane B: the same stats and hop, its own seq no and ack; empty beside a command frame
-        tFrameStats frame_stats_b = frame_stats;
-        frame_stats_b.seq_no = tarq[1].SeqNo();
-        frame_stats_b.ack = rarq[1].AckSeqNo();
-        frame_stats_b.transmit_antenna = ANTENNA_2;
-        if (get_fresh_payload || !txFrameB_valid) { // the lanes may have just come back: nothing to send again yet
-            pack_txframe(&txFrameB, &frame_stats_b, payload_b, (transmit_frame_type == TRANSMIT_FRAME_TYPE_NORMAL) ? payload_b_len : 0);
-            txFrameB_valid = true;
-        } else {
-            update_txframe_stats(&txFrameB, &frame_stats_b);
-        }
-    }
+    for (uint8_t lane = 0; lane < ((lanes) ? LINK_LANE_NUM : 1); lane++) {
+        tFrame* frame = &outFrame[lane];
+        frame->tx.antenna = rxslot[stats_slot].antenna;
+        frame->tx.transmit_antenna = (lane == LINK_LANE_A) ? antenna : ANTENNA_2;
+        frame->tx.rssi_u7 = rssi_u7_from_i8(rxslot[stats_slot].rssi);
+        frame->tx.LQ_serial = lq_serial;
+        frame->tx.fhss_index_band = fhss_band;
+        frame->tx.fhss_index = ((fhss_band & 0x01) == 0) ? fhss1_curr_i : fhss2_curr_i;
+        frame->tx.rx_silent = (one_way) ? 1 : 0;
+        frame_set_acks(frame, rarq);
+        frame_set_link_header(frame, slot_header);
 
-    if (!one_way) for (uint8_t lane = 0; lane < 2; lane++) {
-        if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) {
-            tarq[lane].SetRetryCntTransparent(Config.RxCount > 1 || lanes);
-        } else {
-            tarq[lane].SetRetryCntAuto(stats.GetFrameCnt(), Config.Mode);
+        if (startup) { // the same on both radios
+            uint8_t* data = frame_data(frame);
+            frame->tx.kind = FRAME_KIND_PLAIN;
+            data[0] = FRAME_CMD_GET_RX_SETUPDATA_STARTUP;
+            crypto.SealStartup(data + 1, link_task_slot, (one_way) ? CRYPTO_HELLO_ONE_WAY : rxslot[link_task_slot].hello,
+                               Config.StartupRandom, Config.BindRandom);
+            frame_close(frame, LINK_LANE_A, 1 + CRYPTO_STARTUP_LEN);
+            link_task_sent = true;
+            break;
         }
+        frame_fill(frame, &sender, lane, rarq[lane].seq, FRAME_DATA_MAX); // what was sent before goes again as it is
     }
 }
+
+
+bool out_lanes(void) { return tx_lanes() && outFrame[LINK_LANE_A].tx.kind != FRAME_KIND_PLAIN; }
 
 
 // what the cycle counted: bonded lanes are one receiver's, and the stats are the selected one's
@@ -1114,48 +1108,64 @@ bool lq_frame_counted, lq_valid_counted;
 uint8_t lq_serial_counted; // a bit per receiver
 
 
-void process_received_frame(uint8_t slot, bool do_payload, tRxFrame* const frame)
+void process_received_frame(uint8_t slot, tFrame* const frame)
 {
-    bool accept_payload = rarq[slot].AcceptPayload();
+    uint8_t rx = (Config.Bonded) ? 0 : slot; // the lanes are one receiver
+    uint8_t link_header = frame_link_header(frame);
 
-    rxslot[slot].ack = frame->status.ack;
-    tRxSlot* rs = &rxslot[(Config.Bonded) ? 0 : slot];
-    rs->received_rssi = rssi_i8_from_u7(frame->status.rssi_u7);
-    rs->received_LQ_serial = frame->status.LQ_serial;
-    if (slot == rx_selected) {
-        stats.received_antenna = frame->status.antenna;
-        stats.received_transmit_antenna = frame->status.transmit_antenna;
-        stats.received_rssi = rssi_i8_from_u7(frame->status.rssi_u7);
-        stats.received_LQ_link = frame->status.LQ_link;
-        stats.received_power_code = (frame->status.power_hi << 2) | frame->status.power_lo;
-        stats.received_LQ_serial = frame->status.LQ_serial;
+    rxslot[slot].ack = frame->rx.ack;
+    rxslot[slot].queued = frame->rx.queued * FRAME_QUEUED_UNIT;
+    rxslot[slot].blocked = (frame->rx.kind == FRAME_KIND_EMPTY && frame->rx.queued);
+    if (Config.Bonded) {
+        bool single = (link_header & LINK_HDR_BOND_SINGLE) != 0;
+        rxslot[slot].single = single;
+        rxslot[slot].ack_b = (link_header >> LINK_HDR_RX_ACK_B_SHIFT) & ARQ_SEQ_MASK;
+        if (single != bond_single_rx) {
+            bond_single_rx = single;
+            if (!single) rarq[BOND_LANE_B] = rarq[BOND_LANE_A]; // the lanes' payloads pair by their number
+        }
     }
 
-    if (!do_payload) {
-        return;
+    tRxSlot* rs = &rxslot[rx];
+    rs->received_rssi = rssi_i8_from_u7(frame->rx.rssi_u7);
+    rs->received_LQ_serial = frame->rx.LQ_serial;
+    if (rx == rx_selected) {
+        stats.received_antenna = frame->rx.antenna;
+        stats.received_transmit_antenna = frame->rx.transmit_antenna;
+        stats.received_rssi = rs->received_rssi;
+        stats.received_LQ_link = frame->rx.LQ_link;
+        stats.received_power_code = frame->rx.power_code;
+        stats.received_LQ_serial = frame->rx.LQ_serial;
     }
 
-    if (!accept_payload) return; // frame has no fresh payload
+    bool is_cmd = (frame->rx.kind == FRAME_KIND_CMD);
+    bool is_new = false;
+    if (is_cmd || (frame->rx.kind == FRAME_KIND_DATA && slot_connected(slot))) {
+        is_new = rarq[slot].Payload(frame->rx.seq_no);
+        if (rarq[slot].lost) { // before the data after the gap gets to the parsers
+            mavlink.FrameLost(rx);
+            msp.FrameLost();
+        }
+    }
 
-    // handle cmd frame
-    if (frame->status.frame_type == FRAME_TYPE_CMD) {
-        process_received_rxcmdframe(frame, slot);
+    if (is_cmd) {
+        if (is_new) process_received_rxcmdframe(frame, slot);
         return;
     }
 
     // output data on serial, only of a connected receiver; bonded lanes go out in order
     if (!slot_connected(slot)) return;
-    if (Config.Bonded) {
-        bond.Accepted(slot, frame->status.seq_no, FRAME_DATA(frame), FRAME_DATA_LEN(frame));
-    } else {
-        sx_serial.putbuf_from(slot, FRAME_DATA(frame), FRAME_DATA_LEN(frame));
+    if (is_new) {
+        if (Config.Bonded) {
+            bond.Accepted(slot, frame->rx.seq_no, frame_data(frame), frame->data_len);
+        } else {
+            sx_serial.putbuf_from(slot, frame_data(frame), frame->data_len);
+        }
+        stats.bytes_received.Add(frame->data_len);
     }
-
-    stats.bytes_received.Add(FRAME_DATA_LEN(frame));
-    uint8_t rx = (Config.Bonded) ? 0 : slot;
-    if (!(lq_serial_counted & (1 << rx))) {
+    if ((is_new || frame->rx.kind == FRAME_KIND_EMPTY) && !(lq_serial_counted & (1 << rx))) {
         lq_serial_counted |= (1 << rx);
-        rxslot[rx].lq_serial.Inc();
+        rs->lq_serial.Inc();
         if (rx == rx_selected) stats.serial_data_received.Inc();
     }
 }
@@ -1181,11 +1191,7 @@ void do_transmit_send(uint8_t antenna) // we send a TX frame to receiver
        return;
     }
 
-    if (Config.Bonded && !bond_single) {
-        sxSendFrames(&txFrame, &txFrameB, Config.FrameLenTx, SEND_FRAME_TMO_MS); // a lane out of each radio
-    } else {
-        sxSendFrame(antenna, &txFrame, Config.FrameLenTx, SEND_FRAME_TMO_MS); // 10 ms tmo
-    }
+    sxSendOutFrames(antenna, out_lanes(), SEND_FRAME_TMO_MS);
 }
 
 
@@ -1208,11 +1214,10 @@ uint8_t rx_status = RX_STATUS_INVALID; // this also signals that a frame was rec
         return st;
     }
 
-    // we don't need to read sx.GetRxBufferStatus(), but hey
     // we could save 2 byte's time by not reading sync_word again, but hey
-    sxReadFrame(antenna, &rxFrame, &rxFrame2, Config.FrameLenRx);
-    tRxFrame* frame = (antenna == ANTENNA_1) ? &rxFrame : &rxFrame2;
-    res = check_rxframe(frame);
+    tFrame* frame = in_frame(antenna);
+    uint8_t len = sxReadFrame(antenna, FRAME_AIR(frame), FRAME_LEN_MAX);
+    res = frame_check(frame, len);
 
     if (res != CHECK_OK) {
         DBG_MAIN(dbg.puts("fail ");dbg.putc('\n');)
@@ -1236,10 +1241,10 @@ uint8_t rx_status = RX_STATUS_INVALID; // this also signals that a frame was rec
     // radios: the antenna is the lane, unless the frame says one went out on both (then the better copy)
     uint8_t slot = 0;
     if (Config.Bonded) {
-        bool single = (rx_status == RX_STATUS_VALID) ? (frame->payload[0] & LINK_HDR_BOND_SINGLE) : bond_single;
+        bool single = (rx_status == RX_STATUS_VALID) ? (frame_link_header(frame) & LINK_HDR_BOND_SINGLE) : bond_single;
         slot = (single) ? 0 : ((antenna == ANTENNA_1) ? BOND_LANE_A : BOND_LANE_B);
     } else if (Config.LinkHeader) {
-        slot = (rx_status == RX_STATUS_VALID) ? (frame->payload[0] & LINK_HDR_RX_SLOT_MASK) : slot_from_time();
+        slot = (rx_status == RX_STATUS_VALID) ? (frame_link_header(frame) & LINK_HDR_RX_SLOT_MASK) : slot_from_time();
         if (slot >= Config.RxCount) slot = Config.RxCount - 1;
     }
     link_rx_last_slot = slot;
@@ -1248,7 +1253,7 @@ uint8_t rx_status = RX_STATUS_INVALID; // this also signals that a frame was rec
     int8_t rssi = (antenna == ANTENNA_1) ? stats.last_rssi1 : stats.last_rssi2;
     tRxSlot* rs = &rxslot[slot];
     if (rx_status > rs->rx_status || (rx_status == rs->rx_status && rssi > rs->rssi)) {
-        memcpy(&rxFrames[slot], frame, Config.FrameLenRx);
+        if (rx_status == RX_STATUS_VALID) memcpy(&rxFrames[slot], frame, frame->len + 2);
         rs->rx_status = rx_status;
         rs->antenna = antenna;
         rs->rssi = rssi;
@@ -1264,7 +1269,8 @@ bool handle_receive(uint8_t slot) // called if INVALID, VALID
 {
 uint8_t rx_status = rxslot[slot].rx_status;
 uint8_t antenna = rxslot[slot].antenna;
-tRxFrame* frame = &rxFrames[slot];
+tFrame* frame = &rxFrames[slot];
+uint8_t rx = (Config.Bonded) ? 0 : slot; // bonded lanes are one receiver, whose key is slot 0's
 
     if (bind.IsInBind()) {
         bind.handle_receive(antenna, rx_status);
@@ -1277,38 +1283,15 @@ tRxFrame* frame = &rxFrames[slot];
         FAIL_WSTATE(BLINK_4, "rx_status failure", 0,0, link_rx1_status, link_rx2_status);
     }
 
-    // check decrypt_rxframe()
-    bool decrypt_ok = false;
-    if (rx_status > RX_STATUS_INVALID) {
-        // don't do for INVALID, payload is nonsense; bonded lanes are one receiver, whose key is slot 0's
-        decrypt_ok = decrypt_rxframe(frame, (Config.Bonded) ? 0 : slot);
-    }
+    uint8_t opened = (rx_status == RX_STATUS_VALID) ? frame_open(frame, rx, (Config.Bonded) ? slot : 0) : FRAME_OPEN_BAD;
 
-    // handle receive ARQ, must come before process_received_frame()
-    if (rx_status == RX_STATUS_VALID && decrypt_ok) { // we have valid information on seq_no
-        rarq[slot].Received(frame->status.seq_no);
-    } else {
-        rarq[slot].FrameMissed();
-    }
-    // check this before received data may be passed to parsers
-    if (rarq[slot].FrameLost()) {
-        mavlink.FrameLost((Config.Bonded) ? 0 : slot); // the lanes are one receiver's stream
-        msp.FrameLost();
-    }
+    if (opened == FRAME_OPEN_PLAIN) process_received_hello(frame, rx);
 
-    bool selected = (((Config.Bonded) ? 0 : slot) == rx_selected); // bonded lanes are one receiver's
-
-    if (rx_status > RX_STATUS_INVALID && decrypt_ok) { // = RX_STATUS_VALID
-
-        bool do_payload = true; // has no rc data, so do_payload is always
-
-        process_received_frame(slot, do_payload, frame);
-
+    if (opened == FRAME_OPEN_OK) {
+        process_received_frame(slot, frame);
         rxslot[slot].lq.Inc();
         // counts both rx and cmd frames, but cmd frames are rare, so no worry
-        if (selected && !lq_valid_counted) { stats.doValidFrameReceived(); lq_valid_counted = true; }
-
-    } else { // RX_STATUS_INVALID or !decrypt_ok
+        if (rx == rx_selected && !lq_valid_counted) { stats.doValidFrameReceived(); lq_valid_counted = true; }
     }
 
     if (slot == rx_selected) {
@@ -1318,55 +1301,58 @@ tRxFrame* frame = &rxFrames[slot];
         if (antenna == ANTENNA_1) { stats.last_rssi1 = rxslot[slot].rssi; stats.last_snr1 = rxslot[slot].snr; }
         else { stats.last_rssi2 = rxslot[slot].rssi; stats.last_snr2 = rxslot[slot].snr; }
     }
-    if (selected && !lq_frame_counted) { // we count all received frames
+    if (rx == rx_selected && !lq_frame_counted) { // we count all received frames
         stats.doFrameReceived();
         lq_frame_counted = true;
     }
 
-    return decrypt_ok;
+    return (opened == FRAME_OPEN_OK);
 }
 
 
-// called in doPreTransmit loop
-void handle_receive_none(uint8_t slot) // called if RX_STATUS_NONE
+// called in doPreTransmit loop, after every slot: what the receivers have of what was sent, and how much they have to
+// send. Several receivers are through with a payload once each connected one has it; bonded lanes hear their own acks
+void answers_update(void)
 {
-    rarq[slot].FrameMissed();
-}
+    tRxSlot* rs = &rxslot[0];
 
+    if (link_one_way()) { // the last payload goes a few times while there is no newer one
+        if (sender.arq[LINK_LANE_A].tries >= ONE_WAY_TRIES) sender.Drop();
+        return;
+    }
 
-// called in doPreTransmit loop, after every slot: the transmit ARQ hears from all connected receivers, and moves
-// to a new payload only once each of them acked the last one; bonded lanes each hear their own
-void tarq_update(void)
-{
+    bool any_heard = false;
+    for (uint8_t s = 0; s < link_frames(); s++) if (rxslot[s].heard) any_heard = true;
+    if (any_heard) share.Heard(rs->blocked, rs->queued); else share.Missed();
+
+    if (!connected()) {
+        sender.Drop();
+        for (uint8_t s = 0; s < Config.RxCount; s++) if (rxslot[s].heard) sender.Skip(rxslot[s].ack);
+        return;
+    }
+
     if (Config.Bonded) {
-        for (uint8_t lane = 0; lane < 2; lane++) {
-            if (!slot_connected(0) || (bond_single && lane == BOND_LANE_B)) { tarq[lane].Disconnected(); continue; }
-            if (rxslot[lane].rx_status == RX_STATUS_VALID && rxslot[lane].decrypt_ok) {
-                tarq[lane].AckReceived(rxslot[lane].ack);
-            } else {
-                tarq[lane].FrameMissed();
-            }
+        sender.Answer(LINK_LANE_A, rs->heard && sender.arq[LINK_LANE_A].Has(rs->ack));
+        // lane B's ack comes on its own frame, or in the one frame's link header; as long as the receiver's frames do not
+        // go as this end's do, it has not heard of the change and its ack may be an old one
+        bool answered = (bond_single) ? (rs->heard && rs->single) : (rxslot[1].heard && !rxslot[1].single);
+        uint8_t ack_b = (bond_single) ? rs->ack_b : rxslot[1].ack;
+        if (answered) sender.Answer(LINK_LANE_B, sender.arq[LINK_LANE_B].Has(ack_b)); else sender.NoAnswer(LINK_LANE_B);
+
+        if (!bond_single) { // nothing left to be acked: the lane is good both ways
+            if (!sender.Pending(LINK_LANE_A)) lane_ack_lq[0].Inc();
+            if (!sender.Pending(LINK_LANE_B)) lane_ack_lq[1].Inc();
         }
         return;
     }
 
-    bool any_connected = false, any_heard = false, all_acked = true;
-    uint8_t want = tarq[0].SeqNo() & 0x01;
-
+    bool all_have_it = true;
     for (uint8_t s = 0; s < Config.RxCount; s++) {
         if (!slot_connected(s)) continue;
-        any_connected = true;
-        if (rxslot[s].rx_status == RX_STATUS_VALID && rxslot[s].decrypt_ok) {
-            any_heard = true;
-            if ((rxslot[s].ack & 0x01) != want) all_acked = false;
-        } else {
-            all_acked = false;
-        }
+        if (rxslot[s].heard && sender.arq[LINK_LANE_A].Has(rxslot[s].ack)) acked_slots |= (1 << s);
+        if (!(acked_slots & (1 << s))) all_have_it = false;
     }
-
-    if (!any_connected) { tarq[0].Disconnected(); return; }
-    if (!any_heard) { tarq[0].FrameMissed(); return; }
-    tarq[0].AckReceived((all_acked) ? want : (want ^ 0x01));
+    sender.Answer(LINK_LANE_A, all_have_it);
 }
 
 
@@ -1389,6 +1375,7 @@ uint16_t tick_1hz_commensurate;
 
 uint16_t link_state;
 uint8_t link_tx_status;
+uint32_t cycle_sent_us; // the air time of this cycle's frame, 0: it was held back
 bool connect_occured_once; // any receiver, ever
 
 
@@ -1396,6 +1383,13 @@ bool connected(void) // to at least one receiver
 {
     for (uint8_t s = 0; s < Config.RxCount; s++) if (slot_connected(s)) return true;
     return false;
+}
+
+// the CLI and the display get the longer part of a cycle. With several receivers that is the frame's: after it each
+// reply has to be read before the next one comes
+bool work_while_sending(void)
+{
+    return Config.RxCount > 1 || 2 * cycle_sent_us > (uint32_t)Config.frame_rate_ms * 1000;
 }
 
 bool connected_and_rx_setup_available(void)
@@ -1442,11 +1436,13 @@ void link_init(void)
 #ifdef DEVICE_HAS_ANTENNA_SWITCH
     antsw.Init();
 #endif
-    tarq[0].Init();
-    tarq[1].Init();
-    bond_init();
     crypto.Restart();
     crypto.SetTransmitKey(Config.SessionRandom);
+    frame_layout_init();
+    share.Init(frame_share_conf());
+    sender.Init();
+    acked_slots = 0;
+    bond_init();
     link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, 0); // we start with wanting to get rx setup data; after crypto.Init, it draws a key
 }
 
@@ -1533,7 +1529,7 @@ INITCONTROLLER_END
         // when we do long tasks, like display transfer, we miss ticks, so we need to catch up
         // the commands below must not be sensitive to strict ms timing
 
-        serial_rx_poll();
+        serial_poll();
 
         for (uint8_t s = 0; s < Config.RxCount; s++) {
             if (rxslot[s].connect_tmo_cnt) rxslot[s].connect_tmo_cnt--;
@@ -1596,8 +1592,6 @@ INITCONTROLLER_END
 
     case LINK_STATE_TRANSMIT:
         fhss.HopToNext();
-        sx.SetFrameLength(Config.FrameLenTx); // the Link Split profiles differ per direction
-        sx2.SetFrameLength(Config.FrameLenTx);
         do_transmit_prepare(tdiversity.Antenna(), fhss.GetCurrI(), fhss.GetCurrI2());
         link_state = LINK_STATE_TRANSMIT_SEND;
         DBG_MAIN_SLIM(dbg.puts("\nt");)
@@ -1616,9 +1610,12 @@ INITCONTROLLER_END
         rfpower.Update();
         sx.SetRfFrequency(fhss.GetCurrFreq());
         sx2.SetRfFrequency(fhss.GetCurrFreq2());
-        bool go = (Config.TransmitBoth) ? regulatory.TxGoBoth(fhss.GetCurrFreq(), fhss.GetCurrFreq2()) : regulatory.TxGo(ant, freq_ant);
-        if (!go) { // not this frame: the next cycle sends it, one way too, where the ARQ never sends again
-            tx_frame_held = true;
+        uint8_t len1 = (bind.IsInBind()) ? FRAME_TX_RX_LEN : outFrame[LINK_LANE_A].len;
+        uint8_t len2 = (!bind.IsInBind() && out_lanes()) ? outFrame[LINK_LANE_B].len : len1;
+        cycle_sent_us = 0;
+        if (!transmit_go(ant, len1, len2)) { // not this frame: the next cycle sends it, one way too
+            if (!bind.IsInBind()) out_frames_held(&sender, out_lanes());
+            link_task_sent = false;
             link_state = LINK_STATE_RECEIVE;
             break;
         }
@@ -1627,19 +1624,21 @@ INITCONTROLLER_END
         link_tx_status = TX_STATUS_NONE;
         irq_clear();
         DBG_MAIN_SLIM(dbg.puts(">");)
-        // auxiliaries
-        whileTransmit.Trigger();
+        // auxiliaries, in the longer part of the cycle: now, or once the frame is out
+        cycle_sent_us = link_toa_us((len1 > len2) ? len1 : len2);
+        if (work_while_sending()) whileTransmit.Start(((Config.RxCount > 1) ? link_toa_us(Config.FrameLenHalf) : cycle_sent_us) - 1000);
         break; }
 
     case LINK_STATE_RECEIVE:
-        sx.SetFrameLength(Config.FrameLenRx);
-        sx2.SetFrameLength(Config.FrameLenRx);
         IF_ANTENNA1(sx.SetToRx());
         IF_ANTENNA2(sx2.SetToRx());
         link_state = LINK_STATE_RECEIVE_WAIT;
         link_rx1_status = link_rx2_status = RX_STATUS_NONE;
         irq_clear();
         DBG_MAIN_SLIM(dbg.puts("r");)
+        if (!work_while_sending() || !cycle_sent_us) {
+            whileTransmit.Start(Config.frame_rate_ms * 1000 - 750 - cycle_sent_us - 2000); // a reply waits in the radio
+        }
         break;
     }//end of switch(link_state)
 
@@ -1742,24 +1741,16 @@ IF_SX2(
 #ifdef TLRS_TEST_LOSS // bench builds only: so many of 100 frames count as not received
             if (rand() % 100 < TLRS_TEST_LOSS) rs->rx_status = RX_STATUS_NONE;
 #endif
-            if (Config.Bonded && s == BOND_LANE_B && bond_single) { // one frame on both: a lane B frame is an old one
-                rs->rx_status = RX_STATUS_NONE;
-                rs->decrypt_ok = false;
-                rarq[s].Disconnected();
-                continue;
-            }
             bool valid = false;
             if (rs->rx_status > RX_STATUS_NONE) { // frame received
                 valid = handle_receive(s); // false when it could not be read: counts as invalid
-            } else {
-                handle_receive_none(s);
             }
-            rs->decrypt_ok = valid;
+            rs->heard = valid;
             if (valid) valid_frame_received = true;
 
             if (Config.Bonded && s == BOND_LANE_B) { // the lanes share lane A's connection, which either lane keeps
                 if (valid && rxslot[0].connect_state == CONNECT_STATE_CONNECTED) rxslot[0].connect_tmo_cnt = CONNECT_TMO_SYSTICKS;
-                if (!slot_connected(0) || bond_single) rarq[s].Disconnected();
+                if (!slot_connected(0)) rarq[s] = rarq[BOND_LANE_A];
                 continue;
             }
 
@@ -1776,7 +1767,7 @@ IF_SX2(
                     if (!rs->connect_occured_once) {
                         connect_sync_cnt_max = Config.connect_sync_cnt_max;
                     }
-                    if (rs->connect_sync_cnt >= connect_sync_cnt_max && crypto.ValidKeys(s)) { // allow connect only if also crypto allows
+                    if (rs->connect_sync_cnt >= connect_sync_cnt_max && (bind.IsInBind() || crypto.ValidKeys(s))) { // allow connect only if also crypto allows
                         if (!rs->connect_occured_once && s == rx_selected) {
                             stats.JustConnected();
                         }
@@ -1797,10 +1788,10 @@ IF_SX2(
                 rs->setup_known = false;
             }
 
-            if (rs->connect_state != CONNECT_STATE_CONNECTED) rarq[s].Disconnected();
+            if (rs->connect_state != CONNECT_STATE_CONNECTED) rarq[s].Drop();
         }
 
-        tarq_update();
+        answers_update();
 
 #ifdef DEVICE_HAS_ANTENNA_SWITCH
         antsw.Update(valid_frame_received, stats.last_rssi1);

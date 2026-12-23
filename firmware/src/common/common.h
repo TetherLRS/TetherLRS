@@ -43,8 +43,18 @@ class tUartBPort : public tSerialBase
     void SetBaudRate(uint32_t baud) override { uartb_setprotocol(baud, XUART_PARITY_NO, UART_STOPBIT_1); }
     bool full(void) override { return !uartb_tx_notfull(); }
     void putbuf(uint8_t* const buf, uint16_t len) override { uartb_putbuf(buf, len); }
+#ifdef ESPLIB_UARTB_H
+    uint16_t tx_room(void) override { return uartb_tx_room(); }
+#endif
     bool available(void) override { return uartb_rx_available(); }
     char getc(void) override { return uartb_getc(); }
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) override
+    {
+        uint16_t len = uartb_rx_bytesavailable();
+        if (len > len_max) len = len_max;
+        uartb_getbuf(buf, len);
+        return len;
+    }
     void flush(void) override { uartb_rx_flush(); uartb_tx_flush(); }
     uint16_t bytes_available(void) override { return uartb_rx_bytesavailable(); }
     bool has_systemboot(void) override { return uartb_has_systemboot(); }
@@ -60,6 +70,9 @@ class tUartCPort : public tSerialBase
     void Init(void) override { uartc_init(); }
     bool full(void) override { return !uartc_tx_notfull(); }
     void putbuf(uint8_t* const buf, uint16_t len) override { uartc_putbuf(buf, len); }
+#ifdef ESPLIB_UARTC_H
+    uint16_t tx_room(void) override { return uartc_tx_room(); }
+#endif
     bool available(void) override { return uartc_rx_available(); }
     char getc(void) override { return uartc_getc(); }
 #endif
@@ -91,8 +104,18 @@ class tUartDPort : public tSerialBase
     void SetBaudRate(uint32_t baud) override { uartd_setprotocol(baud, XUART_PARITY_NO, UART_STOPBIT_1); }
     bool full(void) override { return !uartd_tx_notfull(); }
     void putbuf(uint8_t* const buf, uint16_t len) override { uartd_putbuf(buf, len); }
+#ifdef ESPLIB_UARTD_H
+    uint16_t tx_room(void) override { return uartd_tx_room(); }
+#endif
     bool available(void) override { return uartd_rx_available(); }
     char getc(void) override { return uartd_getc(); }
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) override
+    {
+        uint16_t len = uartd_rx_bytesavailable();
+        if (len > len_max) len = len_max;
+        uartd_getbuf(buf, len);
+        return len;
+    }
     void flush(void) override { uartd_rx_flush(); uartd_tx_flush(); }
     uint16_t bytes_available(void) override { return uartd_rx_bytesavailable(); }
     bool has_systemboot(void) override { return uartd_has_systemboot(); }
@@ -100,18 +123,18 @@ class tUartDPort : public tSerialBase
 };
 
 
-// each millisecond from the main loop: an ESP32's serial driver is emptied before it fills, see esp-uart-template.h
-static inline void serial_rx_poll(void)
+// each millisecond from the main loop: an ESP's ports take what came in and pass on what goes out, see esp-uart-template.h
+static inline void serial_poll(void)
 {
-#ifdef ESP32
+#if defined ESP32 || defined ESP8266
   #if defined USE_SERIAL || defined USE_COM_ON_SERIAL
-    uartb_rx_poll();
+    uartb_poll();
   #endif
   #if defined USE_COM && !defined DEVICE_HAS_COM_ON_USB
-    uartc_rx_poll();
+    uartc_poll();
   #endif
   #ifdef USE_SERIAL2
-    uartd_rx_poll();
+    uartd_poll();
   #endif
 #endif
 }
@@ -337,14 +360,8 @@ void tSerialPorts::Init(uint8_t serial_port, uint32_t baud)
 tSerialPorts Serials;
 tDebugPort dbg;
 
-#ifdef DEVICE_IS_RECEIVER
-tTxFrame txFrame, txFrame2;
-tRxFrame rxFrame, rxFrameB; // B: the second lane of bonded radios
-#endif
-#ifdef DEVICE_IS_TRANSMITTER
-tTxFrame txFrame, txFrameB; // B: the second lane of bonded radios
-tRxFrame rxFrame, rxFrame2;
-#endif
+tFrame outFrame[LINK_LANE_NUM]; // what goes out, one on both radios or a lane out of each
+tFrame inFrame[LINK_LANE_NUM]; // what the radios brought
 
 SX_DRIVER sx;
 SX2_DRIVER sx2;
@@ -365,13 +382,10 @@ tRfPower rfpower;
 // Sx/Sx2 convenience wrapper
 //-------------------------------------------------------
 
-void sxReadFrame(uint8_t antenna, void* const data, void* const data2, uint8_t len)
+uint8_t sxReadFrame(uint8_t antenna, void* const data, uint8_t len_max) // returns the frame's length
 {
-    if (antenna == ANTENNA_1) {
-        sx.ReadFrame((uint8_t*)data, len); // should never happen that SX is not set up when antenna1
-    } else {
-        sx2.ReadFrame((uint8_t*)data2, len); // should never happen that SX2 is not set up when antenna2
-    }
+    if (antenna == ANTENNA_1) return sx.ReadFrame((uint8_t*)data, len_max); // should never happen that SX is not set up when antenna1
+    return sx2.ReadFrame((uint8_t*)data, len_max); // should never happen that SX2 is not set up when antenna2
 }
 
 
@@ -393,14 +407,30 @@ void sxSendFrame(uint8_t antenna, void* const data, uint8_t len, uint16_t tmo_ms
 }
 
 
-// bonded radios: a frame of its own out of each
-void sxSendFrames(void* const data_a, void* const data_b, uint8_t len, uint16_t tmo_ms)
+// outFrame: one frame, or with lanes one out of each radio
+void sxSendOutFrames(uint8_t antenna, bool lanes, uint16_t tmo_ms)
 {
-    sx.SendFrame((uint8_t*)data_a, len, tmo_ms);
 #ifdef USE_SX2
-    sx2.SendFrame((uint8_t*)data_b, len, tmo_ms);
+    if (lanes) {
+        sx.SendFrame(FRAME_AIR(&outFrame[LINK_LANE_A]), outFrame[LINK_LANE_A].len, tmo_ms);
+        sx2.SendFrame(FRAME_AIR(&outFrame[LINK_LANE_B]), outFrame[LINK_LANE_B].len, tmo_ms);
+        return;
+    }
 #endif
+    sxSendFrame(antenna, FRAME_AIR(&outFrame[LINK_LANE_A]), outFrame[LINK_LANE_A].len, tmo_ms);
 }
+
+
+// the radios may not send now: the try of what is in the frames did not count
+void out_frames_held(tLinkSender* const sender, bool lanes)
+{
+    for (uint8_t lane = 0; lane < ((lanes) ? LINK_LANE_NUM : 1); lane++) {
+        if (frame_has_payload(&outFrame[lane])) sender->arq[lane].NotSent();
+    }
+}
+
+
+tFrame* in_frame(uint8_t antenna) { return &inFrame[(antenna == ANTENNA_1) ? LINK_LANE_A : LINK_LANE_B]; }
 
 
 void sxGetPacketStatus(uint8_t antenna, tStats* const stats)
@@ -416,6 +446,14 @@ void sxGetPacketStatus(uint8_t antenna, tStats* const stats)
 #include "regulatory.h"
 
 tRegulatory regulatory;
+
+
+// each radio on its own channel; both sending, both are checked and listen at once
+bool transmit_go(uint8_t antenna, uint8_t len1, uint8_t len2)
+{
+    if (Config.TransmitBoth) return regulatory.TxGoBoth(fhss.GetCurrFreq(), fhss.GetCurrFreq2(), len1, len2);
+    return regulatory.TxGo(antenna, (antenna == ANTENNA_1) ? fhss.GetCurrFreq() : fhss.GetCurrFreq2(), len1);
+}
 
 
 //-------------------------------------------------------
@@ -500,15 +538,16 @@ void FAIL_WSTATE(
 //-- check some sizes
 //-------------------------------------------------------
 
-STATIC_ASSERT(sizeof(tTxFrameStatus) == FRAME_TX_RX_HEADER_LEN - 2, "tTxFrameStatus len missmatch")
-STATIC_ASSERT(sizeof(tRxFrameStatus) == FRAME_TX_RX_HEADER_LEN - 2, "tRxFrameStatus len missmatch")
-STATIC_ASSERT(sizeof(tTxFrame) == FRAME_LEN_MAX, "tTxFrame len missmatch")
-STATIC_ASSERT(sizeof(tRxFrame) == FRAME_LEN_MAX, "tRxFrame len missmatch")
+STATIC_ASSERT(sizeof(tTxFrameStatus) == FRAME_STATUS_LEN, "tTxFrameStatus len missmatch")
+STATIC_ASSERT(sizeof(tRxFrameStatus) == FRAME_STATUS_LEN, "tRxFrameStatus len missmatch")
+STATIC_ASSERT(sizeof(tFrameStatus) == FRAME_STATUS_LEN, "tFrameStatus len missmatch")
+STATIC_ASSERT(sizeof(tFrame) == FRAME_LEN_MAX + 2, "tFrame len missmatch")
+STATIC_ASSERT(FRAME_TX_RX_LEN_FLRC <= FRAME_LEN_MAX || FRAME_LEN_MAX == FRAME_TX_RX_LEN, "an FLRC frame does not fit")
 
 STATIC_ASSERT(sizeof(tTxBindFrame) == FRAME_TX_RX_LEN, "tTxBindFrame len missmatch")
 STATIC_ASSERT(sizeof(tRxBindFrame) == FRAME_TX_RX_LEN, "tRxBindFrame len missmatch")
 
-STATIC_ASSERT(sizeof(tTxCmdFrameRxParams) == FRAME_CMD_PAYLOAD_LEN, "tTxCmdFrameRxParams len missmatch")
+STATIC_ASSERT(sizeof(tTxCmdFrameRxParams) <= FRAME_CMD_PAYLOAD_LEN, "tTxCmdFrameRxParams len missmatch")
 STATIC_ASSERT(sizeof(tRxCmdFrameRxSetupData) == FRAME_CMD_PAYLOAD_LEN, "tRxCmdFrameRxSetupData len missmatch")
 
 STATIC_ASSERT(sizeof(tRxSetup) == 16, "tRxSetup len missmatch")
@@ -516,7 +555,7 @@ STATIC_ASSERT(sizeof(tTxSetup) == 16, "tTxSetup len missmatch")
 STATIC_ASSERT(sizeof(tCommonSetup) == 28, "tCommonSetup len missmatch")
 STATIC_ASSERT(RX_SLOT_NUM <= CRYPTO_SLOT_NUM, "more receiver slots than crypto keys")
 STATIC_ASSERT(RX_SLOT_NUM <= 4, "the link header has two bits for the slot")
-STATIC_ASSERT(FRAME_CMD_PAYLOAD_LEN + 1 <= FRAME_PAYLOAD_LEN(FRAME_LEN_MIN), "a command frame and the link header must fit the shortest frame")
+STATIC_ASSERT(FRAME_HEADER_LEN + 1 + CRYPTO_NONCE_MAX_LEN + FRAME_CMD_PAYLOAD_LEN + FRAME_CRC_LEN <= FRAME_TX_RX_LEN, "a command has to fit half a cycle")
 STATIC_ASSERT(sizeof(tSetup) == 22+18+16+(16+28+12+8)*SETUP_CONFIG_NUM+32+8, "tSetup len missmatch")
 STATIC_ASSERT(sizeof(((tSetup*)0)->peer_uid[0]) == 12, "hardware_uid = 12 len missmatch")
 STATIC_ASSERT(sizeof(((tSetup*)0)->peer_uid[0]) == sizeof(((tTxBindFrame*)0)->tx_uid), "tx_uid len missmatch")
