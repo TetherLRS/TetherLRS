@@ -95,6 +95,73 @@ IRAM_ATTR void uart_tx_flush(void)
 // RX routines
 //-------------------------------------------------------
 
+#ifdef ESP32
+// The driver's buffer is emptied into this one each millisecond, all at once, for it must never fill: it frees no room
+// until all it holds is read, and until then each byte read waits up to 1 ms for room for what its interrupt still
+// has. With more data coming in than the link carries the main loop missed its frames and the link was lost (measured
+// on a C3). What finds no room here is dropped.
+static uint8_t uart_rxbuf[UART_RXBUFSIZE];
+static uint16_t uart_rxwrite = 0;
+static uint16_t uart_rxread = 0;
+
+
+void uart_rx_poll(void)
+{
+    uint8_t buf[128];
+    size_t len;
+
+    do {
+        len = UART_SERIAL_NO.read(buf, sizeof(buf)); // what is there, it does not wait
+        for (size_t i = 0; i < len; i++) {
+            uint16_t next = (uart_rxwrite + 1) & (UART_RXBUFSIZE - 1);
+            if (next == uart_rxread) break;
+            uart_rxbuf[uart_rxwrite] = buf[i];
+            uart_rxwrite = next;
+        }
+    } while (len == sizeof(buf));
+}
+
+
+char uart_getc(void)
+{
+    if (uart_rxread == uart_rxwrite) return -1;
+    char c = uart_rxbuf[uart_rxread];
+    uart_rxread = (uart_rxread + 1) & (UART_RXBUFSIZE - 1);
+    return c;
+}
+
+
+void uart_getbuf(char* buf, uint16_t len)
+{
+    while (len--) *(buf++) = uart_getc();
+}
+
+
+void uart_rx_flush(void)
+{
+    uart_rx_poll();
+    uart_rxread = uart_rxwrite;
+}
+
+
+uint16_t uart_rx_bytesavailable(void)
+{
+    uart_rx_poll();
+    return (uart_rxwrite - uart_rxread) & (UART_RXBUFSIZE - 1);
+}
+
+
+uint16_t uart_rx_available(void)
+{
+    if (uart_rxread == uart_rxwrite) uart_rx_poll();
+    return (uart_rxread != uart_rxwrite) ? 1 : 0;
+}
+
+#else
+
+void uart_rx_poll(void) {} // the ESP8266 core drops what finds no room by itself
+
+
 IRAM_ATTR char uart_getc(void)
 {
     return (char)UART_SERIAL_NO.read();
@@ -123,6 +190,8 @@ IRAM_ATTR uint16_t uart_rx_available(void)
 {
     return (UART_SERIAL_NO.available() > 0) ? 1 : 0;
 }
+
+#endif
 
 
 //-------------------------------------------------------

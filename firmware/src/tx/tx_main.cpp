@@ -1530,6 +1530,8 @@ INITCONTROLLER_END
         // when we do long tasks, like display transfer, we miss ticks, so we need to catch up
         // the commands below must not be sensitive to strict ms timing
 
+        serial_rx_poll();
+
         for (uint8_t s = 0; s < Config.RxCount; s++) {
             if (rxslot[s].connect_tmo_cnt) rxslot[s].connect_tmo_cnt--;
         }
