@@ -11,9 +11,22 @@ export interface Identity {
   baud: number;
 }
 
+const asked = new Map<string, Promise<unknown>>(); // by the key of its PortEntry: each list makes its own port objects
+
+// the question the Device page is still asking on a port, so the Firmware page waits for it instead of finding it in use
+export const questionOn = (key: string) => asked.get(key);
+
+export async function recogniseRadio(key: string, port: SerialPort, firstBaud?: number): Promise<Recognised> {
+  const question = recognise(port, firstBaud).finally(() => asked.delete(key));
+  asked.set(key, question);
+  return question;
+}
+
+type Recognised = ({ role: 'Tx' } & Identity) | { role: 'Rx' } | undefined;
+
 // a TetherLRS radio of either kind: listening first (its Tx sends a HEARTBEAT every second, a receiver RADIO_STATUS),
 // so a receiver gets only the MAVLink question that confirms it and no "+++" at rates it does not use
-export async function recogniseRadio(port: SerialPort, firstBaud?: number): Promise<({ role: 'Tx' } & Identity) | { role: 'Rx' } | undefined> {
+async function recognise(port: SerialPort, firstBaud?: number): Promise<Recognised> {
   const heard = await listen(port, 115200, 1500).catch(() => [] as number[]);
   if (heard.includes(RADIO_STATUS) && !heard.includes(HEARTBEAT) && (await probeReceiver(port, 115200))) return { role: 'Rx' };
   const tx = await identifyTx(port, heard.includes(HEARTBEAT) ? 115200 : firstBaud);

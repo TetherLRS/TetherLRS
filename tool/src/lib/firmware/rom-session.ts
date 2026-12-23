@@ -2,7 +2,9 @@
 // no second handshake ever meets a stub that is already running (on a plain adapter only a power cycle undoes that).
 
 import { ESPLoader, Transport, type IEspLoaderTerminal } from 'esptool-js';
-import { whatRuns, type Running } from './detect';
+import { copyCommand, EBOOT_COMMAND_AT, padToSector, readSlots, STAGE_AT, STAGE_SIZE, switchRecord, type Slots } from './boot-slots';
+import { readLayout, whatRuns, type Running } from './detect';
+import { SLIP_END } from './elrs';
 import { md5 } from './md5';
 
 export interface Progress {
@@ -129,8 +131,42 @@ export class RomSession {
     }
   }
 
-  identify(cb: Progress): Promise<Running | undefined> {
-    return whatRuns((at, size) => this.readChecked(at, size), this.chipName, cb.progress);
+  private read = (at: number, size: number) => this.readChecked(at, size);
+  private slots = async (): Promise<Slots | undefined> => (this.chipName === 'ESP8266' ? undefined : readSlots(this.read));
+
+  async identify(cb: Progress): Promise<Running | undefined> {
+    const s = await this.slots();
+    return whatRuns(this.read, this.chipName, cb.progress, s?.apps[s.running].at);
+  }
+
+  // a new application over TetherLRS, the old one whole until the new one is (boot-slots.ts); at: where it goes when
+  // the radio has no room for both. True: it finishes by itself after the restart
+  async update(image: Uint8Array, at: number, cb: Progress): Promise<boolean> {
+    if (this.chipName === 'ESP8266') {
+      const staged = padToSector(image);
+      const end = (await readLayout(this.read, this.chipName))?.end ?? 0;
+      if (staged.length > STAGE_SIZE || end > STAGE_AT) {
+        cb.log('no room for a second firmware on it: keep it powered until this is done');
+        await this.write(image, at, cb);
+        return false;
+      }
+      cb.log('writing it next to the one that runs');
+      await this.write(staged, STAGE_AT, cb);
+      const words = copyCommand(STAGE_AT, 0, staged.length);
+      for (let i = 0; i < words.length; i++) await this.loader.writeReg(EBOOT_COMMAND_AT + 4 * i, words[i]);
+      return true;
+    }
+    const s = await this.slots();
+    if (!s || image.length > s.apps[1 - s.running].size) {
+      cb.log('no room for a second firmware on it: keep it powered until this is done');
+      await this.write(image, s?.apps[s.running].at ?? at, cb);
+      return false;
+    }
+    cb.log(`slot ${s.running + 1} of 2 runs: writing the other, at 0x${s.apps[1 - s.running].at.toString(16)}`);
+    await this.write(image, s.apps[1 - s.running].at, cb);
+    const r = switchRecord(s);
+    await this.write(r.data, r.at, { log: cb.log, progress: () => {} });
+    return false;
   }
 
   backup(cb: Progress): Promise<Uint8Array> {
@@ -199,6 +235,7 @@ export class RomSession {
     if (readLen) await this.transport.write(le32(readLen));
     await this.drain(500);
     for (let i = 0; i < 6; i++) {
+      if (i % 2) await this.delimiter();
       try {
         await this.loader.sync();
         return;
@@ -207,6 +244,13 @@ export class RomSession {
       }
     }
     throw new Error('it stopped answering');
+  }
+
+  // for a stub that takes the frames out of step, see romAnswers()
+  private async delimiter(): Promise<void> {
+    const writer = this.transport.device.writable?.getWriter();
+    await writer?.write(new Uint8Array([SLIP_END]));
+    writer?.releaseLock();
   }
 
   // a C3 or S3 on a plain adapter restarts by its RTC watchdog, as esptool's watchdog_reset; the forced download boot

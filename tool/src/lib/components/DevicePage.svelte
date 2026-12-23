@@ -37,7 +37,7 @@
     const found = await Promise.all(
       todo.map(async (p) => {
         // a port that never answers must not hold up the others
-        const id = await Promise.race([recogniseRadio(p.port, p.known?.baud).catch(() => undefined), sleep(15000).then(() => undefined)]);
+        const id = await Promise.race([recogniseRadio(p.key, p.port, p.known?.baud).catch(() => undefined), sleep(15000).then(() => undefined)]);
         if (id?.role === 'Tx') rememberTx(p, id.txName, id.baud);
         else if (id?.role === 'Rx') rememberRx(p, p.receiver?.name); // the board, if the Firmware page read it
         else forget(p);

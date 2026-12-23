@@ -48,8 +48,11 @@ export async function elrsToBootloader(port: SerialPort, timeoutMs = 2000): Prom
 
 // one SLIP SYNC: the ROM bootloader answers with its own SYNC response, whatever brought it there (the boot button
 // held at power on, "bl", the USB reset); leaves it in the ROM, ready for esptool-js. A C3's ROM keeps the rate of the
-// first bytes it heard: 115200 from us, but 420000 if a "bl" got there first (measured on a DAKEFPV 2.4)
-export async function romAnswers(port: SerialPort, baud = 115200, tries = 3): Promise<boolean> {
+// first bytes it heard: 115200 from us, but 420000 if a "bl" got there first (measured on a DAKEFPV 2.4).
+// A stub whose write was cut off takes the end of each frame for the start of the next, for ever (measured on an
+// ESP8285): one delimiter more puts it back in step, so every second try begins with one
+export const SLIP_END = 0xc0;
+export async function romAnswers(port: SerialPort, baud = 115200, tries = 5): Promise<boolean> {
   const sync = new Uint8Array([0xc0, 0x00, 0x08, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x07, 0x12, 0x20, ...new Array(32).fill(0x55), 0xc0]);
   await port.open({ baudRate: baud });
   const reader = port.readable!.getReader();
@@ -58,6 +61,7 @@ export async function romAnswers(port: SerialPort, baud = 115200, tries = 3): Pr
   let got: number[] = [];
   try {
     for (let i = 0; i < tries; i++) {
+      if (i === 2 || i === 4) await writer.write(new Uint8Array([SLIP_END]));
       await writer.write(sync);
       const end = performance.now() + 150;
       while (performance.now() < end) {

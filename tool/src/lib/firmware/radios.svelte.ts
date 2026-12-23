@@ -7,7 +7,7 @@
 // keeps that one esptool session open and reads the start of the firmware to say what it is.
 
 import { app } from '$lib/app.svelte';
-import { identifyTx } from '$lib/device/identify';
+import { identifyTx, questionOn } from '$lib/device/identify';
 import { DeviceLink } from '$lib/device/link';
 import { TxSession } from '$lib/device/tx';
 import { forget, listPorts, rememberRx, rememberTx, type PortEntry } from '$lib/serial/ports';
@@ -15,13 +15,14 @@ import { openPassthrough } from '$lib/serial/passthrough';
 import type { Running } from './detect';
 import { elrsToBootloader, romAnswers } from './elrs';
 import { keyBytes, randomStamp, writeBindPhrase } from './bindphrase';
-import { chooseEnv, loadImage } from './manifest';
-import { HEARTBEAT, listen, probeReceiver, RADIO_STATUS, receiverToBootloader } from './mavlink';
+import { chooseEnv, keepsSettings, loadImage } from './manifest';
+import { HEARTBEAT, listen, probeReceiver, RADIO_STATUS, receiverToBootloader, versionText } from './mavlink';
 import { RomSession, type Progress } from './rom-session';
 
 export interface Found extends Partial<Running> {
   how: 'connected' | 'seen' | 'cli' | 'mavlink' | 'flash' | 'bl' | 'rom' | 'flashed';
   family?: Running['family'];
+  baud?: number; // a receiver that answered at another rate than RX_BAUD
 }
 
 export interface Radio {
@@ -35,6 +36,7 @@ export const byCommand = (f?: Found) => f?.family === 'TetherLRS' && f.role === 
 export const byMavlink = (f?: Found) => f?.how === 'mavlink' || (f?.role === 'Rx' && (f.family === 'TetherLRS' || f.family === 'mLRS'));
 
 const RX_BAUD = 115200; // the receiver's serial as it leaves the factory, and what a flight controller passes through
+const RX_BAUDS_OTHER = [57600, 230400]; // the rest of Rx Ser Baudrate
 
 // a flight controller is never asked itself: only the radio behind its passthrough
 function closedFc(e: PortEntry): void {
@@ -82,6 +84,11 @@ class Radios {
     this.busy = true;
     app.error = '';
     try {
+      const question = this.selected && questionOn(this.selected.entry.key);
+      if (question) {
+        this.cb().log('the Device page is still asking this port: waiting for it');
+        await within(question, 20000);
+      }
       await fn();
     } catch (e) {
       app.error = e instanceof Error ? e.message : String(e);
@@ -189,12 +196,8 @@ class Radios {
           }
         }
         if (sendsStatus) this.cb().log('it sends RADIO_STATUS: asking it as a receiver');
-        if (await within(probeReceiver(e.port, RX_BAUD), 5000)) {
-          rememberRx(e, e.receiver?.name);
-          r.found = { role: 'Rx', how: 'mavlink' };
-          this.cb().log('a TetherLRS or mLRS receiver: it keeps running, Connect reads which');
-          return this.pick();
-        }
+        const rx = await within(probeReceiver(e.port, RX_BAUD), 8000);
+        if (rx) return this.receiverFound(r, rx.version);
         const name = (await within(elrsToBootloader(e.port), 4000)) ?? undefined;
         if (name) r.found = { family: 'ExpressLRS', role: 'Rx', name, how: 'bl' };
         const after = await this.romRate(e.port);
@@ -206,10 +209,14 @@ class Radios {
           );
         }
         if (after) return await this.openRom(r, after);
+        for (const baud of name || e.passthrough !== undefined ? [] : RX_BAUDS_OTHER) {
+          const other = await within(probeReceiver(e.port, baud, 2), 6000);
+          if (other) return this.receiverFound(r, other.version, baud);
+        }
         throw new Error(
           name
             ? `It says it is ${name}, but its bootloader did not answer: power it off, hold its boot button while powering it on, then Identify.`
-            : "Nothing answered. If it is a receiver, switch its Tx off: linked, it may take everything as data. Or hold its boot button while powering it on, then Identify. Check that the adapter's TX goes to its RX and RX to its TX.",
+            : "Nothing answered. If it is a receiver with a firmware before 2.0, switch its Tx off: linked, it may take everything as data. Or hold its boot button while powering it on, then Identify. Check that the adapter's TX goes to its RX and RX to its TX.",
         );
       } finally {
         r.checking = false;
@@ -237,7 +244,7 @@ class Radios {
           await this.txToBootloader(e);
         } else if (byMavlink(r.found)) {
           this.cb().log('asking it to restart into its bootloader');
-          if (!(await receiverToBootloader(e.port, RX_BAUD))) throw new Error('The receiver stopped answering. Power it off and on, then Identify.');
+          if (!(await receiverToBootloader(e.port, r.found?.baud ?? RX_BAUD))) throw new Error('The receiver stopped answering. Power it off and on, then Identify.');
         } else {
           const rom = await this.romRate(e.port);
           if (!rom) throw new Error('It is not in its bootloader: Identify it first, or hold its boot button while powering it on.');
@@ -281,7 +288,12 @@ class Radios {
     const native = e.kind === 'esp';
     this.cb().log(native ? 'resetting it into its bootloader over USB' : `in its bootloader at ${romBaud} baud, connecting`);
     try {
-      this.session = await RomSession.open(e.port, native, this.cb(), romBaud);
+      this.session = await RomSession.open(e.port, native, this.cb(), romBaud).catch(async (err: unknown) => {
+        // a chip brought back in step after a cut write missed the first attempt and took the second (measured)
+        this.cb().log(`${err instanceof Error ? err.message : String(err)}: once more`);
+        if (!native) await within(romAnswers(e.port, romBaud), 3000);
+        return RomSession.open(e.port, native, this.cb(), romBaud);
+      });
     } catch (err) {
       this.cb().log(err instanceof Error ? err.message : String(err));
       throw new Error(
@@ -346,6 +358,50 @@ class Radios {
     return data;
   }
 
+  // from 2.0 on it says its version, so it is TetherLRS; which board it is only its flash says
+  private receiverFound(r: Radio, version?: number, baud?: number): void {
+    rememberRx(r.entry, r.entry.receiver?.name);
+    r.found = version ? { family: 'TetherLRS', role: 'Rx', name: r.entry.receiver?.name, version: versionText(version), how: 'mavlink', baud } : { role: 'Rx', how: 'mavlink', baud };
+    this.cb().log(`a TetherLRS ${version ? versionText(version) : 'or mLRS'} receiver${baud ? ` at ${baud} baud` : ''}: it keeps running, Connect reads which`);
+    this.pick();
+  }
+
+  // the version that answers on the port, "an older version" from a receiver before 2.0
+  private async runs(r: Radio): Promise<string | undefined> {
+    const e = r.entry;
+    if (this.role === 'Tx') {
+      const tx = await within(identifyTx(e.port, e.known?.baud), 12000);
+      return tx && (tx.txVersion ?? 'an older version');
+    }
+    for (const baud of new Set([r.found?.baud ?? RX_BAUD, RX_BAUD])) {
+      const rx = await within(probeReceiver(e.port, baud), 8000);
+      if (rx) return rx.version ? versionText(rx.version) : 'an older version';
+    }
+    return undefined;
+  }
+
+  // what answers once it is written: the new firmware, or the one before if the new one did not start
+  private async comesBack(r: Radio, version: string, waitMs: number): Promise<void> {
+    const e = r.entry;
+    if (e.kind === 'esp') return; // its USB comes back as a new port
+    await new Promise((done) => setTimeout(done, waitMs));
+    this.cb().log('asking whether it runs');
+    let runs = await this.runs(r);
+    if (!runs) {
+      // one that hangs is restarted after 5 s, and then the boot loader takes the one before
+      this.cb().log('no answer yet: asking once more');
+      await new Promise((done) => setTimeout(done, 4000));
+      runs = await this.runs(r);
+    }
+    // a receiver says the numbers alone, without -dev
+    if (runs && (runs === version || runs === version.replace(/-.*/, ''))) return this.cb().log(`it runs ${version}`);
+    if (runs) {
+      r.found = { ...r.found, how: this.role === 'Rx' ? 'mavlink' : 'cli', version: runs };
+      throw new Error(`The new firmware did not start, and the radio went back by itself to the one before: it runs ${runs}, with its settings as they were.`);
+    }
+    this.cb().log('still no answer: power it off and on, an ESP32 whose new firmware does not start goes back to the one before');
+  }
+
   // TetherLRS onto it; over TetherLRS in the same role only the application, so its settings stay, and its bind phrase
   // too unless a new one was typed
   async flash(): Promise<void> {
@@ -356,26 +412,42 @@ class Radios {
     this.progress = 0;
     await this.run(async () => {
       const update = r.found?.family === 'TetherLRS' && r.found.role === this.role;
+      const keeps = update && keepsSettings(r.found?.version, info.version);
       this.cb().log(`downloading ${info.env} ${info.version}`);
       const image = await loadImage(app.firmwareBase, info, !update);
       if (this.phrase) {
         const esp8266 = info.chip === 'esp8266'; // its application sits behind the boot loader in either file
         await writeBindPhrase(image, esp8266 ? 0x1000 : update ? 0 : info.app_offset, !esp8266, this.phrase, randomStamp(), this.linkKey ? keyBytes(this.linkKey) : undefined, this.role === 'Rx' ? this.rxSlot : undefined, this.role === 'Rx' ? this.rxCount : undefined);
         this.cb().log(`bind phrase${this.linkKey ? ' and link key' : ''} written into the image: it takes ${this.linkKey ? 'them' : 'it'} when it starts`);
-      } else if (!update) {
+      } else if (!keeps) {
         throw new Error('Type the bind phrase first: the same on the ground radio and on the aircraft radio.');
       }
-      this.cb().log(update ? `writing the application, the settings stay${this.phrase ? ' but the bind phrase' : ''}` : 'writing the whole image');
-      await s.write(image, update ? info.app_offset : 0, this.cb());
+      this.cb().log(
+        keeps
+          ? `writing the application, the settings stay${this.phrase ? ' but the bind phrase' : ''}`
+          : update
+            ? `writing the application; the settings of ${r.found?.version ?? 'the firmware on it'} do not carry over, it starts from the defaults`
+            : 'writing the whole image',
+      );
+      let copies = false;
+      if (update) copies = await s.update(image, info.app_offset, this.cb());
+      else await s.write(image, 0, this.cb());
       this.logRetries(s);
       const started = await s.close(true);
       this.session = undefined;
       this.inRom = false;
       // what the Device page shows for this port; an update keeps the Tx's serial rate, a new one starts at 115200
-      if (this.role === 'Tx') rememberTx(r.entry, info.device ?? info.env, update ? (r.entry.known?.baud ?? 115200) : 115200);
+      if (this.role === 'Tx') rememberTx(r.entry, info.device ?? info.env, keeps ? (r.entry.known?.baud ?? 115200) : 115200);
       else rememberRx(r.entry, info.device);
-      this.cb().log(started ? 'done, it starts TetherLRS' : 'done: power it off and on to start TetherLRS');
-      r.found = { family: 'TetherLRS', role: this.role, name: info.device, version: info.version, how: 'flashed' };
+      this.cb().log(
+        !started
+          ? 'done: power it off and on to start TetherLRS'
+          : copies
+            ? 'written: the radio puts it in place itself now, about 15 seconds in which it must stay powered'
+            : 'done, it starts TetherLRS',
+      );
+      r.found = { family: 'TetherLRS', role: this.role, name: info.device, version: info.version, how: 'flashed', baud: keeps ? r.found?.baud : undefined };
+      if (started) await this.comesBack(r, info.version, copies ? 15000 : 2000);
     });
   }
 
@@ -392,8 +464,9 @@ class Radios {
       if (address + data.length > s.flashSize) {
         throw new Error(`The file has ${data.length} bytes: from 0x${address.toString(16)} they do not fit in its ${s.flashSize / 1048576} MB.`);
       }
-      this.cb().log(`writing ${data.length} bytes at 0x${address.toString(16)}`);
-      await s.write(data, address, this.cb());
+      this.cb().log(`writing ${data.length} bytes${address ? '' : ' from the start of its flash'}`);
+      if (address) await s.update(data, address, this.cb()); // at a fixed address the other slot could stay in charge
+      else await s.write(data, 0, this.cb());
       this.logRetries(s);
       const started = await s.close(true);
       this.session = undefined;

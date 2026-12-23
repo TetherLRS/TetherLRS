@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chooseEnv, loadImage, loadManifest, type Manifest } from './manifest';
+import { chooseEnv, keepsSettings, loadImage, loadManifest, type Manifest } from './manifest';
 
 const image = new Uint8Array([1, 2, 3, 4, 5]);
 // sha256 of the five bytes above
@@ -38,6 +38,15 @@ function serve(files: Record<string, Uint8Array | string>) {
     return new Response(body);
   });
 }
+
+describe('the settings after an update', () => {
+  it('stay within a major version, not when the one on the radio is unknown', () => {
+    expect(keepsSettings('v2.0', 'v2.0.1')).toBe(true);
+    expect(keepsSettings('v2.0-dev', 'v2.0')).toBe(true);
+    expect(keepsSettings('v1.0-RC1', 'v2.0')).toBe(false);
+    expect(keepsSettings(undefined, 'v2.0')).toBe(false);
+  });
+});
 
 describe('firmware list and images', () => {
   it('reads the manifest next to the base URL', async () => {

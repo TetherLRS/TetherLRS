@@ -2,7 +2,8 @@
 // COMMAND_LONG MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN to the radio (system 51, component 68), param3 3 = to the
 // bootloader, param7 the magic 1234321. Confirmation 1 only arms it and asks for an answer: the receiver says who it
 // is (result_param2 1234321, or 1234322 on an ESP) and nothing happens. Confirmation 2 then sends it to the
-// bootloader 1 s later. Every wait has a deadline.
+// bootloader 1 s later. A receiver with a Tx heard takes what comes on its serial for the link's data, unless a
+// question comes first after half a second of silence (firmware/src/rx/rx_cli.h). Every wait has a deadline.
 
 import { timedReader } from '$lib/serial/timed-read';
 
@@ -42,6 +43,15 @@ export function commandLong(seq: number, confirmation: number, targetSystem = 51
 export const RXCLI_CMD = 31010;
 export const RXCLI_ANSWER = MAGIC + 1;
 export const rxCliUnlock = (seq: number, targetSystem = 51) => commandLongFrame(seq, RXCLI_CMD, [84, 76, 82, 83, 0, 0, MAGIC], 0, targetSystem);
+
+// "TLRV" in place of "TLRS" asks a receiver from 2.0 on which version it runs, a Tx heard or not: result_param2, 20001
+// for 2.0.1; the firmware before 2.0 and mLRS do not answer
+const versionQuestion = (seq: number) => commandLongFrame(seq, RXCLI_CMD, [84, 76, 82, 86, 0, 0, MAGIC], 0, 51);
+
+export function versionText(n: number): string {
+  const patch = n % 100;
+  return `v${Math.floor(n / 10000)}.${Math.floor(n / 100) % 100}${patch ? `.${patch}` : ''}`;
+}
 
 export interface Ack {
   command: number;
@@ -112,32 +122,48 @@ export async function listen(port: SerialPort, baud: number, ms: number): Promis
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function ask(port: SerialPort, baud: number, confirmations: number[]): Promise<Ack | undefined> {
+const QUIET_MS = 1000;
+
+async function ask(port: SerialPort, baud: number, confirmations: number[], attempts = 3): Promise<(Ack & { version?: number }) | undefined> {
   await port.open({ baudRate: baud });
   const reader = port.readable!.getReader();
   const read = timedReader(reader);
   const writer = port.writable!.getWriter();
-  let last: Ack | undefined;
+  let last: (Ack & { version?: number }) | undefined;
+  const answer = async (match: (a: Ack) => boolean): Promise<Ack | undefined> => {
+    let buf = new Uint8Array(0);
+    const end = performance.now() + 500;
+    while (performance.now() < end) {
+      const next = await read(end - performance.now());
+      if (!next || next.done) break;
+      buf = new Uint8Array([...buf.slice(-600), ...next.value]);
+      const got = findAcks(buf).find(match);
+      if (got) return got;
+    }
+  };
   try {
-    // bytes sent at another rate before can leave the receiver's parser inside a made-up frame up to 280 bytes long,
-    // which then swallowed all three questions (measured on a DAKEFPV 2.4); zeros end it and start nothing new
-    await writer.write(new Uint8Array(300));
-    await sleep(50);
     for (const conf of confirmations) {
       let got: Ack | undefined;
-      let buf = new Uint8Array(0);
-      for (let attempt = 0; attempt < 3 && !got; attempt++) {
-        await writer.write(commandLong(conf * 10 + attempt, conf));
-        const end = performance.now() + 500;
-        while (performance.now() < end && !got) {
-          const next = await read(end - performance.now());
-          if (!next || next.done) break;
-          buf = new Uint8Array([...buf.slice(-600), ...next.value]);
-          got = findAcks(buf).find((a) => a.command === 246 && (a.param2 === MAGIC || a.param2 === MAGIC + 1));
+      for (let attempt = 0; attempt < attempts && !got; attempt++) {
+        if (attempt === 1) {
+          // bytes sent at another rate before can leave the parser of a receiver without that rule inside a made-up
+          // frame up to 280 bytes long, which then swallowed all three questions (measured on a DAKEFPV 2.4); zeros
+          // end it and start nothing new
+          await writer.write(new Uint8Array(300));
+          await sleep(50);
+        } else {
+          await sleep(QUIET_MS);
         }
+        await writer.write(commandLong(conf * 10 + attempt, conf));
+        got = await answer((a) => a.command === 246 && (a.param2 === MAGIC || a.param2 === MAGIC + 1));
       }
       if (!got) return undefined;
       last = got;
+    }
+    if (last && !confirmations.includes(2)) {
+      await sleep(QUIET_MS);
+      await writer.write(versionQuestion(99));
+      last = { ...last, version: (await answer((a) => a.command === RXCLI_CMD && a.param2 > 10000 && a.param2 < MAGIC))?.param2 };
     }
     return last;
   } finally {
@@ -148,10 +174,10 @@ async function ask(port: SerialPort, baud: number, confirmations: number[]): Pro
   }
 }
 
-// a receiver in a MAVLink mode answers; nothing is changed on it
-export async function probeReceiver(port: SerialPort, baud: number): Promise<{ esp: boolean } | undefined> {
-  const a = await ask(port, baud, [1]).catch(() => undefined);
-  return a ? { esp: a.param2 === MAGIC + 1 } : undefined;
+// nothing is changed on it
+export async function probeReceiver(port: SerialPort, baud: number, attempts = 3): Promise<{ esp: boolean; version?: number } | undefined> {
+  const a = await ask(port, baud, [1], attempts).catch(() => undefined);
+  return a ? { esp: a.param2 === MAGIC + 1, version: a.version } : undefined;
 }
 
 export async function receiverToBootloader(port: SerialPort, baud: number): Promise<boolean> {

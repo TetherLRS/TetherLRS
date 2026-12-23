@@ -1,5 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { commandLong, findAcks, HEARTBEAT, RADIO_STATUS, radioMessages, RXCLI_ANSWER, RXCLI_CMD, rxCliUnlock, x25 } from './mavlink';
+import { commandLong, findAcks, HEARTBEAT, probeReceiver, RADIO_STATUS, radioMessages, RXCLI_ANSWER, RXCLI_CMD, rxCliUnlock, versionText, x25 } from './mavlink';
+
+// a receiver behind a port: its COMMAND_ACKs to the questions, from 2.0 on to the one for its version too
+class ReceiverPort {
+  readable: ReadableStream<Uint8Array> | null = null;
+  writable: WritableStream<Uint8Array> | null = null;
+  asked: number[] = [];
+  constructor(private version?: number) {}
+  async open() {
+    let out: ReadableStreamDefaultController<Uint8Array>;
+    this.readable = new ReadableStream<Uint8Array>({ start: (c) => void (out = c) });
+    this.writable = new WritableStream<Uint8Array>({
+      write: (f) => {
+        const v = new DataView(f.buffer, f.byteOffset);
+        if (f[0] !== 0xfd || f.length !== 45) return;
+        const command = v.getUint16(38, true);
+        this.asked.push(command);
+        if (command === 246) out.enqueue(ack(command, 1234322));
+        if (command === RXCLI_CMD && v.getFloat32(22, true) === 86 && this.version) out.enqueue(ack(command, this.version));
+      },
+    });
+  }
+  async close() {
+    this.readable = this.writable = null;
+  }
+}
+
+function ack(command: number, param2: number): Uint8Array {
+  const p = new Uint8Array(10);
+  const v = new DataView(p.buffer);
+  v.setUint16(0, command, true);
+  v.setInt32(4, param2, true);
+  const body = new Uint8Array([p.length, 0, 0, 0, 51, 68, 77, 0, 0, ...p]);
+  const crc = x25(new Uint8Array([143]), x25(body));
+  return new Uint8Array([0xfd, ...body, crc & 0xff, crc >> 8]);
+}
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
@@ -49,6 +84,16 @@ describe('MAVLink to the receiver', () => {
     const c = x25(new Uint8Array([143]), x25(body));
     expect(findAcks(new Uint8Array([0xfd, ...body, c & 0xff, c >> 8]))).toEqual([{ command: RXCLI_CMD, result: 0, progress: 0, param2: RXCLI_ANSWER }]);
   });
+
+  it('a receiver says its version from 2.0 on, one before 2.0 stays a TetherLRS or mLRS receiver', async () => {
+    const now = new ReceiverPort(20001);
+    const before = new ReceiverPort();
+    const [a, b] = await Promise.all([now, before].map((p) => probeReceiver(p as unknown as SerialPort, 115200)));
+    expect(a).toEqual({ esp: true, version: 20001 });
+    expect(b).toEqual({ esp: true, version: undefined });
+    expect(before.asked).toEqual([246, RXCLI_CMD]); // nothing that restarts it
+    expect([20000, 20001, 21000, 101215].map(versionText)).toEqual(['v2.0', 'v2.0.1', 'v2.10', 'v10.12.15']);
+  }, 10000);
 
   it('a Tx and a receiver told apart by what they send on their own', () => {
     const bytes = (s: string) => new Uint8Array(s.split(' ').map((x) => parseInt(x, 16)));

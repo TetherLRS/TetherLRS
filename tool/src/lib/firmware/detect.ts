@@ -30,11 +30,10 @@ function text(img: Uint8Array): string {
   return s;
 }
 
-// the ESP8266's application sits behind its 4 KB boot loader, the ESP32's in its first app partition
+// the ESP8266's application sits behind its 4 KB boot loader; an ESP32 can run either of two slots, the first by default
 const appOffset = (chipName: string) => (chipName === 'ESP8266' ? 0x1000 : 0x10000);
 
-export async function readLayout(read: Read, chipName: string): Promise<ImageLayout | undefined> {
-  const start = appOffset(chipName);
+export async function readLayout(read: Read, chipName: string, start = appOffset(chipName)): Promise<ImageLayout | undefined> {
   const esp32 = chipName !== 'ESP8266';
   const head = await read(start, esp32 ? 24 : 8);
   if (head[0] !== 0xe9 || head[1] === 0 || head[1] > 16) return undefined;
@@ -79,8 +78,13 @@ export function parseStrings(data: Uint8Array, done = true): Running | undefined
   return undefined;
 }
 
-export async function whatRuns(read: Read, chipName: string, progress?: (done: number, total: number) => void): Promise<Running | undefined> {
-  const layout = await readLayout(read, chipName);
+export async function whatRuns(
+  read: Read,
+  chipName: string,
+  progress?: (done: number, total: number) => void,
+  start?: number,
+): Promise<Running | undefined> {
+  const layout = await readLayout(read, chipName, start);
   if (!layout) return undefined;
   const elrs = parseTail(await read(layout.end, 0xc00));
   const data = layout.segments.filter((x) => x.addr < 0x40000000);

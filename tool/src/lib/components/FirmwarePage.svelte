@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { app, DEFAULT_FIRMWARE_BASE } from '$lib/app.svelte';
   import { randomKey, randomPhrase, validKey, validPhrase } from '$lib/firmware/bindphrase';
+  import { keepsSettings } from '$lib/firmware/manifest';
   import { byCommand, byMavlink, radios, type Found, type Radio } from '$lib/firmware/radios.svelte';
   import { hasWebSerial, isDesktop, requestPort, watchPorts } from '$lib/serial/ports';
   import Icon from './Icon.svelte';
@@ -26,8 +27,9 @@
   const envs = $derived(app.manifest ? Object.values(app.manifest).filter((x) => x.env.startsWith(radios.role === 'Tx' ? 'tx-' : 'rx-')) : []);
   const info = $derived(app.manifest?.[radios.env]);
   const update = $derived(f?.family === 'TetherLRS' && f.role === radios.role);
-  // a new install needs one; an update may keep the phrase the radio has
-  const phraseOk = $derived((radios.phrase ? validPhrase(radios.phrase) : update) && (!radios.linkKey || validKey(radios.linkKey)));
+  const keeps = $derived(update && !!info && keepsSettings(f?.version, info.version));
+  // a new install needs one, and an update that starts from the defaults; else the radio may keep its own
+  const phraseOk = $derived((radios.phrase ? validPhrase(radios.phrase) : keeps) && (!radios.linkKey || validKey(radios.linkKey)));
   let editSource = $state(false);
   let ptUart = $state(7);
   // a flight controller is reached only through its passthrough
@@ -228,11 +230,11 @@
           <div class="line">
             <button class="btn" onclick={backup} disabled={!radios.inRom || radios.busy}>Back up to a file</button>
           </div>
-          <span class="caption">Back to what it had, or to ExpressLRS or mLRS: a backup or a whole image goes from the start of its flash; on an ESP32 an application alone goes at 0x10000.</span>
+          <span class="caption">Back to what it had, or to ExpressLRS or mLRS: a backup or a whole image. On an ESP32 also an application alone, written next to the one it runs.</span>
           <div class="line">
             <select class="fit" bind:value={writeAt} disabled={!radios.inRom || radios.busy} aria-label="Where in its flash">
               <option value={0}>Whole flash or image</option>
-              {#if radios.family !== 'ESP8266'}<option value={0x10000}>Application only, 0x10000</option>{/if}
+              {#if radios.family !== 'ESP8266'}<option value={0x10000}>Application only</option>{/if}
             </select>
             <button class="btn" onclick={() => fileInput?.click()} disabled={!radios.inRom || radios.busy}>Write a file…</button>
             <input type="file" accept=".bin,application/octet-stream" bind:this={fileInput} onchange={writeFile} hidden />
@@ -257,7 +259,7 @@
                 maxlength="6"
                 value={radios.phrase}
                 oninput={(e) => (radios.phrase = e.currentTarget.value.toLowerCase())}
-                placeholder={update ? 'keep its own' : '6 characters'}
+                placeholder={keeps ? 'keep its own' : '6 characters'}
                 spellcheck="false"
                 autocomplete="off"
                 aria-invalid={!!radios.phrase && !validPhrase(radios.phrase)}
@@ -322,7 +324,7 @@
             <button class="btn accent" onclick={() => radios.flash()} disabled={!radios.inRom || !info || radios.busy || !phraseOk}>{update ? 'Update' : 'Flash'}</button>
           </div>
           <span class="caption">
-            {#if info}{info.env} · {info.version} · {Math.round(info['full.bin'].size / 1024)} KB{update ? ` · only the application: settings stay${radios.phrase ? ', the bind phrase changes' : ', the bind phrase too'}` : ''}{#if f?.family === 'ExpressLRS' && f.name}<br />the hardware ExpressLRS calls {f.name}{/if}{#if f?.family === 'TetherLRS' && /^GENERIC/i.test(f.name ?? '')}<br />it runs a build for its chip, not for its board: if its board is in the list, pick that one, with the bands it really has{/if}{:else}The board is chosen from what Identify finds.{/if}
+            {#if info}{info.env} · {info.version} · {Math.round(info['full.bin'].size / 1024)} KB{keeps ? ` · only the application: settings stay${radios.phrase ? ', the bind phrase changes' : ', the bind phrase too'}` : update ? ` · only the application: the settings of ${f?.version ?? 'the firmware on it'} do not carry over, note them first and type the bind phrase` : ''}{#if f?.family === 'ExpressLRS' && f.name}<br />the hardware ExpressLRS calls {f.name}{/if}{#if f?.family === 'TetherLRS' && /^GENERIC/i.test(f.name ?? '')}<br />it runs a build for its chip, not for its board: if its board is in the list, pick that one, with the bands it really has{/if}{:else}The board is chosen from what Identify finds.{/if}
           </span>
           <span class="caption">TetherLRS comes without warranty and flashing voids the maker's. The radio rules where you use it are yours to keep: band, power, duty cycle; the region Free applies no limits.</span>
         </div>
