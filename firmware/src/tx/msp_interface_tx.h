@@ -63,16 +63,7 @@ class tTxMsp
 
 void tTxMsp::Init(void)
 {
-    switch (Setup.Tx[Config.ConfigId].SerialPort) {
-    case TX_SERIAL_PORT_SERIAL:
-    case TX_SERIAL_PORT_SERIAL2:
-    case TX_SERIAL_PORT_WIRELESS_BRIDGE:
-    case TX_SERIAL_PORT_COM:
-        ser = Serials.serial; // already sorted out in serialports.Init()
-        break;
-    default:
-        while(1){} // must not happen
-    }
+    ser = Serials.serial; // already sorted out in serialports.Init()
 
     msp_init();
 

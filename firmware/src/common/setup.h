@@ -578,14 +578,14 @@ if (!only_rx) {
     SANITIZE(Tx[config_id].Downlink, TX_DOWNLINK_NUM, TX_DOWNLINK_ON, TX_DOWNLINK_ON); // a former spare byte, 0xFF
 
     // device cannot use same serial for both SerialPort and SerialPort2 !
-    // also exclude "com" & "serial"
+    // also exclude "com" & "serial" and "usb" & "serial": the CLI is on serial then
     if ( ((Setup.Tx[config_id].SerialPort == TX_SERIAL_PORT_SERIAL) &&
           (Setup.Tx[config_id].SerialPort2 == TX_SERIAL_PORT2_SERIAL)) ||
          ((Setup.Tx[config_id].SerialPort == TX_SERIAL_PORT_WIRELESS_BRIDGE) &&
           (Setup.Tx[config_id].SerialPort2 == TX_SERIAL_PORT2_WIRELESS_BRIDGE)) ||
          ((Setup.Tx[config_id].SerialPort == TX_SERIAL_PORT_SERIAL2) &&
           (Setup.Tx[config_id].SerialPort2 == TX_SERIAL_PORT2_SERIAL2)) ||
-         ((Setup.Tx[config_id].SerialPort == TX_SERIAL_PORT_COM) &&
+         ((Setup.Tx[config_id].SerialPort == TX_SERIAL_PORT_COM || Setup.Tx[config_id].SerialPort == TX_SERIAL_PORT_USB) &&
           (Setup.Tx[config_id].SerialPort2 == TX_SERIAL_PORT2_SERIAL)) ){
         Setup.Tx[config_id].SerialPort2 = TX_SERIAL_PORT2_NONE;
     }

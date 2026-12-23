@@ -151,7 +151,7 @@ void tTxMavlink::Init(void)
 {
     // ser2 != nullptr indicates that router is to be used
     //
-    // 2\1      | SERIAL            | WBRIDGE/SERIAL2   | COM
+    // 2\1      | SERIAL            | WBRIDGE/SERIAL2   | COM/USB
     // ------------------------------------------------------------------
     // NONE     | ser = serial      | ser = serial2     | ser = com
     //          | ser2 = null       | ser2 = null       | ser2 = null
@@ -162,17 +162,8 @@ void tTxMavlink::Init(void)
     // WBRIDGE/ | ser = serial      | should not        | ser = com
     // SERIAL2  | ser2 = serial2    | happen            | ser2 = serial2
     // ------------------------------------------------------------------
-    switch (Setup.Tx[Config.ConfigId].SerialPort) {
-    case TX_SERIAL_PORT_SERIAL:
-    case TX_SERIAL_PORT_SERIAL2:
-    case TX_SERIAL_PORT_WIRELESS_BRIDGE:
-    case TX_SERIAL_PORT_COM:
-        ser = Serials.serial; // already sorted out in serialports.Init()
-        ser2 = nullptr;
-        break;
-    default:
-        while(1){} // must not happen
-    }
+    ser = Serials.serial; // already sorted out in serialports.Init()
+    ser2 = nullptr;
 
     switch (Setup.Tx[Config.ConfigId].SerialPort2) {
     case TX_SERIAL_PORT2_SERIAL:
