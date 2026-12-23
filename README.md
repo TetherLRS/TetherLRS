@@ -87,6 +87,9 @@ Micro 1W.
    - INAV: Ports tab, the UART's Telemetry set to MAVLink (in the CLI, function 256), 115200;
    - ArduPilot: `SERIALx_PROTOCOL = 2`, `SERIALx_BAUD = 115`;
    - PX4: `MAV_x_CONFIG` on that port, `SER_TELx_BAUD = 115200`.
+
+   The link carries MAVLink, or any other data, as it is from the start. With an autopilot, set **Rx Ser Link Mode** to
+   `mavlinkX`: it compresses the messages and tells the autopilot how fast it may send.
 5. Plug the ground radio into the computer and connect the ground station program (QGroundControl, Mission
    Planner, Kite, ...) to its serial port at 115200. Tested with INAV and Kite. In QGroundControl, turn off AutoConnect
    for SiK radios (it takes USB serial adapters at 57600) and add a serial link at 115200.
