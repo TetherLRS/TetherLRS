@@ -96,7 +96,7 @@
   const runs = $derived(last?.scheme !== undefined ? `${SCHEMES[last.scheme] ?? '?'}${lanes}, ${SPLITS[last.split ?? 0] ?? '?'}` : app.param('Radio Scheme')?.text);
   // Mode = auto: the mode in use beside it, from the stream, and with RF Band 2 the band in use
   const inUse = $derived(
-    app.param('Mode')?.text === 'auto' && last?.mode !== undefined
+    app.param('Mode')?.text === 'Auto' && last?.mode !== undefined
       ? ` (${MODES[last.mode] ?? last.mode}${last.band !== undefined ? `, ${BANDS[last.band] ?? last.band}` : ''})`
       : '',
   );

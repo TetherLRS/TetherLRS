@@ -24,9 +24,9 @@ describe('a session with the demo Tx', () => {
     await tx.enterCommandMode();
     expect((await tx.version())?.txName).toBe('DAKEFPV 900 MAX 1W TX');
     const params = await tx.params();
-    expect(params.find((p) => p.name === 'Mode')?.text).toBe('31 Hz');
+    expect(params.find((p) => p.name === 'Mode')?.text).toBe('Medium');
     expect(params.find((p) => p.name === 'RF Ortho')?.unavailable).toBe(true);
-    expect((await tx.options('Mode')).list?.map((o) => o.text)).toEqual(['31 Hz', '19 Hz', 'FSK', '19 Hz 7x', '18 Hz', 'LR', '17 Hz', '8 Hz', 'auto']);
+    expect((await tx.options('Mode')).list?.map((o) => o.text)).toEqual(['Medium', 'Long', 'Fast', 'Long 7x', 'Long+', 'XLong', 'Auto']);
     const ok = await tx.setParam('Tx Power', 2);
     expect(ok).toMatchObject({ ok: true, param: { text: '100 mW', index: 2 } });
     expect(await tx.setParam('Tx Power', 9)).toMatchObject({ ok: false, message: 'invalid value' });
@@ -40,7 +40,7 @@ describe('a session with the demo Tx', () => {
     await tx.enterCommandMode();
     expect(await tx.command('p tx power = 2')).toContain('err: invalid parameter name');
     expect(await tx.command('p TX_POWER = 2')).toContain('Tx Power = 100 mW [2]');
-    expect(await tx.command('p mode')).toContain('  6 = 18 Hz'); // no "=" lists the options too
+    expect(await tx.command('p mode')).toContain('  2 = Long'); // no "=" lists the options too
     await link.close();
   }, 10000);
 
@@ -48,7 +48,7 @@ describe('a session with the demo Tx', () => {
     const { link, tx } = await session();
     await tx.enterCommandMode();
     await tx.setParam('Region', 1);
-    expect((await tx.options('Mode')).list?.map((o) => o.text)).toEqual(['FSK', '18 Hz', 'LR', 'auto']);
+    expect((await tx.options('Mode')).list?.map((o) => o.text)).toEqual(['Fast', 'Long', 'XLong', 'Auto']);
     await link.close();
   }, 10000);
 

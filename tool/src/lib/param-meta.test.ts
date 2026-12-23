@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseParamLine } from './device/cli-parse';
-import { paramHidden, paramSection } from './param-meta';
+import { choicesOf, paramHidden, paramSection } from './param-meta';
 
 const line = (l: string) => parseParamLine(l)!;
 
@@ -21,5 +21,25 @@ describe('which parameters the page shows', () => {
     expect(paramSection('Rx Test')).toBe('advanced');
     expect(paramSection('Rx Count')).toBe('advanced');
     expect(paramSection('Rx Slot')).toBe('advanced');
+  });
+});
+
+describe('the speeds as the list shows them', () => {
+  const opt = (...o: [number, string][]) => o.map(([index, text]) => ({ index, text }));
+
+  it('go from the fastest, with what each carries, Auto last', () => {
+    const free = opt([1, 'Medium'], [2, 'Long'], [4, 'Fast'], [8, 'Long+'], [9, 'XLong'], [10, 'Auto']);
+    expect(choicesOf('Mode', free)).toEqual(
+      opt([4, 'Fast · 4.1 kB/s'], [1, 'Medium · 2.5 kB/s'], [2, 'Long · 1.6 kB/s'], [8, 'Long+ · 1.4 kB/s'], [9, 'XLong · 0.7 kB/s'], [10, 'Auto']),
+    );
+  });
+
+  it("tell the EU's from the others of the same name by their rate", () => {
+    expect(choicesOf('Mode', opt([4, 'Fast'], [6, 'Long'], [7, 'XLong']))).toEqual(opt([4, 'Fast · 4.1 kB/s'], [6, 'Long · 1.5 kB/s'], [7, 'XLong · 0.2 kB/s']));
+  });
+
+  it('leave every other list as it is', () => {
+    const l = opt([1, '1 Hz'], [0, 'off']);
+    expect(choicesOf('Tx Snd RadioStat', l)).toBe(l);
   });
 });

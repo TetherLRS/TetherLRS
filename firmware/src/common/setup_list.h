@@ -63,12 +63,14 @@
 #define SETUP_OPT_SERIAL_LINK_MODE       "transp.,mavlink,mavlinkX,mspX"
 #define SETUP_OPT_SERIAL_LINK_MODE_DISP  "transp.,mavlink,mavlnkX,mspX"
 
-#define SETUP_OPT_MODE                "50 Hz,31 Hz,19 Hz,FLRC,FSK,19 Hz 7x,18 Hz,LR,17 Hz,8 Hz,auto" // used below in LIST_COMMON, also in cli
-#define SETUP_OPT_MODE_DISP           "50 Hz,31 Hz,19 Hz,FLRC,FSK,19Hz7x,18 Hz,LR,17 Hz,8 Hz,auto" // used in display, 7 chars max, better 6 chars
+// in the order of MODE_ENUM; two share a name where no band and region offers both: LoRa 50 Hz and FSK are Fast, the
+// EU's 18 Hz and LR are its Long and XLong
+#define SETUP_OPT_MODE                "Fast,Medium,Long,Turbo,Fast,Long 7x,Long,XLong,Long+,XLong,Auto" // used below in LIST_COMMON, also in cli
+#define SETUP_OPT_MODE_DISP           "Fast,Medium,Long,Turbo,Fast,Long7x,Long,XLong,Long+,XLong,Auto" // used in display, 7 chars max, better 6 chars
 
-#define SETUP_OPT_RFBAND              "2.4,915 FCC,868,433,70,866 IN,915+2.4,868+2.4" // used below in LIST_COMMON
-#define SETUP_OPT_RF_BAND_CLI         "2.4 GHz,915 MHz FCC,868 MHz,433 MHz,70 cm HAM,866 MHz IN,915 MHz + 2.4 GHz,868 MHz + 2.4 GHz" // used in cli
-#define SETUP_OPT_RF_BAND_DISP        "2.4 GHz,915 FCC,868 MHz,433 MHz,70 cm,866 IN,915+2.4,868+2.4" // used in display, 7 chars max
+#define SETUP_OPT_RFBAND              "2.4,915 US,868,433,430 ham,866 IN,915+2.4,868+2.4" // used below in LIST_COMMON
+#define SETUP_OPT_RF_BAND_CLI         "2.4 GHz,915 MHz US,868 MHz,433 MHz,430 MHz ham,866 MHz India,915 MHz + 2.4 GHz,868 MHz + 2.4 GHz" // used in cli
+#define SETUP_OPT_RF_BAND_DISP        "2.4 GHz,915 US,868 MHz,433 MHz,430 ham,866 IN,915+2.4,868+2.4" // used in display, 7 chars max
 
 #define SETUP_OPT_TX_SER_PORT         "serial,wbridge,serial2,com,usb"
 #define SETUP_OPT_TX_SER_PORT_DISP    "serial,wbridge,serial2,com,usb"
@@ -101,7 +103,7 @@
   X( Setup.Common[0].LinkSplit,     LIST, "Link Split",       "LINK_SPLIT",       0,0,0,"", "balanced,downlink,uplink", MSK_ALL )\
   X( Setup.Common[0].RadioScheme,   LIST, "Radio Scheme",     "RADIO_SCHEME",     0,0,0,"", "auto,single,dual redund,dual bonded,dual band", SETUP_MSK_RADIO_SCHEME )\
   X( Setup.Common[0].RxCount,       LIST, "Rx Count",         "RX_COUNT",         0,0,0,"", "1,2,3,4", MSK_ALL )\
-  X( Setup.Common[0].Band2,         LIST, "RF Band 2",        "RF_BAND_2",        0,0,0,"", "off,2.4,915 FCC,868,433,70,866 IN", SETUP_MSK_BAND2 )
+  X( Setup.Common[0].Band2,         LIST, "RF Band 2",        "RF_BAND_2",        0,0,0,"", "off,2.4,915 US,868,433,430 ham,866 IN", SETUP_MSK_BAND2 )
 
 #define SETUP_PARAMETER_LIST_TX_MAIN \
   X( Setup.Tx[0].Power,             LIST, "Tx Power",         "TX_POWER",         0,0,0,"", SETUP_OPT_TX_POWER, MSK_ALL )\

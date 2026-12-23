@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '$lib/app.svelte';
   import type { Param } from '$lib/device/cli-parse';
-  import { paramMeta } from '$lib/param-meta';
+  import { choicesOf, paramMeta } from '$lib/param-meta';
   import Hint from './Hint.svelte';
 
   let { param }: { param: Param } = $props();
@@ -16,7 +16,7 @@
     number = param.kind === 'value' ? parseInt(param.text, 10) || 0 : 0;
   });
 
-  const choices = $derived(opts?.list ?? (param.index !== undefined ? [{ index: param.index, text: param.text }] : []));
+  const choices = $derived(choicesOf(param.name, opts?.list ?? (param.index !== undefined ? [{ index: param.index, text: param.text }] : [])));
   const phraseOk = $derived(/^[a-z0-9#\-._]{6}$/.test(phrase));
   const disabled = $derived(app.state !== 'connected' || app.streaming);
 
@@ -28,7 +28,7 @@
 
 <div class="row">
   <div class="label">
-    <span>{meta.label}{#if meta.help}<Hint text={meta.help} />{/if}</span>
+    <span>{meta.label}{#if meta.help}<Hint text={meta.help} />{/if}{#if meta.experimental}<span class="tag" title="Not yet tried on real radios">Experimental</span>{/if}</span>
   </div>
   <div class="control">
     {#if param.unchangeable}
@@ -65,6 +65,16 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+  }
+  .tag {
+    margin-left: var(--space-2);
+    padding: 0 6px;
+    border: 1px solid var(--stroke-control);
+    border-radius: var(--r-control);
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
   }
   .control {
     display: flex;

@@ -15,17 +15,16 @@ receiver, which can be the aircraft radio or the ground radio.
 - **A serial link, both ways**: MAVLink (ArduPilot, PX4, INAV), MSP (INAV) or any data in transparent mode, between
   a ground station program and the flight controller. No RC channels: fly with your usual radio link, TetherLRS
   carries the telemetry, missions and commands.
-- **The air link of mLRS, made for data**: LoRa at 50, 31, 19, 18, 17 and 8 Hz, FLRC and FSK, frequency hopping,
-  optional encryption with a link key that never goes over the air, 2.4 GHz, 915 MHz (FCC), 868 MHz, 866 MHz (IN)
-  and 433 MHz, on SX1280, SX127x and LR1121 radios. Every frame carries 82 bytes each way, and **Link Split** moves
+- **A speed for every distance**: Turbo (9.1 kB/s each way), Fast (4.1), Medium (2.5), Long (1.6) and XLong (0.7), on
+  LoRa, FSK and FLRC, with frequency hopping and optional encryption with a link key that never goes over the air;
+  2.4 GHz, 915 MHz (US), 868 MHz, 866 MHz (India) and 433 MHz, on SX1280, SX127x and LR1121 radios. Every frame carries 82 bytes each way, and **Link Split** moves
   bytes to the direction that needs them (64 down and 100 up, or the reverse).
 - **Two radios, two lanes**: boards with two radios on both ends (true diversity receivers, Gemini modules) run two
   lanes for twice the data, and fall back to the same frame on both while a channel is poor; dual band boards send
   every frame on both bands.
 - **Several receivers**: one ground radio serves up to four aircraft radios, each in its own reply slot with its own
   ARQ, selected and bound from the tool.
-- **Automatic mode**: the ground radio steps the air rate up while the link has margin to spare and down when it
-  gets poor, both ends meeting again at the start if a change goes wrong; LR1121 and LR2021 boards can take a second
+- **Automatic speed**: the ground radio goes faster while the link has margin to spare and slower when it gets poor, both ends meeting again at the start if a change goes wrong; LR1121 and LR2021 boards can take a second
   band into it.
 - **A frequency plan of your own**: a custom region with a centre, a span, listen before talk and a power cap, with
   narrow modes for small slices of a band.

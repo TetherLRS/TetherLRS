@@ -7,7 +7,7 @@ export interface Param {
   name: string; // as the firmware names it, e.g. "Tx Power"
   group: ParamGroup;
   kind: ParamKind;
-  text: string; // the value as shown, e.g. "31 Hz", "0 %", "mlrs.0"
+  text: string; // the value as shown, e.g. "Medium", "0 %", "mlrs.0"
   index?: number; // list parameters: the option index
   unchangeable: boolean;
   unavailable: boolean;
@@ -60,9 +60,9 @@ export interface RxSlotStat {
 }
 
 export const SCHEMES = ['auto', 'single', 'dual redundant', 'dual bonded', 'dual band'];
-export const BANDS = ['2.4 GHz', '915 MHz FCC', '868 MHz', '433 MHz', '70 cm', '866 MHz IN', '915 MHz + 2.4 GHz', '868 MHz + 2.4 GHz'];
+export const BANDS = ['2.4 GHz', '915 MHz US', '868 MHz', '433 MHz', '430 MHz ham', '866 MHz India', '915 MHz + 2.4 GHz', '868 MHz + 2.4 GHz'];
 export const SPLITS = ['balanced', 'downlink', 'uplink'];
-export const MODES = ['50 Hz', '31 Hz', '19 Hz', 'FLRC', 'FSK', '19 Hz 7x', '18 Hz', 'LR', '17 Hz', '8 Hz', 'auto'];
+export const MODES = ['Fast', 'Medium', 'Long', 'Turbo', 'Fast', 'Long 7x', 'Long', 'XLong', 'Long+', 'XLong', 'Auto'];
 
 // one line of rxlist: "  *0: DAKEFPV 900 NANOPRO, v2.0-dev, LQ 098 %, RSSI -061 dBm", "   1: not connected",
 // "  *0: setup pending, LQ ..." for one whose setup data has not come yet; * marks the selected one

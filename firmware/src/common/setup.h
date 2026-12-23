@@ -41,7 +41,7 @@ void setup_configure_metadata(void)
 {
     SetupMetaData = {};
 
-    //-- FrequencyBand: "2.4,915 FCC,868,433,70,866 IN,915+2.4,868+2.4"
+    //-- FrequencyBand: SETUP_OPT_RFBAND, "FCC" is 915 US, "70 cm" is 430 ham
     // also define the default setting for use below in setup_sanitize_config()
 //** dual band
 #if defined DEVICE_HAS_DUAL_SX126x_SX128x
@@ -442,14 +442,15 @@ uint16_t mode_mask_for_band(uint8_t band, uint8_t region)
     mask &= (band == SETUP_FREQUENCY_BAND_2P4_GHZ) ? 0b001111 : 0b1100110110; // 50/31/19 Hz, FLRC; 31/19 Hz, FSK, 19 Hz 7x, 17/8 Hz
 #endif
 
-    // 18 Hz and LR are 868 MHz channel plans; in the EU the 868 MHz on-time limits leave only these and FSK
-    if (band == SETUP_FREQUENCY_BAND_868_MHZ) {
+    // in the EU the 868 MHz on-time limits leave only FSK and the two modes made for them, which elsewhere have better
+    // ones beside them: 19 Hz carries more than 18 Hz, 8 Hz more than LR
+    if (band == SETUP_FREQUENCY_BAND_868_MHZ && region == REGION_EU) {
 #if defined DEVICE_HAS_LR11xx
         mask |= (1 << MODE_18HZ) | (1 << MODE_LR);
 #elif defined DEVICE_HAS_SX126x && !defined DEVICE_HAS_DUAL_SX126x_SX126x
         mask |= (1 << MODE_18HZ);
 #endif
-        if (region == REGION_EU) mask &= (1 << MODE_FSK_50HZ) | (1 << MODE_18HZ) | (1 << MODE_LR);
+        mask &= (1 << MODE_FSK_50HZ) | (1 << MODE_18HZ) | (1 << MODE_LR);
     }
     return mask;
 }

@@ -16,8 +16,8 @@ interface DemoParam {
   unit?: string;
 }
 
-const MODES = ['50 Hz', '31 Hz', '19 Hz', 'FLRC', 'FSK', '19 Hz 7x', '18 Hz', 'LR', '17 Hz', '8 Hz', 'auto'];
-const BANDS = ['2.4 GHz', '915 MHz FCC', '868 MHz', '433 MHz', '70 cm HAM', '866 MHz IN', '915 MHz + 2.4 GHz', '868 MHz + 2.4 GHz'];
+const MODES = ['Fast', 'Medium', 'Long', 'Turbo', 'Fast', 'Long 7x', 'Long', 'XLong', 'Long+', 'XLong', 'Auto'];
+const BANDS = ['2.4 GHz', '915 MHz US', '868 MHz', '433 MHz', '430 MHz ham', '866 MHz India', '915 MHz + 2.4 GHz', '868 MHz + 2.4 GHz'];
 
 export class DemoSerialPort {
   readable: ReadableStream<Uint8Array> | null = null;
@@ -45,7 +45,7 @@ export class DemoSerialPort {
       { name: 'Bind Phrase', kind: 'phrase', value: 'mlrs.0' },
       {
         name: 'Mode', kind: 'list', options: MODES, value: 1,
-        allowed: () => (band() === 2 ? (region() === 1 ? [4, 6, 7, 10] : [1, 2, 4, 5, 6, 7, 8, 9, 10]) : [1, 2, 4, 5, 8, 9, 10]),
+        allowed: () => (band() === 2 ? (region() === 1 ? [4, 6, 7, 10] : [1, 2, 4, 5, 8, 9, 10]) : [1, 2, 4, 5, 8, 9, 10]),
       },
       { name: 'RF Band', kind: 'list', options: BANDS, value: 2, allowed: () => (region() === 1 ? [2] : [1, 2]) },
       { name: 'RF Ortho', kind: 'list', options: ['off', '1/3', '2/3', '3/3'], value: 0, allowed: () => (band() === 1 ? [0, 1, 2, 3] : []) },
@@ -55,7 +55,7 @@ export class DemoSerialPort {
       { name: 'Link Split', kind: 'list', options: ['balanced', 'downlink', 'uplink'], value: 0 },
       { name: 'Radio Scheme', kind: 'list', options: ['auto', 'single', 'dual redund', 'dual bonded', 'dual band'], value: 0, allowed: () => [0, 1, 2, 3] },
       { name: 'Rx Count', kind: 'list', options: ['1', '2', '3', '4'], value: 0 },
-      { name: 'RF Band 2', kind: 'list', options: ['off', '2.4', '915 FCC', '868', '433', '70', '866 IN'], value: 0, allowed: () => (p('Mode').value === 10 ? [0, 1] : [0]) },
+      { name: 'RF Band 2', kind: 'list', options: ['off', '2.4', '915 US', '868', '433', '430 ham', '866 IN'], value: 0, allowed: () => (p('Mode').value === 10 ? [0, 1] : [0]) },
       { name: 'Tx Power', kind: 'list', options: ['25 mW', '50 mW', '100 mW', '250 mW', '500 mW'], value: 0 },
       { name: 'Tx Diversity', kind: 'list', options: ['enabled', 'antenna1', 'antenna2', 'r:en. t:ant1', 'r:en. t:ant2'], value: 1, allowed: () => [1] },
       { name: 'Tx Ser Port', kind: 'list', options: ['serial', 'wbridge', 'serial2', 'com', 'usb'], value: 0, allowed: () => [0, 4] },
@@ -352,7 +352,7 @@ export class DemoSerialPort {
     const scheme = this.find('RADIO_SCHEME')!.value as number;
     const sch = scheme === 1 ? 1 : scheme === 2 ? 2 : 3; // the demo pretends two radios on both ends: auto is bonded
     line += ` sch ${sch}; split ${this.find('LINK_SPLIT')!.value};`;
-    if (this.find('MODE')!.value === 10) { // auto: 19 Hz in use, on the band set
+    if (this.find('MODE')!.value === 10) { // Auto: Long in use, on the band set
       line += ` mode ${p3(2)};`;
       if (this.find('RF_BAND_2')!.value !== 0) line += ` band ${this.find('RF_BAND')!.value};`;
     }

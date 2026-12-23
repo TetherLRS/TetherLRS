@@ -34,7 +34,7 @@
   #define TLRS_BAND_433 ""
 #endif
 #if defined FREQUENCY_BAND_70_CM || defined FREQUENCY_BAND_70_CM_HAM
-  #define TLRS_BAND_70CM "70 cm,"
+  #define TLRS_BAND_70CM "430 MHz ham,"
 #else
   #define TLRS_BAND_70CM ""
 #endif

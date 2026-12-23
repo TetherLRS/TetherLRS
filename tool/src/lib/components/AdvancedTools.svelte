@@ -48,7 +48,7 @@
 {#if !app.version?.onlyRx}
   <div class="row plan">
     <div class="label">
-      <span>Custom plan<Hint text="What Region = custom runs: the channels are the air mode's bandwidth across the span around the centre; listen before talk and a power cap as the local rules ask." /></span>
+      <span>Custom plan<Hint text="What Region = custom runs: the channels are as wide as the speed's signal, across the span around the centre; listen before talk and a power cap as the local rules ask." /></span>
       {#if app.customPlan?.channels !== undefined || !customRegion}
         <span class="caption">
           {#if app.customPlan?.channels !== undefined}Now {app.customPlan.channels} channel{app.customPlan.channels === 1 ? '' : 's'} of {app.customPlan.bwKHz} kHz.{/if}

@@ -52,13 +52,13 @@ int main(void)
     tAutoStep st[2 * MODE_AUTO];
     int8_t up, down;
 
-    // an LR1121 on 868 MHz, free region: 31/19 Hz, FSK, 19 Hz 7x, 17/8 Hz, 18 Hz and LR, all at 20 dBm
-    const uint16_t lr11_868 = B(MODE_31HZ) | B(MODE_19HZ) | B(MODE_FSK_50HZ) | B(MODE_19HZ_7X) | B(MODE_17HZ) | B(MODE_8HZ) | B(MODE_18HZ) | B(MODE_LR);
+    // an LR1121 on 868 MHz, free region: 31/19 Hz, FSK, 19 Hz 7x, 17/8 Hz, all at 20 dBm
+    const uint16_t lr11_868 = B(MODE_31HZ) | B(MODE_19HZ) | B(MODE_FSK_50HZ) | B(MODE_19HZ_7X) | B(MODE_17HZ) | B(MODE_8HZ);
     tBand one[1] = { { B868, lr11_868, 20, 20 } };
     uint8_t n = build(one, 1, B868, st);
     check("one band: FSK, 31 Hz, 19 Hz, 17 Hz, 8 Hz", n == 5 && is(st[0], B868, MODE_FSK_50HZ) && is(st[1], B868, MODE_31HZ) &&
           is(st[2], B868, MODE_19HZ) && is(st[3], B868, MODE_17HZ) && is(st[4], B868, MODE_8HZ));
-    check("  19 Hz 7x, 18 Hz and LR give nothing for their rate", n == 5);
+    check("  19 Hz 7x gives nothing for its rate", n == 5);
     auto_ladder_neighbours(st, n, mode_rate_hz(MODE_19HZ), st[2].budget, &up, &down);
     check("  from 19 Hz: up to 31 Hz, down to 17 Hz", up == 1 && down == 3);
     auto_ladder_neighbours(st, n, mode_rate_hz(MODE_FSK_50HZ), st[0].budget, &up, &down);

@@ -17,7 +17,7 @@ describe("a receiver's own settings session", () => {
 
 describe('parameter lines, as cli.h print_param() writes them', () => {
   it('list value with its index', () => {
-    expect(parseParamLine('  Mode = 31 Hz [1]\r')).toMatchObject({ name: 'Mode', group: 'common', kind: 'list', text: '31 Hz', index: 1, unchangeable: false });
+    expect(parseParamLine('  Mode = Medium [1]\r')).toMatchObject({ name: 'Mode', group: 'common', kind: 'list', text: 'Medium', index: 1, unchangeable: false });
   });
   it('indices from 10 up come as the characters after 9', () => {
     expect(parseParamLine('  Tx Power = 14 [:]')?.index).toBe(10);
@@ -41,7 +41,7 @@ describe('parameter lines, as cli.h print_param() writes them', () => {
     expect(parseParamLine('ConfigId:0')).toBeUndefined();
     expect(parseParamLine('warn: receiver not connected')).toBeUndefined();
     expect(parseParamLine('pl>')).toBeUndefined();
-    expect(parseParamLine('  0 = 50 Hz')).toBeUndefined(); // option lines have a one-character "name"
+    expect(parseParamLine('  0 = Fast')).toBeUndefined(); // option lines have a one-character "name"
   });
   it('a whole pl output', () => {
     const list = parseParamList('pl>\r\nConfigId:0\r\n  Bind Phrase = mlrs.0\r\n  Mode = FSK [4]\r\n  Region = EU [1]\r\n');
