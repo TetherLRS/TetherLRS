@@ -55,9 +55,10 @@ uint8_t tx_read_payload(uint8_t* const payload, uint8_t len_max) { return sx_ser
 // the next payload once the last one is through: a command, or data from the serial port
 void load_payload(bool lanes, bool one_way)
 {
-    if (!sender.Free(lanes)) return;
+    bool cmd = link_task_cmd_due();
+    if (!sender.Free(lanes, cmd)) return;
 
-    if (link_task_cmd_due()) {
+    if (cmd) {
         // the changes of a multipoint link go to every receiver
         bool to_all = (Config.RxCount > 1 && (link_task == LINK_TASK_TX_SET_RX_PARAMS || link_task == LINK_TASK_TX_STORE_RX_PARAMS));
         sender.LoadCmd(lanes, pack_txcmd(sender.Data(LINK_LANE_A)), link_task_slot | ((to_all) ? LINK_HDR_TX_ALL : 0));

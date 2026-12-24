@@ -25,6 +25,12 @@ bool connected_once;
 uint16_t tick_1hz_cycles;
 uint8_t mode_auto_lost_s; // Mode = auto: seconds without a link
 
+// Mode = auto: silent since the answer naming the new mode went out, so the Tx has it and restarted (its last frame, the
+// ack, can be lost or not sent); a Tx that gave the change up sends data frames
+#define LINK_RESTART_SILENT_CYCLES  5
+uint8_t link_restart_silent;
+
+
 // What comes in on the serial port without a link gets old and is dropped, so that nobody gets it once the link is back.
 // After a change of the mode the link is away for a moment only, and it is kept
 uint16_t link_change_ms;
@@ -76,6 +82,7 @@ void link_init(void)
     connected_once = false;
     tick_1hz_cycles = 0;
     mode_auto_lost_s = 0;
+    link_restart_silent = 0;
     link_task_init();
 
     stats.Init(Config.frame_rate_hz, Config.frame_rate_ms);
@@ -212,7 +219,12 @@ void connect_heard(void)
 
 void connect_update(tReceived received)
 {
-    if (received.valid) connect_heard();
+    if (received.valid) {
+        connect_heard();
+        link_restart_silent = 0;
+    } else if (link_restart_after_ack && ++link_restart_silent >= LINK_RESTART_SILENT_CYCLES) { // its last frame was lost
+        doLinkRestart = true;
+    }
 
     if (connect_state != CONNECT_STATE_LISTEN && connect_tmo_cnt) {
         link_state = LINK_STATE_TRANSMIT; // also when nothing came: the Tx may still hear this end
@@ -225,9 +237,6 @@ void connect_update(tReceived received)
         connect_listen_cnt = 0;
         rx_keys = RX_KEYS_UNPROVEN;
         link_state = LINK_STATE_RECEIVE;
-        // Mode = auto: silent since the answer naming the new mode went out, so the Tx has it and restarted (its
-        // last frame, the ack, can be lost or not sent); a Tx that gave the change up sends data frames
-        if (link_restart_after_ack) doLinkRestart = true;
     } else {
         if (received.any) link_state = LINK_STATE_RECEIVE; // the radio stands by after a frame
         if (++connect_listen_cnt >= CONNECT_LISTEN_HOP_CNT) {

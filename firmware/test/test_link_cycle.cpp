@@ -267,6 +267,22 @@ int main(void)
         check("a payload out of tries goes on until there is newer data", ok && out.arq[0].seq == 2);
     }
 
+    // bonded radios: a link change is asked for again at once, also when only lane B's frame beside it was lost
+    {
+        tLinkSender out; out.Init(); out.SetTries(ARQ_TRIES_SHARED);
+        tEnd e; fetching = &e;
+        out.LoadCmd(true, 3);
+        out.Sent(0); out.Sent(1);
+        out.Answer(0, true); out.NoAnswer(1);
+        check("a command does not wait for the empty payload beside the last one, data does", out.Free(true, true) && !out.Free(true));
+        out.Answer(1, true);
+        e.Make(100, 0);
+        out.Load(true, 82, fetch);
+        out.Sent(0); out.Sent(1);
+        out.Answer(0, true); out.NoAnswer(1);
+        check("  but it waits for lane B's data", out.Len(1) && !out.Free(true, true));
+    }
+
     // bonded radios: two lanes that become one frame and lanes again, at random and with losses. The ground end sends
     {
         srand(13);
