@@ -72,7 +72,7 @@ class tRxAutoPilot
     uint8_t autopilot; // from HEARTBEAT, this is the equally named field in HEARTBEAT message, a bit confusing, but it's how it is
     uint32_t flight_sw_version; // from AUTOPILOT_VERSION, 0 indicates versions not known, >0 disables request
     uint32_t middleware_sw_version; // from AUTOPILOT_VERSION
-    uint32_t version; // format e.g. 040600, we create it from flight_sw_version
+    uint32_t version; // format e.g. 40600, we create it from flight_sw_version
 
     uint32_t heartbeat_tlast_ms;
     uint32_t autopilot_version_request_tlast_ms;
@@ -1298,7 +1298,7 @@ bool tRxAutoPilot::HasMFtpFlowControl(void)
 {
     if (autopilot != MAV_AUTOPILOT_ARDUPILOTMEGA) return false; // we don't know for this autopilot
 
-    return (version >= 040600);
+    return (version >= 40600);
 }
 
 
@@ -1307,10 +1307,10 @@ bool tRxAutoPilot::HasDroneCanExtendedRcStats(void)
     if (autopilot != MAV_AUTOPILOT_ARDUPILOTMEGA) return false; // we don't know for this autopilot
 
     if (middleware_sw_version != 0) { // not native ArduPilot
-        return (version >= 040600); // BetaPilot has it
+        return (version >= 40600); // BetaPilot has it
     }
 
-    return (version >= 040700); // is in dev 4.7 (since 24.Feb.2026)
+    return (version >= 40700); // is in dev 4.7 (since 24.Feb.2026)
 }
 
 
@@ -1318,7 +1318,7 @@ bool tRxAutoPilot::HasMlrsRadioLinkStats(void)
 {
     if (autopilot != MAV_AUTOPILOT_ARDUPILOTMEGA) return false; // we don't know for this autopilot
 
-    return (version >= 040700); // these messages are in dev 4.7
+    return (version >= 40700); // these messages are in dev 4.7
 }
 
 

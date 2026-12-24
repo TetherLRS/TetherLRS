@@ -116,7 +116,8 @@ void tBindBase::Init(void)
 
 void tBindBase::ConfigForBind(void)
 {
-    // used by both the Tx and Rx, switch to 19Hz or 19Hz7x mode, select lowest possible power
+    // used by both the Tx and Rx, switch to 19Hz or 19Hz7x mode, at 1 mW or the lowest power above it:
+    // the least of some boards goes no further than the table
     // we have to distinguish between MODE_19HZ or MODE_19HZ_7X
     // configure_mode() however does currently do the same for both cases
     // for devices which can do both modes we need to toggle
@@ -136,8 +137,10 @@ void tBindBase::ConfigForBind(void)
 
     sx.SetToIdle();
     sx2.SetToIdle();
-    sx.SetRfPower_dbm(rfpower_list[0].dbm);
-    sx2.SetRfPower_dbm(rfpower_list[0].dbm);
+    uint8_t power_idx = 0;
+    while (power_idx + 1 < RFPOWER_LIST_NUM && rfpower_list[power_idx].dbm < POWER_0_DBM) power_idx++;
+    sx.SetRfPower_dbm(rfpower_list[power_idx].dbm);
+    sx2.SetRfPower_dbm(rfpower_list[power_idx].dbm);
 
     config_rf();
 }
