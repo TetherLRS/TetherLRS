@@ -300,6 +300,9 @@ void tx_select_rx(uint8_t slot)
     rxslot[slot].setup_known = false; // its setup is fetched for the parameters
     link_task_reset();
     stats.Clear();
+#ifdef USE_DISPLAY
+    aircraft.Init();
+#endif
 }
 
 

@@ -7,13 +7,13 @@
 // hal
 //*******************************************************
 
-// MLRS_FEATURE defines usually must be defined very high up,
+// TLRS_FEATURE defines usually must be defined very high up,
 // the following can however be used/defined locally here
 
-//#define MLRS_FEATURE_MATEK_TXMODULE_MOD
+//#define TLRS_FEATURE_MATEK_TXMODULE_MOD
 
-//#define MLRS_FEATURE_HC04_MODULE
-//#define MLRS_FEATURE_OLED
+//#define TLRS_FEATURE_HC04_MODULE
+//#define TLRS_FEATURE_OLED
 
 
 //-------------------------------------------------------
@@ -28,15 +28,15 @@
 #define DEVICE_HAS_NO_DEBUG
 //#define DEVICE_HAS_NO_SERIAL
 
-#if defined MLRS_FEATURE_MATEK_TXMODULE_MOD
+#if defined TLRS_FEATURE_MATEK_TXMODULE_MOD
 // for Tx module mods
 #undef DEVICE_HAS_HC04_MODULE
 
-#ifdef MLRS_FEATURE_HC04_MODULE
+#ifdef TLRS_FEATURE_HC04_MODULE
 #define DEVICE_HAS_HC04_MODULE
 #endif
 
-#ifdef MLRS_FEATURE_OLED
+#ifdef TLRS_FEATURE_OLED
 #define DEVICE_HAS_I2C_DISPLAY_ROT180
 #endif
 

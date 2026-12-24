@@ -62,6 +62,9 @@ uint8_t mode_rate_hz(uint8_t mode) // cycles a second
 }
 
 
+bool mode_is_slow(uint8_t mode) { return mode_table[mode].period_ms > 50; } // MAVLink X compresses then
+
+
 int8_t mode_sensitivity_dbm(uint8_t mode, uint8_t band) // the receiver's
 {
     return mode_radio(mode, band == SETUP_FREQUENCY_BAND_2P4_GHZ)->sensitivity_dbm;

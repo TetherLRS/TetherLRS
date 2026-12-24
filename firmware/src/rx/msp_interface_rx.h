@@ -372,8 +372,8 @@ tMspCommonSetMspRcLinkStats payload;
 
     payload.sublink_id = 0;
     payload.valid_link = 1;
-    payload.uplink_rssi_perc = crsf_cvt_rssi_percent(stats.GetLastRssi(), link_sensitivity_dbm());
-    payload.uplink_rssi = crsf_cvt_rssi_rx(stats.GetLastRssi());
+    payload.uplink_rssi_perc = msp_rssi_percent(stats.GetLastRssi(), link_sensitivity_dbm());
+    payload.uplink_rssi = msp_rssi_positive(stats.GetLastRssi());
     payload.downlink_link_quality = stats.received_LQ_serial;
     payload.uplink_link_quality = stats.GetLQ_link();
     payload.uplink_snr = stats.GetLastSnr();

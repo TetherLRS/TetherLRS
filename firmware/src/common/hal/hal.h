@@ -18,12 +18,12 @@
 The availability of the many features are handled via #define declarations. In order to keep somewhat track,
 this naming convention is used (with few exceptions):
 
-- MLRS_FEATURE_XXXX: For setting different features for a target; should ONLY be set globally/externally
+- TLRS_FEATURE_XXXX: For setting different features for a target; should ONLY be set globally/externally
   by the build system! Must NOT be defined in code, only globally/externally.
-  Note: There can be MLRS_DEV_FEATURE_XXXX flags also, but these are for dev only.
+  Note: There can be TLRS_DEV_FEATURE_XXXX flags also, but these are for dev only.
 
 - DEVICE_HAS_XXXX: Are set in a device's hal file to indicate the availability/non-availability of a feature.
-  May be defined by user in the hal file as needed. May also be made dependent on MLRS_FEATURE_XXXX flags
+  May be defined by user in the hal file as needed. May also be made dependent on TLRS_FEATURE_XXXX flags
   in hal file.
 
 - USE_XXXX: These are determined through some processing, which can involve the DEVICE_HAS_XXXX flags. Must
@@ -105,7 +105,7 @@ extern "C" { void delay_ms(uint16_t ms); }
 #endif
 
 
-//-- MATEKSYS mLRS devices
+//-- MATEKSYS devices
 
 #ifdef RX_MATEK_MR24_30_G431KB
 #include "matek/rx-hal-matek-mr24-30-g431kb.h"

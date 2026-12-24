@@ -23,19 +23,4 @@ bool optstr_is(const char* opt, const char* name);
 void remove_leading_zeros(char* const s);
 
 
-//-- time functions
-
-typedef struct
-{
-    uint16_t year;
-    uint8_t month; // 1 .. 12
-    uint8_t day; // 1 .. 31
-    uint8_t hour;
-    uint8_t minute;
-    uint8_t second;
-} tDateTime;
-
-void datetime_from_unix_time(tDateTime* const dt, uint32_t time_unix);
-
-
 #endif // UTILS_H

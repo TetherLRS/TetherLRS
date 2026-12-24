@@ -8,8 +8,8 @@
 // hal
 //********************************************************
 
-//#define MLRS_FEATURE_DIVERSITY
-//#define MLRS_FEATURE_NO_DIVERSITY
+//#define TLRS_FEATURE_DIVERSITY
+//#define TLRS_FEATURE_NO_DIVERSITY
 
 //-------------------------------------------------------
 // TX DIY DUAL-E28 BOARD02 v010 STM32F103CB
@@ -19,10 +19,10 @@
 #define DEVICE_HAS_DEBUG_SWUART
 
 
-#ifdef MLRS_FEATURE_DIVERSITY
+#ifdef TLRS_FEATURE_DIVERSITY
   #define DEVICE_HAS_DIVERSITY
 #endif
-#ifdef MLRS_FEATURE_NO_DIVERSITY
+#ifdef TLRS_FEATURE_NO_DIVERSITY
   #undef DEVICE_HAS_DIVERSITY
 #endif
 

@@ -7,7 +7,7 @@
 // hal
 //*******************************************************
 
-//#define MLRS_FEATURE_E77_XTAL // must be defined high up, not here, affects main !
+//#define TLRS_FEATURE_E77_XTAL // must be defined high up, not here, affects main !
 
 //-------------------------------------------------------
 // RX EByte E77 MBL Kit, STM32WLE5CC
@@ -83,7 +83,7 @@
 #define SX_DIO_EXTI_IRQHandler        SUBGHZ_Radio_IRQHandler
 //#define SX_DIO_EXTI_IRQ_PRIORITY    11
 
-#ifdef MLRS_FEATURE_E77_XTAL
+#ifdef TLRS_FEATURE_E77_XTAL
 #define SX_USE_CRYSTALOSCILLATOR
 #endif
 

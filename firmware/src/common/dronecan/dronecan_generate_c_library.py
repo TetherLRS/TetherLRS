@@ -15,8 +15,8 @@ import re
 import sys
 
 
-mLRSProjectdirectory = os.path.dirname(os.path.abspath(__file__))
-mLRSdirectory = os.path.join(mLRSProjectdirectory,'src')
+projectdirectory = os.path.dirname(os.path.abspath(__file__))
+sourcedirectory = os.path.join(projectdirectory,'src')
 
 outdir = 'out'
 
@@ -44,7 +44,7 @@ def generate_dsdl():
     print('----------------------------------------')
     print(' run dronecan_dsdlc/dronecan_dsdlc.py')
     print('----------------------------------------')
-    #os.chdir(os.path.join(mLRSdirectory,'common','mavlink'))
+    #os.chdir(os.path.join(sourcedirectory,'common','mavlink'))
 
     os_system(
         sys.executable + ' ' + os.path.join('..','..','modules','dronecan','dronecan_dsdlc','dronecan_dsdlc.py')

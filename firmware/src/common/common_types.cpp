@@ -12,7 +12,6 @@
 #include <string.h>
 #include "common_types.h"
 #include "../modules/stm32ll-lib/src/stdstm32.h"
-#include "protocols/crsf_protocol.h"
 
 
 //-- rssi & snr
@@ -37,26 +36,7 @@ int8_t rssi_i8_from_u7(uint8_t rssi_u7)
 }
 
 
-// this would be the naive thing
-// scale is "inverted" to make it that it is higher the better
-//   rssi = (127 + stats.last_rssi);
-//   remrssi = (127 + stats.received_rssi);
-//
-// https://ardupilot.org/copter/docs/common-3dr-radio-advanced-configuration-and-technical-information.html#monitoring-the-link-quality
-// for Sik radios holds signal_dBm approx rssi_SiK/1.9 - 127  => 150 approx -48dBm, 70 approx -90dBm
-// so we could here a SiK scale
-//   rssi_SiK = ( signal_dBm + 127 ) * 1.9
-//
-//   int32_t rssi_SiK = ( ((int32_t)stats.last_rssi + 127) * 19000 ) / 10000;
-//   if (rssi_SiK < 0) rssi_SiK = 0;
-//   if (rssi_SiK > 250) rssi_SiK = 250;
-//   rssi = rssi_SiK;
-//
-// https://github.com/ArduPilot/ardupilot/blob/master/libraries/AP_RCProtocol/AP_RCProtocol_CRSF.cpp#L483-L510
-//   -120 ... -50 -> 0 .. 254
-//
-// ArduPilot wants to have it in range 0..254, which it scales to 0.0..1.0, 255 gets 0.0
-// TODO: we should take into account in the scaling a LNA as well as the db min for a board & setting
+// -120 ... -50 dBm -> 0 ... 254, as ArduPilot has it for CRSF: it scales 0 ... 254 to 0.0 ... 1.0, 255 gets 0.0
 uint8_t rssi_i8_to_ap(int8_t rssi_i8)
 {
     if (rssi_i8 == RSSI_INVALID) return UINT8_MAX;
@@ -80,81 +60,15 @@ uint8_t rssi_i8_to_mavradio(int8_t rssi_i8, bool connected)
 }
 
 
-// convert rssi to internal rc range, then further converted to output, -120 ... -50 -> 172 .. 1877
-// convert lq to internal rc range, then further converted to output, 0 ... 100 -> 172 .. 1877 = 1000 .. 2000 us
-//-- rc data
-
-uint8_t crsf_cvt_power(int8_t power_dbm)
-{
-    if (power_dbm <= 3) return CRSF_POWER_0_mW; // 0 dBm
-    if (power_dbm <= 12) return CRSF_POWER_10_mW; // 10 dBm
-    if (power_dbm <= 15) return CRSF_POWER_25_mW; // 14 dBm
-    if (power_dbm <= 18) return CRSF_POWER_50_mW; // 17 dBm
-    if (power_dbm <= 22) return CRSF_POWER_100_mW; // 20 dBm
-    if (power_dbm <= 25) return CRSF_POWER_250_mW; // 24 dBm
-    if (power_dbm <= 28) return CRSF_POWER_500_mW; // 27 dBm
-    if (power_dbm <= 31) return CRSF_POWER_1000_mW; // 30 dBm
-    if (power_dbm <= 33) return CRSF_POWER_2000_mW; // 33 dBm
-    return UINT8_MAX; // makes it red in otx
-}
-
-
-uint8_t crsf_cvt_mode(uint8_t mode)
-{
-    switch (mode) {
-    case MODE_50HZ: return CRSF_RFMODE_50_HZ;
-    case MODE_31HZ: return 31;
-    case MODE_19HZ: return 19;
-    case MODE_FLRC_111HZ: return 111;
-    case MODE_FSK_50HZ: return CRSF_RFMODE_50_HZ;
-    case MODE_19HZ_7X: return 19;
-    case MODE_18HZ: return 18;
-    case MODE_LR: return 2;
-    case MODE_17HZ: return 17;
-    case MODE_8HZ: return 8;
-    }
-    return UINT8_MAX;
-}
-
-
-uint8_t crsf_cvt_fps(uint8_t mode)
-{
-    switch (mode) {
-    case MODE_50HZ: return 5; // *10 in OpenTx !
-    case MODE_31HZ: return 3;
-    case MODE_19HZ: return 2;
-    case MODE_FLRC_111HZ: return 11;
-    case MODE_FSK_50HZ: return 5;
-    case MODE_19HZ_7X: return 2;
-    case MODE_18HZ: return 2;
-    case MODE_LR: return 0;
-    case MODE_17HZ: return 2;
-    case MODE_8HZ: return 1;
-    }
-    return UINT8_MAX;
-}
-
-
 // receiver side: flight control stacks appear to expect rssi as positive value
-uint8_t crsf_cvt_rssi_rx(int8_t rssi_i8)
+uint8_t msp_rssi_positive(int8_t rssi_i8)
 {
     if (rssi_i8 == RSSI_INVALID) return 0;
     return -rssi_i8;
 }
 
 
-// tx module side: EdgeTx/OpenTx radios can handle rssi as negative value, and this seems to be preferred
-// attention: -1 is treated by EdgeTx as invalid result, which makes it ignoreing it
-uint8_t crsf_cvt_rssi_tx(int8_t rssi_i8)
-{
-    if (rssi_i8 == RSSI_INVALID) return 0;
-//    if (rssi_i8 > RSSI_MAX) return RSSI_MAX; // limit to -1
-    if (rssi_i8 > -2) return -2; // limit to -2
-    return rssi_i8;
-}
-
-
-uint8_t crsf_cvt_rssi_percent(int8_t rssi_i8, int16_t receiver_sensitivity_dbm)
+uint8_t msp_rssi_percent(int8_t rssi_i8, int16_t receiver_sensitivity_dbm)
 {
     if (rssi_i8 == RSSI_INVALID) return 255;
     if (rssi_i8 >= -50) return 100;
@@ -167,46 +81,12 @@ uint8_t crsf_cvt_rssi_percent(int8_t rssi_i8, int16_t receiver_sensitivity_dbm)
 }
 
 
-// CRSF crc8 is CRC-8/DVB-S2
-// check 0xBC, poly 0xD5, init 0x00, not inverted, xor out 0x00
+// CRC-8/DVB-S2, MSP v2's: poly 0xD5, init 0x00, not inverted; from a table, for speed
 // see https://crccalc.com/
-// 0xD5 = 0x1D5 = 0xEA in Koopman notation
-// https://users.ece.cmu.edu/~koopman/crc/index.html
-// it is not listed in the "Best CRCs" table, but here https://users.ece.cmu.edu/~koopman/crc/crc8.html
-// brute force:
-//    crc ^= a;
-//    for (uint8_t i = 0; i < 8; i++) {
-//        crc = (crc & 0x80) ? (crc << 1) ^ 0xD5 : (crc << 1);
-//    }
-// we are not short of flash, so we use lookup table
-#define CRSF_CRC8_LOOKUP_TABLE
-#ifndef CRSF_CRC8_LOOKUP_TABLE
-
-uint8_t crsf_crc8_calc(uint8_t crc, uint8_t data)
-{
-    crc ^= data;
-    for (uint8_t i = 0; i < 8; i++) {
-        if (crc & 0x80) { crc = (crc << 1) ^ 0xD5; } else { crc = (crc << 1); }
-    }
-    return crc;
-}
-
-
-uint8_t crsf_crc8_update(uint8_t crc, const uint8_t* buf, uint16_t len)
-{
-    while (len--) {
-        crc = crsf_crc8_calc(crc, *buf++);
-    }
-    return crc;
-}
-
-#else
 #pragma GCC push_options
 #pragma GCC optimize ("O3")
 
-// generated from https://crccalc.com/, for CRC-8/DVB-S2
-// matches table give in CRSF specs, https://github.com/tbs-fpv/tbs-crsf-spec/blob/main/crsf.md#crc
-const uint8_t crsf_crc8_table[256] = {
+const uint8_t crc8_dvb_s2_table[256] = {
     0x00 , 0xd5 , 0x7f , 0xaa , 0xfe , 0x2b , 0x81 , 0x54,
     0x29 , 0xfc , 0x56 , 0x83 , 0xd7 , 0x02 , 0xa8 , 0x7d,
     0x52 , 0x87 , 0x2d , 0xf8 , 0xac , 0x79 , 0xd3 , 0x06,
@@ -242,23 +122,22 @@ const uint8_t crsf_crc8_table[256] = {
 };
 
 
-uint8_t crsf_crc8_calc(uint8_t crc, uint8_t data)
+uint8_t crc8_dvb_s2_calc(uint8_t crc, uint8_t data)
 {
-    return crsf_crc8_table[crc ^ data];
+    return crc8_dvb_s2_table[crc ^ data];
 }
 
 
-uint8_t crsf_crc8_update(uint8_t crc, const void* buf, uint16_t len)
+uint8_t crc8_dvb_s2_update(uint8_t crc, const void* buf, uint16_t len)
 {
     const uint8_t* pbuf = (const uint8_t*)buf; // to avoid warning ISO C++ forbids incrementing a pointer of type 'const void*'
     while (len--) {
-        crc = crsf_crc8_table[crc ^ *pbuf++];
+        crc = crc8_dvb_s2_table[crc ^ *pbuf++];
     }
     return crc;
 }
 
 #pragma GCC pop_options
-#endif
 
 
 //-- DroneCAN

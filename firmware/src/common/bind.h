@@ -120,7 +120,8 @@ void tBindBase::Init(void)
 }
 
 
-// both ends: 19 Hz, which every chip has in one of its two forms, at the lowest power
+// both ends: 19 Hz, which every chip has in one of its two forms, at 1 mW or the lowest power above it: the least of
+// some boards goes no further than the table
 void tBindBase::ConfigForBind(void)
 {
     bool is_7x = (Config.Mode == MODE_19HZ_7X);
@@ -133,7 +134,8 @@ void tBindBase::ConfigForBind(void)
     Config.Bonded = false;
     Config.ReplyNominal = false;
     Config.PowerIdxMax = 0;
-    Config.Sx.Power_dbm = Config.Sx2.Power_dbm = rfpower_list[0].dbm;
+    while (Config.PowerIdxMax + 1 < RFPOWER_LIST_NUM && rfpower_list[Config.PowerIdxMax].dbm < POWER_0_DBM) Config.PowerIdxMax++;
+    Config.Sx.Power_dbm = Config.Sx2.Power_dbm = rfpower_list[Config.PowerIdxMax].dbm;
 
     // the bands may need them both, also one the link does not use
     sx.StartUp(&Config.Sx);

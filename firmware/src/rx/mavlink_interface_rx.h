@@ -34,13 +34,9 @@ extern uint16_t rx_link_data_max(void);
 // RxMavlink class
 //-------------------------------------------------------
 
-//#define RADIO_LINK_SYSTEM_ID          51 // SiK uses 51, 68
-//#define GCS_SYSTEM_ID                 255 // default of MissionPlanner, QGC
-//#define RADIO_LINK_SYSTEM_ID          RX_RADIO_LINK_SYSTEM_ID // moved to common_conf.h
-#define RADIO_LINK_SYSTEM_ID          (51 + Setup.Rx.MavlinkSystemID)
+#define RADIO_LINK_SYSTEM_ID          (51 + Setup.Rx.MavlinkSystemID) // SiK uses 51, 68
 
 void rxcli_handle_cmd_long(fmav_message_t* const msg); // TetherLRS, rx_cli.h
-#define GCS_SYSTEM_ID                 RX_GCS_SYSTEM_ID // moved to common_conf.h
 #define REBOOT_SHUTDOWN_MAGIC         1234321
 #if defined ESP8266 || defined ESP32
   #define REBOOT_SHUTDOWN_MAGIC_ACK   (REBOOT_SHUTDOWN_MAGIC + 1) // to indicate ESP
@@ -63,7 +59,7 @@ class tRxAutoPilot
 
     bool RequestAutopilotVersion(void);
     bool HasMFtpFlowControl(void);
-    bool HasMlrsRadioLinkStats(void);
+    bool HasRadioLinkStats(void);
 
     void handle_heartbeat(fmav_message_t* const msg);
     void handle_autopilot_version(fmav_message_t* const msg);
@@ -73,7 +69,7 @@ class tRxAutoPilot
     uint8_t autopilot; // from HEARTBEAT, this is the equally named field in HEARTBEAT message, a bit confusing, but it's how it is
     uint32_t flight_sw_version; // from AUTOPILOT_VERSION, 0 indicates versions not known, >0 disables request
     uint32_t middleware_sw_version; // from AUTOPILOT_VERSION
-    uint32_t version; // format e.g. 040600, we create it from flight_sw_version
+    uint32_t version; // format e.g. 40600, we create it from flight_sw_version
 
     uint32_t heartbeat_tlast_ms;
     uint32_t autopilot_version_request_tlast_ms;
@@ -102,8 +98,8 @@ class tRxMavlink
     void send_msg_serial_out(void);
     void send_radio_status(void);
 
-    void send_mlrs_radio_link_stats(void);
-    void send_mlrs_radio_link_information(void);
+    void send_radio_link_stats(void);
+    void send_radio_link_information(void);
 
     uint16_t serial_in_available(void);
     bool handle_txbuf_ardupilot(uint32_t tnow_ms);
@@ -151,9 +147,9 @@ class tRxMavlink
     uint8_t txbuf_state;
 
     // RADIO_LINK_STATS go to an autopilot that reads them, at 10 Hz while connected
-    uint32_t mlrs_radio_link_stats_tlast_ms;
-    uint32_t mlrs_radio_link_information_tlast_ms;
-    int8_t mlrs_radio_link_information_power_dbm_last;
+    uint32_t radio_link_stats_tlast_ms;
+    uint32_t radio_link_information_tlast_ms;
+    int8_t radio_link_information_power_dbm_last;
 
     // to handle command PREFLIGHT_REBOOT_SHUTDOWN, START_RX_PAIR and to inject CMD_ACK response
     bool inject_cmd_ack;
@@ -200,9 +196,9 @@ void tRxMavlink::Init(void)
 
     bytes_link_out = 0;
 
-    mlrs_radio_link_stats_tlast_ms = 0;
-    mlrs_radio_link_information_tlast_ms = 0;
-    mlrs_radio_link_information_power_dbm_last = 125;
+    radio_link_stats_tlast_ms = 0;
+    radio_link_information_tlast_ms = 0;
+    radio_link_information_power_dbm_last = 125;
 
     inject_cmd_ack = false;
     cmd_ack.cmd_src_sysid = 0;
@@ -221,8 +217,6 @@ void tRxMavlink::Do(void)
     bool inject_radio_status = false;
 
     if (!connected()) {
-        //Init();
-        //radio_status_tlast_ms = tnow_ms + 1000;
         link_out_flush();
     }
 
@@ -279,14 +273,14 @@ void tRxMavlink::Do(void)
 
     // TODO: either the buffer must be guaranteed to be large, or we need to check filling
 
-    if (connected() && autopilot.HasMlrsRadioLinkStats() && (tnow_ms - mlrs_radio_link_stats_tlast_ms) >= 100) {
+    if (connected() && autopilot.HasRadioLinkStats() && (tnow_ms - radio_link_stats_tlast_ms) >= 100) {
         inject_radio_link_stats = true;
     }
 
     if (inject_radio_link_stats) { // check available size!?
         inject_radio_link_stats = false;
-        send_mlrs_radio_link_stats();
-        send_mlrs_radio_link_information();
+        send_radio_link_stats();
+        send_radio_link_information();
     }
 
     if (inject_radio_status) { // check available size!?
@@ -310,8 +304,7 @@ void tRxMavlink::FrameLost(void)
 void tRxMavlink::LinkRestarted(void)
 {
     FrameLost();
-    fmavX_config_compression((Config.Mode == MODE_19HZ || Config.Mode == MODE_19HZ_7X || Config.Mode == MODE_18HZ ||
-                              Config.Mode == MODE_LR || Config.Mode == MODE_17HZ || Config.Mode == MODE_8HZ) ? 1 : 0); // only the slow modes compress
+    fmavX_config_compression(mode_is_slow(Config.Mode));
 }
 
 
@@ -746,7 +739,7 @@ uint8_t rssi, remrssi, txbuf, noise;
 #define MLRS_TUNNEL_PAYLOAD_TYPE_RADIO_LINK_INFORMATION   209
 
 
-void tRxMavlink::send_mlrs_radio_link_stats(void)
+void tRxMavlink::send_radio_link_stats(void)
 {
 uint16_t flags;
 uint8_t rx_rssi1, rx_rssi2;
@@ -754,8 +747,8 @@ int8_t rx_snr1, rx_snr2;
 uint8_t tx_rssi1, tx_rssi2;
 
     uint32_t tnow_ms = millis32();
-    if ((tnow_ms - mlrs_radio_link_stats_tlast_ms) < 19) return; // don't send too fast
-    mlrs_radio_link_stats_tlast_ms = tnow_ms;
+    if ((tnow_ms - radio_link_stats_tlast_ms) < 19) return; // don't send too fast
+    radio_link_stats_tlast_ms = tnow_ms;
 
     // Rssi are in negative dBm. Values 0..253 corresponds to 0..-253 dBm. 254 = no link connection, 255 = unknown
     flags = MLRS_RADIO_LINK_STATS_FLAGS_RSSI_DBM;
@@ -841,7 +834,7 @@ uint8_t tx_rssi1, tx_rssi2;
     payload.frequency1 = freq1;
     payload.frequency2 = freq2;
 
-    if (autopilot.HasMlrsRadioLinkStats()) {
+    if (autopilot.HasRadioLinkStats()) {
         fmav_msg_mlrs_radio_link_stats_encode(
             &msg_serial_out,
             RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
@@ -866,16 +859,16 @@ uint8_t tx_rssi1, tx_rssi2;
 }
 
 
-void tRxMavlink::send_mlrs_radio_link_information(void)
+void tRxMavlink::send_radio_link_information(void)
 {
 uint16_t tx_ser_data_rate, rx_ser_data_rate;
 
     uint32_t tnow_ms = millis32();
     int8_t power_dbm = radios_power_dbm();
-    if ((tnow_ms - mlrs_radio_link_information_tlast_ms < 2500) &&
-        (power_dbm == mlrs_radio_link_information_power_dbm_last)) return; // not yet time nor a need to send
-    mlrs_radio_link_information_tlast_ms = tnow_ms;
-    mlrs_radio_link_information_power_dbm_last = power_dbm;
+    if ((tnow_ms - radio_link_information_tlast_ms < 2500) &&
+        (power_dbm == radio_link_information_power_dbm_last)) return; // not yet time nor a need to send
+    radio_link_information_tlast_ms = tnow_ms;
+    radio_link_information_power_dbm_last = power_dbm;
 
     // what each direction carries at most, with nothing to send in the other one
     tx_ser_data_rate = rx_link_data_max() * Config.frame_rate_hz;
@@ -899,7 +892,7 @@ uint16_t tx_ser_data_rate, rx_ser_data_rate;
     payload.tx_receive_sensitivity = -link_sensitivity_dbm();
     payload.rx_receive_sensitivity = -link_sensitivity_dbm(); // is equal for Tx and Rx
 
-    if (autopilot.HasMlrsRadioLinkStats()) {
+    if (autopilot.HasRadioLinkStats()) {
         fmav_msg_mlrs_radio_link_information_encode(
             &msg_serial_out,
             RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
@@ -972,7 +965,6 @@ void tRxMavlink::handle_msg(fmav_message_t* const msg)
     case FASTMAVLINK_MSG_ID_HEARTBEAT: {
         if (Setup.Rx.SendRadioStatus == RX_SEND_RADIO_STATUS_OFF) break; // we don't do this
         if (msg->compid != MAV_COMP_ID_AUTOPILOT1) break; // not from an autopilot, it uses compid = MAV_COMP_ID_AUTOPILOT1
-        // we currently accept in handle_heratbeat() only ArduPilot, TODO: PX4
         autopilot.handle_heartbeat(msg);
         break; }
 
@@ -1106,15 +1098,15 @@ bool tRxAutoPilot::HasMFtpFlowControl(void)
 {
     if (autopilot != MAV_AUTOPILOT_ARDUPILOTMEGA) return false; // we don't know for this autopilot
 
-    return (version >= 040600);
+    return (version >= 40600);
 }
 
 
-bool tRxAutoPilot::HasMlrsRadioLinkStats(void)
+bool tRxAutoPilot::HasRadioLinkStats(void)
 {
     if (autopilot != MAV_AUTOPILOT_ARDUPILOTMEGA) return false; // we don't know for this autopilot
 
-    return (version >= 040700); // these messages are in dev 4.7
+    return (version >= 40700); // ArduPilot 4.7 has these messages
 }
 
 
@@ -1124,9 +1116,7 @@ void tRxAutoPilot::handle_heartbeat(fmav_message_t* const msg)
     fmav_heartbeat_t payload;
     fmav_msg_heartbeat_decode(&payload, msg);
 
-    // check if it could be the heartbeat from ArduPilot
-    // we also could check if type is proper, but this is very daunting, so don't do
-    // TODO: PX4 ??
+    // only ArduPilot has what this class looks for: MAVFTP with flow control, the radio link messages
     if (payload.autopilot == MAV_AUTOPILOT_ARDUPILOTMEGA) {
         sysid = msg->sysid;
         heartbeat_tlast_ms = millis32();

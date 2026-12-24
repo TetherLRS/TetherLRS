@@ -425,12 +425,12 @@ uint8_t msp_parseX_to_msg(msp_message_t* const msg, msp_status_t* const status, 
             msg->checksum ^= msg->function;
             for (uint16_t n = 0; n < msg->len; n++) msg->checksum ^= msg->payload[n];
         } else {
-            msg->checksum = crsf_crc8_calc(CRSF_CRC8_INIT, msg->flag);
-            msg->checksum = crsf_crc8_calc(msg->checksum, msg->function);
-            msg->checksum = crsf_crc8_calc(msg->checksum, msg->function >> 8);
-            msg->checksum = crsf_crc8_calc(msg->checksum, msg->len);
-            msg->checksum = crsf_crc8_calc(msg->checksum, msg->len >> 8);
-            msg->checksum = crsf_crc8_update(msg->checksum, msg->payload, msg->len);
+            msg->checksum = crc8_dvb_s2_calc(CRC8_DVB_S2_INIT, msg->flag);
+            msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->function);
+            msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->function >> 8);
+            msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->len);
+            msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->len >> 8);
+            msg->checksum = crc8_dvb_s2_update(msg->checksum, msg->payload, msg->len);
         }
 
         msp_status_reset(status);
@@ -547,12 +547,12 @@ void msp_init(void)
 
 void msp_msg_recalculate_crc(msp_message_t* const msg)
 {
-    msg->checksum = crsf_crc8_calc(CRSF_CRC8_INIT, msg->flag);
-    msg->checksum = crsf_crc8_calc(msg->checksum, msg->function);
-    msg->checksum = crsf_crc8_calc(msg->checksum, msg->function >> 8);
-    msg->checksum = crsf_crc8_calc(msg->checksum, msg->len);
-    msg->checksum = crsf_crc8_calc(msg->checksum, msg->len >> 8);
-    msg->checksum = crsf_crc8_update(msg->checksum, msg->payload, msg->len);
+    msg->checksum = crc8_dvb_s2_calc(CRC8_DVB_S2_INIT, msg->flag);
+    msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->function);
+    msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->function >> 8);
+    msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->len);
+    msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->len >> 8);
+    msg->checksum = crc8_dvb_s2_update(msg->checksum, msg->payload, msg->len);
 }
 
 
@@ -564,11 +564,11 @@ uint16_t msp_generate_v2_request_to_msg(msp_message_t* const msg, uint8_t type, 
     msg->flag = flag;
     msg->function = function;
     msg->len = 0;
-    msg->checksum = crsf_crc8_calc(CRSF_CRC8_INIT, msg->flag);
-    msg->checksum = crsf_crc8_calc(msg->checksum, msg->function);
-    msg->checksum = crsf_crc8_calc(msg->checksum, msg->function >> 8);
-    msg->checksum = crsf_crc8_calc(msg->checksum, msg->len);
-    msg->checksum = crsf_crc8_calc(msg->checksum, msg->len >> 8);
+    msg->checksum = crc8_dvb_s2_calc(CRC8_DVB_S2_INIT, msg->flag);
+    msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->function);
+    msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->function >> 8);
+    msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->len);
+    msg->checksum = crc8_dvb_s2_calc(msg->checksum, msg->len >> 8);
     return 8 + 1;
 }
 */
@@ -585,7 +585,7 @@ uint16_t msp_generate_v2_request_to_frame_buf(uint8_t* const buf, uint8_t type, 
     buf[5] = function >> 8;
     buf[6] = 0;
     buf[7] = 0;
-    buf[8] = crsf_crc8_update(CRSF_CRC8_INIT, &(buf[3]), 5);
+    buf[8] = crc8_dvb_s2_update(CRC8_DVB_S2_INIT, &(buf[3]), 5);
     return 8 + 1;
 }
 
@@ -610,7 +610,7 @@ uint16_t msp_generate_v2_frame_buf(uint8_t* const buf, uint8_t type, uint8_t fla
 
     for (uint16_t i = 0; i < len; i++) buf[pos++] = payload[i];
 
-    buf[pos] = crsf_crc8_update(CRSF_CRC8_INIT, &(buf[3]), len + 5);
+    buf[pos] = crc8_dvb_s2_update(CRC8_DVB_S2_INIT, &(buf[3]), len + 5);
 
     return len + 8 + 1;
 }
@@ -662,90 +662,6 @@ void msp_function_str(char* s, uint16_t function)
     default:
         strcpy(s, u16toBCD_s(function));
     }
-}
-
-
-void msp_function_str_from_msg(char* s, msp_message_t* const msg)
-{
-    msp_function_str(s, msg->function);
-}
-
-
-//-------------------------------------------------------
-// Compression
-//-------------------------------------------------------
-
-// compress
-void mspX_boxnames_payload_compress(uint8_t* const payload_out, uint16_t* const len_out, uint8_t* const payload, uint16_t len)
-{
-    char s[48];
-    uint8_t pos = 0;
-    uint8_t state = 0;
-    uint8_t box = 0; // inavFlightModes.boxModeFlag handling
-
-    *len_out = 0;
-
-    for (uint16_t i = 0; i < len; i++) {
-        if (payload[i] != ';') {
-            s[pos++] = payload[i];
-            if (pos >= 32) pos = 0;
-        } else {
-            s[pos++] = '\0';
-            bool found = false;
-            for (uint8_t n = 0; n < INAV_BOXES_COUNT; n++) {
-                if (!strcmp(s, inavBoxes[n].boxName)) {
-                    if (state != 0xFF) { state = 0xFF; payload_out[(*len_out)++] = 0xFF; }
-                    payload_out[(*len_out)++] = n;
-                    found = true;
-                    break; // found, no need to look further
-                }
-            }
-            if (!found) {
-                if (state != 0xFE) { state = 0xFE; payload_out[(*len_out)++] = 0xFE; }
-                for (uint8_t n = 0; n < strlen(s); n++) payload_out[(*len_out)++] = s[n];
-                payload_out[(*len_out)++] = ';';
-            }
-            pos = 0;
-
-            box++; // inav_flight_modes_box_mode_flags handling
-        }
-    }
-}
-
-
-// decompress
-void mspX_boxnames_payload_decompress(msp_message_t* const msg, uint8_t* const buf)
-{
-    uint16_t payload_len = msg->len;
-    if (payload_len > MSP_PAYLOAD_LEN_MAX) payload_len = MSP_PAYLOAD_LEN_MAX; // should not happen, but play it safe
-    memcpy(buf, msg->payload, payload_len);
-
-    msg->len = 0;
-    uint8_t state = 0;
-
-    for (uint16_t i = 0; i < payload_len; i++) {
-        uint8_t c = buf[i];
-        if (c == 0xFF) {
-            state = 0xFF;
-        } else
-        if (c == 0xFE) {
-            state = 0xFE;
-        } else
-        if (state == 0xFF) {
-            if (c < INAV_BOXES_COUNT) { // protect against nonsense
-                for (uint16_t n = 0; n < strlen(inavBoxes[c].boxName); n++) {
-                    msg->payload[msg->len++] = (inavBoxes[c].boxName)[n];
-                }
-                msg->payload[msg->len++] = ';';
-            }
-        } else
-        if (state == 0xFE) {
-            msg->payload[msg->len++] = c;
-        }
-    }
-
-    // we now need to recalculate the crc
-    msp_msg_recalculate_crc(msg);
 }
 
 

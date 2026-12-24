@@ -247,9 +247,7 @@ void tTxDisp::Init(void)
         if (setup_param_is_tx(param_idx)) {
             tx_list.add(param_idx);
         } else
-        if (setup_param_is_rx(param_idx)) {
-        //    rx_list.add(param_idx);
-        } else {
+        if (!setup_param_is_rx(param_idx)) { // the receiver's come when it told which it has
             if (param_get_allowed_mask(param_idx)) common_list.add(param_idx); // to drop Ortho if not available
         }
     }
@@ -532,9 +530,7 @@ void tTxDisp::Draw(void)
 {
     if (!initialized) return;
 
-//    if (1) { // good for stress testing
     if (page_modified || page_update) {
-//uint32_t t1 = micros16(); //HAL_GetTick();
 
         if (!gdisp_update_completed()) return;
 
@@ -549,17 +545,10 @@ void tTxDisp::Draw(void)
             case PAGE_NOTIFY_STORE: draw_page_notify("STORE"); break;
         }
 
-//uint32_t t2 = micros16(); //HAL_GetTick();
-
-//t1 = micros16(); //HAL_GetTick();
-
         gdisp_update();
 
         page_modified = false;
         page_update = false;
-
-//while (!gdisp_update_completed()) {}
-//t2 = micros16(); //HAL_GetTick();
     }
 }
 

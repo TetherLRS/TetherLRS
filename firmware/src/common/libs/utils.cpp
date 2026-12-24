@@ -69,27 +69,3 @@ int16_t i, len; // int16 to avoid underflow in len -1
     }
     memmove(&s[0], &s[i], len - i + 1);
 }
-
-
-//-- time functions
-
-// convert unix time (seconds since 1970, UTC) to date & time
-// avoids gmtime() which pulls in malloc & stdio, valid 2000-03-01 .. 2100-02-28
-// written with the help of Claude
-void datetime_from_unix_time(tDateTime* const dt, uint32_t time_unix)
-{
-    uint32_t secs = time_unix % 86400;
-
-    uint32_t days = time_unix / 86400 - 11017; // shift epoch to 2000-03-01
-    uint32_t yoe = (4 * days + 3) / 1461;
-    uint32_t doy = days - 1461 * yoe / 4;
-    uint32_t mp = (5 * doy + 2) / 153;
-    uint32_t month = (mp < 10) ? mp + 3 : mp - 9;
-
-    dt->year = 2000 + yoe + (month <= 2);
-    dt->month = month;
-    dt->day = doy - (153 * mp + 2) / 5 + 1;
-    dt->hour = secs / 3600;
-    dt->minute = (secs / 60) % 60;
-    dt->second = secs % 60;
-}

@@ -97,8 +97,6 @@
 // User-adjustable System Configs
 //-------------------------------------------------------
 
-#define RX_GCS_SYSTEM_ID                255 // default of MissionPlanner, QGC
-
 #define RX_DRONECAN_PREFERRED_NODE_ID   68
 
 
@@ -148,9 +146,6 @@
 #define TX_SERIAL_BAUDRATE              115200 // will be overwritten by setup
 #define TX_SERIAL_TXBUFSIZE             512
 #define TX_SERIAL_RXBUFSIZE             2048 // MissionPlanner is really rude
-
-#define TX_CRSFBRIDGE_TXBUFSIZE         512
-#define TX_CRSFBRIDGE_RXBUFSIZE         2048 // MissionPlanner is really rude
 
 #define RX_SERIAL_BAUDRATE              57600 // will be overwritten by setup
 #define RX_SERIAL_TXBUFSIZE             1024

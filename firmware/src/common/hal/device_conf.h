@@ -32,7 +32,7 @@ The default selection of frequency bands can be overruled by feature defines.
 #include "../common_conf.h"
 
 
-//-- MATEKSYS mLRS devices
+//-- MATEKSYS devices
 
 #ifdef RX_MATEK_MR24_30_G431KB
   #define DEVICE_NAME "Matek mR24-30"
@@ -400,8 +400,8 @@ The default selection of frequency bands can be overruled by feature defines.
 //-------------------------------------------------------
 // should go somewhere else !?
 
-#if defined MLRS_FEATURE_433_MHZ || defined MLRS_FEATURE_70_CM || \
-    defined MLRS_FEATURE_868_MHZ || defined MLRS_FEATURE_915_MHZ_FCC || defined MLRS_FEATURE_866_MHZ_IN
+#if defined TLRS_FEATURE_433_MHZ || defined TLRS_FEATURE_70_CM || \
+    defined TLRS_FEATURE_868_MHZ || defined TLRS_FEATURE_915_MHZ_FCC || defined TLRS_FEATURE_866_MHZ_IN
 
   #undef FREQUENCY_BAND_868_MHZ
   #undef FREQUENCY_BAND_915_MHZ_FCC
@@ -409,19 +409,19 @@ The default selection of frequency bands can be overruled by feature defines.
   #undef FREQUENCY_BAND_433_MHZ
   #undef FREQUENCY_BAND_70_CM_HAM
 
-  #ifdef MLRS_FEATURE_868_MHZ
+  #ifdef TLRS_FEATURE_868_MHZ
     #define FREQUENCY_BAND_868_MHZ
   #endif
-  #ifdef MLRS_FEATURE_915_MHZ_FCC
+  #ifdef TLRS_FEATURE_915_MHZ_FCC
     #define FREQUENCY_BAND_915_MHZ_FCC
   #endif
-  #ifdef MLRS_FEATURE_866_MHZ_IN
+  #ifdef TLRS_FEATURE_866_MHZ_IN
     #define FREQUENCY_BAND_866_MHZ_IN
   #endif
-  #ifdef MLRS_FEATURE_433_MHZ
+  #ifdef TLRS_FEATURE_433_MHZ
     #define FREQUENCY_BAND_433_MHZ
   #endif
-  #ifdef MLRS_FEATURE_70_CM
+  #ifdef TLRS_FEATURE_70_CM
     #define FREQUENCY_BAND_70_CM
   #endif
 #endif

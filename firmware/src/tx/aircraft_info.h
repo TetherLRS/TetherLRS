@@ -16,6 +16,7 @@ class tTxAircraft
     void Init(void)
     {
         sysid = 0;
+        seq_known = false;
         autopilot = MAV_AUTOPILOT_INVALID;
         type = 0;
         armed = false;
@@ -28,6 +29,8 @@ class tTxAircraft
         has_hud = false;
     }
 
+    void StreamBroken(void) { seq_known = false; } // the link is down: what follows is no gap
+
     void handle_msg(fmav_message_t* const msg)
     {
         if (msg->compid != MAV_COMP_ID_AUTOPILOT1) return;
@@ -36,15 +39,22 @@ class tTxAircraft
             fmav_heartbeat_t hb;
             fmav_msg_heartbeat_decode(&hb, msg);
             if (hb.autopilot == MAV_AUTOPILOT_INVALID) return;
-            if (!sysid) sysid = msg->sysid; // the first autopilot heard
-            if (msg->sysid != sysid) return;
+            if (sysid != msg->sysid) {
+                if (sysid && HeartbeatAge_ms() < 10000) return;
+                Init(); // the first autopilot heard, or another aircraft in the place of one that is gone
+                sysid = msg->sysid;
+            }
             autopilot = hb.autopilot;
             type = hb.type;
             armed = (hb.base_mode & MAV_MODE_FLAG_SAFETY_ARMED);
             heartbeat_ms = millis32();
-            return;
         }
         if (!sysid || msg->sysid != sysid) return;
+
+        // a number left out is a message lost
+        if (seq_known) stats.mav_messages.Cnt(msg->seq == (uint8_t)(seq_last + 1));
+        seq_known = true;
+        seq_last = msg->seq;
 
         switch (msg->msgid) {
         case FASTMAVLINK_MSG_ID_SYS_STATUS: {
@@ -87,6 +97,10 @@ class tTxAircraft
     bool has_hud;
     float alt_m;
     float groundspeed_ms;
+
+  private:
+    bool seq_known;
+    uint8_t seq_last;
 };
 
 tTxAircraft aircraft;

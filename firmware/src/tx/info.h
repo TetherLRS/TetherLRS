@@ -37,7 +37,7 @@ class tTxInfo
     {
         if (wireless.device_name[0]) {
             // esp bridge: mLRS-xxxx AP UDP
-            // HC04: Matek-mLRS-xxxxx-BT
+            // HC04: Matek-TLRS-xxxxx-BT
             if (!strncmp(wireless.device_name, "Matek-", 6)) {
                 strcpy(s, wireless.device_name + 6); // strip off "Matek-"
                 s[10] = '\0'; // strip off "-BT"

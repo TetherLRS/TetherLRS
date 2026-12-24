@@ -45,15 +45,15 @@ def find_pio_exe():
 
 #-- mLRS directories
 
-MLRS_PROJECT_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+PROJECT_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
-MLRS_DIR = os.path.join(MLRS_PROJECT_DIR,'src')
+DIR = os.path.join(PROJECT_DIR,'src')
 
-MLRS_TOOLS_DIR = os.path.join(MLRS_PROJECT_DIR,'tools')
-MLRS_BUILD_DIR = os.path.join(MLRS_PROJECT_DIR,'tools','build3')
+TOOLS_DIR = os.path.join(PROJECT_DIR,'tools')
+BUILD_DIR = os.path.join(PROJECT_DIR,'tools','build3')
 
-MLRS_PIO_BUILD_DIR = os.path.join(MLRS_PROJECT_DIR,'.pio','build')
-MLRS_ESP_BUILD_DIR = os.path.join(MLRS_PROJECT_DIR,'tools','esp-build')
+PIO_BUILD_DIR = os.path.join(PROJECT_DIR,'.pio','build')
+ESP_BUILD_DIR = os.path.join(PROJECT_DIR,'tools','esp-build')
 
 
 
@@ -65,7 +65,7 @@ HASHSTR = ''
 
 def mlrs_set_version():
     global VERSIONONLYSTR
-    F = open(os.path.join(MLRS_DIR,'common','common_conf.h'), mode='r')
+    F = open(os.path.join(DIR,'common','common_conf.h'), mode='r')
     content = F.read()
     F.close()
 
@@ -156,7 +156,7 @@ def run_pio(args):
 
 
 def mlrs_esp_compile_all():
-    pio_args = ['run', '--project-dir', MLRS_PROJECT_DIR]
+    pio_args = ['run', '--project-dir', PROJECT_DIR]
     print('Full Clean All')
     run_pio(pio_args + ['--target', 'fullclean'])
     print('Build All')
@@ -169,12 +169,12 @@ def mlrs_esp_compile_all():
 
 def mlrs_esp_copy_all_bin():
     print('copying .bin files')
-    firmwarepath = os.path.join(MLRS_ESP_BUILD_DIR,'firmware')
+    firmwarepath = os.path.join(ESP_BUILD_DIR,'firmware')
     create_clean_dir(firmwarepath)
-    for subdir in os.listdir(MLRS_PIO_BUILD_DIR):
-        if os.path.isdir(os.path.join(MLRS_PIO_BUILD_DIR,subdir)): # needs to use full path for the check to work
+    for subdir in os.listdir(PIO_BUILD_DIR):
+        if os.path.isdir(os.path.join(PIO_BUILD_DIR,subdir)): # needs to use full path for the check to work
             print(subdir)
-            file = os.path.join(MLRS_PIO_BUILD_DIR,subdir,'firmware.bin')
+            file = os.path.join(PIO_BUILD_DIR,subdir,'firmware.bin')
             shutil.copy(file, os.path.join(firmwarepath,subdir+'-'+VERSIONONLYSTR+BRANCHSTR+HASHSTR+'.bin'))
 
 

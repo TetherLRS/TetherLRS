@@ -79,7 +79,6 @@ class tCrypto
     bool SessionKeys(void) { return !_privacy_level || (_key_tx_set && _key_rx_set[0]); } // Rx: both, from a STARTUP
 
     uint8_t PrivacyLevel(void) { return _privacy_level; }
-    bool IsAuthenticated(void) { return (_privacy_level >= 2); }
     uint16_t NonceLen(void);
     bool NonceRunsOut(void); // a 3 byte nonce nears its wrap under this transmit key, which has to change
 

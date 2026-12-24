@@ -1069,8 +1069,6 @@ bool rx_param_changed;
 
     if (!initialized) return;
 
-    //puts(".");
-
     // we are in a print state
     switch (state) {
     case CLI_STATE_STATS:

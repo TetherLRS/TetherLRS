@@ -7,8 +7,8 @@
 // hal
 //********************************************************
 
-//#define MLRS_FEATURE_DIVERSITY
-//#define MLRS_FEATURE_NO_DIVERSITY
+//#define TLRS_FEATURE_DIVERSITY
+//#define TLRS_FEATURE_NO_DIVERSITY
 
 //-------------------------------------------------------
 // RX DIY DUAL-E28 BOARD02 v010 STM32F103CB
@@ -18,10 +18,10 @@
 #define DEVICE_HAS_SERIAL_OUT2 // the pad sits behind an XOR gate, low = as it is
 
 
-#ifdef MLRS_FEATURE_DIVERSITY
+#ifdef TLRS_FEATURE_DIVERSITY
   #define DEVICE_HAS_DIVERSITY
 #endif
-#ifdef MLRS_FEATURE_NO_DIVERSITY
+#ifdef TLRS_FEATURE_NO_DIVERSITY
   #undef DEVICE_HAS_DIVERSITY
 #endif
 

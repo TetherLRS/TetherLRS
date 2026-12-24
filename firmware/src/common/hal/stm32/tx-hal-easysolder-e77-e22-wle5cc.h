@@ -11,9 +11,9 @@
 // 5.Sep.2023: jrpin5 and in simultaneously supported
 // 23.Mar.2025: SDIODE removed
 
-//#define MLRS_FEATURE_DIVERSITY
-//#define MLRS_FEATURE_NO_DIVERSITY
-//#define MLRS_FEATURE_E77_XTAL // must be defined high up, not here, affects main !
+//#define TLRS_FEATURE_DIVERSITY
+//#define TLRS_FEATURE_NO_DIVERSITY
+//#define TLRS_FEATURE_E77_XTAL // must be defined high up, not here, affects main !
 
 //-------------------------------------------------------
 // TX DIY "easy-to-solder" E77 E22 dual, STM32WLE5CC
@@ -24,10 +24,10 @@
 #define DEVICE_HAS_DEBUG_SWUART
 
 
-#ifdef MLRS_FEATURE_DIVERSITY
+#ifdef TLRS_FEATURE_DIVERSITY
   #define DEVICE_HAS_DIVERSITY
 #endif
-#ifdef MLRS_FEATURE_NO_DIVERSITY
+#ifdef TLRS_FEATURE_NO_DIVERSITY
   #undef DEVICE_HAS_DIVERSITY
 #endif
 
@@ -93,7 +93,7 @@
 #define SX_DIO_EXTI_IRQHandler        SUBGHZ_Radio_IRQHandler
 //#define SX_DIO_EXTI_IRQ_PRIORITY    11
 
-#ifdef MLRS_FEATURE_E77_XTAL
+#ifdef TLRS_FEATURE_E77_XTAL
 #define SX_USE_CRYSTALOSCILLATOR
 #endif
 

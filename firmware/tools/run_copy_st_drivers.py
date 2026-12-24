@@ -66,33 +66,33 @@ def copy_wexclude(target, source, f, files_to_exclude=[]):
 # we copy all _ll_ and _hal_ .h files
 # we copy all _ll_ .c files
 # we copy only selected _hal_ .c files
-# we can extract them from run_make_firmware3.py, MLRS_SOURCES_HAL_STM32xx
+# we can extract them from run_make_firmware3.py, SOURCES_HAL_STM32xx
 
 from run_make_firmwares import *
 
 f1xx_hal_files_to_include = []
-for f in MLRS_SOURCES_HAL_STM32F1:
+for f in SOURCES_HAL_STM32F1:
     if '_hal' in f:
         #print(os.path.basename(f))    
         f1xx_hal_files_to_include.append(os.path.basename(f))
 
 l4xx_hal_files_to_include = []
-for f in MLRS_SOURCES_HAL_STM32L4:
+for f in SOURCES_HAL_STM32L4:
     if '_hal' in f:
         l4xx_hal_files_to_include.append(os.path.basename(f))
 
 g4xx_hal_files_to_include = []
-for f in MLRS_SOURCES_HAL_STM32G4:
+for f in SOURCES_HAL_STM32G4:
     if '_hal' in f:
         g4xx_hal_files_to_include.append(os.path.basename(f))
 
 wlxx_hal_files_to_include = []
-for f in MLRS_SOURCES_HAL_STM32WL:
+for f in SOURCES_HAL_STM32WL:
     if '_hal' in f:
         wlxx_hal_files_to_include.append(os.path.basename(f))
 
 f3xx_hal_files_to_include = []
-for f in MLRS_SOURCES_HAL_STM32F3:
+for f in SOURCES_HAL_STM32F3:
     if '_hal' in f:
         f3xx_hal_files_to_include.append(os.path.basename(f))
 

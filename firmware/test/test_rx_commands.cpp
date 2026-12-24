@@ -22,6 +22,7 @@
 #include "../src/common/common_conf.h"
 #include "../src/common/frame_types.h"
 #include "../src/common/mavlink/fmav.h"
+#include "../src/common/modes.h"
 
 static int fails = 0;
 static void check(const char* name, bool ok)
@@ -266,6 +267,30 @@ int main(void)
     send_msp(MSP_TYPE_REQUEST, MSP_REBOOT, 1234321, 4);
     run(false, 1500);
     check("mspX: the flight controller's reboot to the bootloader, with no Tx heard", bootloader_cnt > 0);
+
+    // what the receiver takes the autopilot for, from its heartbeat and its version
+    const struct { uint8_t autopilot, major, minor, patch; bool mftp, link_stats; } fc[] = {
+        { MAV_AUTOPILOT_ARDUPILOTMEGA, 4, 0, 9, false, false }, { MAV_AUTOPILOT_ARDUPILOTMEGA, 4, 5, 7, false, false },
+        { MAV_AUTOPILOT_ARDUPILOTMEGA, 4, 6, 0, true, false }, { MAV_AUTOPILOT_ARDUPILOTMEGA, 4, 7, 0, true, true },
+        { MAV_AUTOPILOT_GENERIC, 9, 0, 0, false, false }, { MAV_AUTOPILOT_PX4, 1, 16, 0, false, false },
+    };
+    for (auto& f : fc) {
+        fmav_message_t msg;
+        fmav_status_t st = {};
+        fmav_heartbeat_t hb = {};
+        fmav_autopilot_version_t v = {};
+        tRxAutoPilot ap;
+        ap.Init();
+        hb.autopilot = f.autopilot;
+        fmav_msg_heartbeat_encode(&msg, 1, 1, &hb, &st);
+        ap.handle_heartbeat(&msg);
+        v.flight_sw_version = ((uint32_t)f.major << 24) | ((uint32_t)f.minor << 16) | ((uint32_t)f.patch << 8);
+        fmav_msg_autopilot_version_encode(&msg, 1, 1, &v, &st);
+        ap.handle_autopilot_version(&msg);
+        CHECK(ap.HasMFtpFlowControl() == f.mftp && ap.HasRadioLinkStats() == f.link_stats,
+              "autopilot %u, version %u.%u.%u: MAVFTP with flow control %d, radio link messages %d", f.autopilot, f.major,
+              f.minor, f.patch, f.mftp, f.link_stats);
+    }
 
     printf("%s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;

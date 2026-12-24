@@ -13,7 +13,6 @@
 
 
 #include "../common/mavlink/fmav_extension.h"
-#include "../common/protocols/ardupilot_protocol.h"
 #include "../common/thirdparty/mavlinkx.h"
 #include "../common/libs/fifo.h"
 #define FASTMAVLINK_ROUTER_LINKS_MAX  4
@@ -38,33 +37,9 @@ extern tStats stats;
 extern tTxTasks tasks;
 
 
-//#define RADIO_LINK_SYSTEM_ID      51 // SiK uses 51, 68
-//#define RADIO_LINK_SYSTEM_ID      TX_RADIO_LINK_SYSTEM_ID // moved to common_conf.h
-#define RADIO_LINK_SYSTEM_ID      (51 + Setup.Rx.MavlinkSystemID)
+#define RADIO_LINK_SYSTEM_ID      (51 + Setup.Rx.MavlinkSystemID) // SiK uses 51, 68
 
 #define MAVLINK_BUF_SIZE          300 // needs to be larger than max MAVLink frame size = 286 bytes
-
-
-// keeps info on the vehicle
-// we react only to heartbeats from ArduPilot (not yet PX4), so whenever sysid > 0 we can assume ArduPilot
-class tTxVehicle
-{
-  public:
-    void Init(void);
-
-    uint8_t State(void);
-
-    bool is_seen_and_msg_is_for_autopilot(fmav_message_t* const msg);
-    void handle_heartbeat(fmav_message_t* const msg, fmav_heartbeat_t* const payload);
-    void handle_extended_sys_state(fmav_extended_sys_state_t* const payload);
-
-    uint8_t sysid; // 0 indicates autopilot not detected, indicates data is invalid
-  private:
-    uint8_t is_armed;
-    uint8_t is_flying;
-    uint8_t type;
-    uint8_t flight_mode;
-};
 
 
 class tTxMavlink
@@ -72,7 +47,6 @@ class tTxMavlink
   public:
     void Init(void);
     void Do(void);
-    uint8_t VehicleState(void);
     void FrameLost(uint8_t slot);
     void LinkRestarted(void); // the payloads start over, the compression is the mode's
 
@@ -82,7 +56,6 @@ class tTxMavlink
 
   private:
     void send_msg_fifo_link_out(fmav_message_t* const msg);
-    void handle_msg_serial_out(fmav_message_t* const msg);
     void send_msg_serial_out(void);
 
     void send_radio_status(void); // to serial_out
@@ -118,18 +91,10 @@ class tTxMavlink
     // to inject RADIO_STATUS messages
     uint32_t radio_status_tlast_ms;
 
-    // keep info on vehicle
-    tTxVehicle vehicle;
-
-    // MAVLink packet link quality
-    bool msg_seq_initialized;
-    uint8_t msg_seq_last;
-
     // MAVLink component handling
 #ifdef USE_FEATURE_MAVLINK_COMPONENT
     void send_heartbeat(void);
     void send_autopilot_version(void);
-    //void send_protocol_version(void); // not used
     void send_cmd_ack(uint16_t cmd, uint8_t res, uint8_t tsysid, uint8_t tcompid);
     void send_param_value(uint16_t param_idx);
     void component_init(void);
@@ -193,13 +158,9 @@ void tTxMavlink::Init(void)
 
     radio_status_tlast_ms = millis32() + 1000;
 
-    vehicle.Init();
 #ifdef USE_DISPLAY
     aircraft.Init();
 #endif
-
-    msg_seq_initialized = false;
-    msg_seq_last = 0;
 
     task_pending_mask = 0;
     task_pending_delay_ms = 0; // 0 means delay is disabled
@@ -207,12 +168,6 @@ void tTxMavlink::Init(void)
 #ifdef USE_FEATURE_MAVLINK_COMPONENT
     component_init();
 #endif
-}
-
-
-uint8_t tTxMavlink::VehicleState(void)
-{
-    return vehicle.State();
 }
 
 
@@ -230,8 +185,7 @@ void tTxMavlink::LinkRestarted(void)
     fifo_link_in.Flush();
     link_in_left = 0;
     for (uint8_t s = 0; s < RX_SLOT_NUM; s++) FrameLost(s);
-    fmavX_config_compression((Config.Mode == MODE_19HZ || Config.Mode == MODE_19HZ_7X || Config.Mode == MODE_18HZ ||
-                              Config.Mode == MODE_LR || Config.Mode == MODE_17HZ || Config.Mode == MODE_8HZ) ? 1 : 0);
+    fmavX_config_compression(mode_is_slow(Config.Mode));
 }
 
 
@@ -241,12 +195,13 @@ void tTxMavlink::Do(void)
     bool inject_radio_status = false;
 
     if (!serial_link_up()) {
-        //Init();
         radio_status_tlast_ms = tnow_ms;
         fifo_link_in.Flush();
         link_in_left = 0;
         fifo_link_out.Flush();
-        msg_seq_initialized = false;
+#ifdef USE_DISPLAY
+        aircraft.StreamBroken();
+#endif
     }
 
     if (!SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) return; // not selected
@@ -406,17 +361,12 @@ if (!do_router()) {
             if (fmav_router_send_to_link(0)) {} // DO NOT REFLECT, SO THIS MUST NEVER HAPPEN !!
 } // end if(do_router())
 
-            fmav_frame_buf_to_msg(&msg_buf, &result, buf_link_in); // requires RESULT_OK
-
-            // we also want to capture it to extract some info: the vehicle, the display and the stats follow the
-            // selected receiver
-            if (slot == tx_rx_selected()) handle_msg_serial_out(&msg_buf);
-
-#ifdef DEBUG_ENABLEDx
-// test if _buf = buf_link_in
-uint16_t len = fmav_msg_to_frame_buf(_buf, &msg_buf); // _buf should be equal buf_link_in !?!
-if (len != result.frame_len) while(1){}
-for (uint16_t i = 0; i < len; i++) if (_buf[i] != buf_link_in[i]) while(1){}
+#ifdef USE_DISPLAY
+            // the display follows the selected receiver
+            if (slot == tx_rx_selected()) {
+                fmav_frame_buf_to_msg(&msg_buf, &result, buf_link_in); // requires RESULT_OK
+                aircraft.handle_msg(&msg_buf);
+            }
 #endif
 
             // Note: makes logically sense
@@ -471,46 +421,6 @@ void tTxMavlink::flush(void)
     fifo_link_out.Flush();
     ser->flush();
     if (ser2) ser2->flush();
-}
-
-
-//-------------------------------------------------------
-// Handle Messages
-//-------------------------------------------------------
-
-void tTxMavlink::handle_msg_serial_out(fmav_message_t* const msg)
-{
-#ifdef USE_DISPLAY
-    aircraft.handle_msg(msg);
-#endif
-
-    if ((msg->msgid == FASTMAVLINK_MSG_ID_HEARTBEAT) && (msg->compid == MAV_COMP_ID_AUTOPILOT1)) {
-        fmav_heartbeat_t payload;
-        fmav_msg_heartbeat_decode(&payload, msg);
-        if (payload.autopilot != MAV_AUTOPILOT_INVALID) {
-            // this is an autopilot
-            vehicle.handle_heartbeat(msg, &payload);
-        }
-    }
-
-    // continue only if vehicle has been seen and if msg is for autopilot
-    if (!vehicle.is_seen_and_msg_is_for_autopilot(msg)) return;
-
-    switch (msg->msgid) {
-    case FASTMAVLINK_MSG_ID_EXTENDED_SYS_STATE: {
-        fmav_extended_sys_state_t payload;
-        fmav_msg_extended_sys_state_decode(&payload, msg);
-        vehicle.handle_extended_sys_state(&payload);
-        }break;
-    }
-
-    // calculate MAVLink packet link quality from seq field, for stream from autopilot only
-    if (msg_seq_initialized) {
-        uint8_t expected_seq = msg_seq_last + 1;
-        stats.mav_messages.Cnt(msg->seq == expected_seq);
-    }
-    msg_seq_initialized = true;
-    msg_seq_last = msg->seq;
 }
 
 
@@ -902,56 +812,6 @@ void tTxMavlink::component_init(void)
 }
 
 #endif // USE_FEATURE_MAVLINK_COMPONENT
-
-
-//-------------------------------------------------------
-// Vehicle class implementation
-//-------------------------------------------------------
-
-void tTxVehicle::Init(void)
-{
-    sysid = 0;
-    is_armed = UINT8_MAX;
-    is_flying = UINT8_MAX;
-    type = UINT8_MAX;
-    flight_mode = UINT8_MAX;
-}
-
-
-uint8_t tTxVehicle::State(void)
-{
-    if (is_armed == UINT8_MAX) return UINT8_MAX;
-    if (is_armed == 1 && is_flying == 1) return 2;
-    return is_armed;
-}
-
-
-bool tTxVehicle::is_seen_and_msg_is_for_autopilot(fmav_message_t* const msg)
-{
-    if (!sysid) return false;
-    if (msg->sysid != sysid || msg->compid != MAV_COMP_ID_AUTOPILOT1) return false;
-    return true;
-}
-
-
-void tTxVehicle::handle_heartbeat(fmav_message_t* const msg, fmav_heartbeat_t* const payload)
-{
-    // TODO: PX4 ??
-    if (payload->autopilot == MAV_AUTOPILOT_ARDUPILOTMEGA) {
-        sysid = msg->sysid;
-
-        is_armed = (payload->base_mode & MAV_MODE_FLAG_SAFETY_ARMED) ? 1 : 0;
-        type = ap_vehicle_from_mavtype(payload->type);
-        // ArduPilot provides flight mode number in custom mode
-        flight_mode = payload->custom_mode;
-    }
-}
-
-
-void tTxVehicle::handle_extended_sys_state(fmav_extended_sys_state_t* const payload)
-{
-    is_flying = (payload->landed_state == MAV_LANDED_STATE_IN_AIR) ? 1 : 0;
-}
 
 
 #endif // MAVLINK_INTERFACE_TX_H

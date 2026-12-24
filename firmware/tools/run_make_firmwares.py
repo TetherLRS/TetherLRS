@@ -90,10 +90,10 @@ if __name__ == "__main__":
         st_root = os.path.join("/opt",'st')
 
     ST_DIR,GNU_DIR = findSTM32CubeIDEGnuTools(st_root)
-    if os.getenv("MLRS_ST_DIR"):
-        ST_DIR = os.getenv("MLRS_ST_DIR")
-    if os.getenv("MLRS_GNU_DIR"):
-        GNU_DIR = os.getenv("MLRS_GNU_DIR")
+    if os.getenv("ST_DIR"):
+        ST_DIR = os.getenv("ST_DIR")
+    if os.getenv("GNU_DIR"):
+        GNU_DIR = os.getenv("GNU_DIR")
 
     if ST_DIR != '' and GNU_DIR != '' and os.path.exists(os.path.join(ST_DIR,GNU_DIR)):
         # STM32CubeIDE toolchain, gnu-tools live in a tools/bin subpath of the plugin
@@ -113,12 +113,12 @@ if __name__ == "__main__":
 
 #-- mLRS directories
 
-MLRS_PROJECT_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+PROJECT_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
-MLRS_DIR = os.path.join(MLRS_PROJECT_DIR,'src')
+DIR = os.path.join(PROJECT_DIR,'src')
 
-MLRS_TOOLS_DIR = os.path.join(MLRS_PROJECT_DIR,'tools')
-MLRS_BUILD_DIR = os.path.join(MLRS_PROJECT_DIR,'tools','build')
+TOOLS_DIR = os.path.join(PROJECT_DIR,'tools')
+BUILD_DIR = os.path.join(PROJECT_DIR,'tools','build')
 
 
 #-- current version and branch
@@ -129,7 +129,7 @@ HASHSTR = ''
 
 def mlrs_set_version():
     global VERSIONONLYSTR
-    F = open(os.path.join(MLRS_DIR,'common','common_conf.h'), mode='r')
+    F = open(os.path.join(DIR,'common','common_conf.h'), mode='r')
     content = F.read()
     F.close()
 
@@ -213,7 +213,7 @@ def printError(txt):
 
 #-- source & include files, HAL, CubeMX, target independ
 
-MLRS_SOURCES_HAL_STM32F1 = [
+SOURCES_HAL_STM32F1 = [
     os.path.join('Drivers','STM32F1xx_HAL_Driver','Src','stm32f1xx_hal.c'),
     os.path.join('Drivers','STM32F1xx_HAL_Driver','Src','stm32f1xx_hal_cortex.c'),
     os.path.join('Drivers','STM32F1xx_HAL_Driver','Src','stm32f1xx_hal_can.c'),
@@ -243,7 +243,7 @@ MLRS_SOURCES_HAL_STM32F1 = [
     os.path.join('Drivers','STM32F1xx_HAL_Driver','Src','stm32f1xx_ll_utils.c'),
     ]
 
-MLRS_SOURCES_HAL_STM32G4 = [
+SOURCES_HAL_STM32G4 = [
     os.path.join('Drivers','STM32G4xx_HAL_Driver','Src','stm32g4xx_hal.c'),
     os.path.join('Drivers','STM32G4xx_HAL_Driver','Src','stm32g4xx_hal_cortex.c'),
     os.path.join('Drivers','STM32G4xx_HAL_Driver','Src','stm32g4xx_hal_dma.c'),
@@ -287,7 +287,7 @@ MLRS_SOURCES_HAL_STM32G4 = [
     os.path.join('Drivers','STM32G4xx_HAL_Driver','Src','stm32g4xx_ll_utils.c'),
     ]
 
-MLRS_SOURCES_HAL_STM32WL = [
+SOURCES_HAL_STM32WL = [
     os.path.join('Drivers','STM32WLxx_HAL_Driver','Src','stm32wlxx_hal.c'),
     os.path.join('Drivers','STM32WLxx_HAL_Driver','Src','stm32wlxx_hal_cortex.c'),
     os.path.join('Drivers','STM32WLxx_HAL_Driver','Src','stm32wlxx_hal_dma.c'),
@@ -321,7 +321,7 @@ MLRS_SOURCES_HAL_STM32WL = [
     os.path.join('Drivers','STM32WLxx_HAL_Driver','Src','stm32wlxx_ll_utils.c'),
     ]
 
-MLRS_SOURCES_HAL_STM32L4 = [
+SOURCES_HAL_STM32L4 = [
     os.path.join('Drivers','STM32L4xx_HAL_Driver','Src','stm32l4xx_hal.c'),
     os.path.join('Drivers','STM32L4xx_HAL_Driver','Src','stm32l4xx_hal_cortex.c'),
     os.path.join('Drivers','STM32L4xx_HAL_Driver','Src','stm32l4xx_hal_flash.c'),
@@ -359,7 +359,7 @@ MLRS_SOURCES_HAL_STM32L4 = [
     os.path.join('Drivers','STM32L4xx_HAL_Driver','Src','stm32l4xx_ll_utils.c'),
     ]
 
-MLRS_SOURCES_HAL_STM32F3 = [
+SOURCES_HAL_STM32F3 = [
     os.path.join('Drivers','STM32F3xx_HAL_Driver','Src','stm32f3xx_hal.c'),
     os.path.join('Drivers','STM32F3xx_HAL_Driver','Src','stm32f3xx_hal_cortex.c'),
     os.path.join('Drivers','STM32F3xx_HAL_Driver','Src','stm32f3xx_hal_dma.c'),
@@ -394,7 +394,7 @@ MLRS_SOURCES_HAL_STM32F3 = [
     os.path.join('Drivers','STM32F3xx_HAL_Driver','Src','stm32f3xx_ll_utils.c'),
     ]
 
-MLRS_SOURCES_CORE = [ # the ?? are going to be replaced with mcu_family label, f1, g4, wl, l4
+SOURCES_CORE = [ # the ?? are going to be replaced with mcu_family label, f1, g4, wl, l4
     os.path.join('Core','Src','main.cpp'),
     os.path.join('Core','Src','stm32??xx_hal_msp.c'),
     os.path.join('Core','Src','stm32??xx_it.c'),
@@ -403,7 +403,7 @@ MLRS_SOURCES_CORE = [ # the ?? are going to be replaced with mcu_family label, f
     os.path.join('Core','Src','system_stm32??xx.c'),
     ]
 
-MLRS_INCLUDES = [ # the ?? are going to be replaced with mcu_HAL label, STM32F1xx, STM32G4xx, STM32WLxx, STM32L4xx
+INCLUDES = [ # the ?? are going to be replaced with mcu_HAL label, STM32F1xx, STM32G4xx, STM32WLxx, STM32L4xx
     os.path.join('Core','Inc'),
     os.path.join('Drivers','??_HAL_Driver','Inc'),
     os.path.join('Drivers','??_HAL_Driver','Inc','Legacy'),
@@ -414,7 +414,7 @@ MLRS_INCLUDES = [ # the ?? are going to be replaced with mcu_HAL label, STM32F1x
 
 #-- source & include files, target independent/common
 
-MLRS_SOURCES_MODULES = [
+SOURCES_MODULES = [
     os.path.join('modules','stm32-dronecan-lib','libcanard','canard.c'),
     os.path.join('modules','stm32-dronecan-lib','stm32-dronecan-driver-f1.c'),
     os.path.join('modules','stm32-dronecan-lib','stm32-dronecan-driver-g4.c'),
@@ -426,7 +426,7 @@ MLRS_SOURCES_MODULES = [
     os.path.join('modules','stm32ll-lib','src','stdstm32.c'),
     ]
 
-MLRS_SOURCES_COMMON = [
+SOURCES_COMMON = [
     os.path.join('common','thirdparty','gdisp.c'),
     os.path.join('common','thirdparty','thirdparty.cpp'),
     os.path.join('common','libs','utils.cpp'),
@@ -439,23 +439,23 @@ MLRS_SOURCES_COMMON = [
 
 # add all Common/dronecan/out/src/*.c (auto-generated dronecan message sources), if present
 _dronecan_src_dir = os.path.join('common','dronecan','out','src')
-if os.path.isdir(os.path.join(MLRS_DIR, _dronecan_src_dir)):
-    for _f in sorted(os.listdir(os.path.join(MLRS_DIR, _dronecan_src_dir))):
+if os.path.isdir(os.path.join(DIR, _dronecan_src_dir)):
+    for _f in sorted(os.listdir(os.path.join(DIR, _dronecan_src_dir))):
         if _f.endswith('.c'):
-            MLRS_SOURCES_COMMON.append(os.path.join(_dronecan_src_dir, _f))
+            SOURCES_COMMON.append(os.path.join(_dronecan_src_dir, _f))
 
-MLRS_SOURCES_RX = [
+SOURCES_RX = [
     os.path.join('rx','rx_main.cpp'),
     ]
 
-MLRS_SOURCES_TX = [
+SOURCES_TX = [
     os.path.join('tx','tasks.cpp'),
     os.path.join('tx','config_id.cpp'),
     os.path.join('tx','tx_main.cpp'),
     ]
 
 
-MLRS_SOURCES_USB = [
+SOURCES_USB = [
     os.path.join('Drivers','STM32_USB_Device_Library','Class','CDC','Src','usbd_cdc.c'),
     os.path.join('Drivers','STM32_USB_Device_Library','Core','Src','usbd_core.c'),
     os.path.join('Drivers','STM32_USB_Device_Library','Core','Src','usbd_ctlreq.c'),
@@ -465,7 +465,7 @@ MLRS_SOURCES_USB = [
     os.path.join('..','modules','stm32-usb-device','usbd_desc.c'),
     ]
 
-MLRS_INCLUDES_USB = [
+INCLUDES_USB = [
     os.path.join('Drivers','STM32_USB_Device_Library','Class','CDC','Inc'),
     os.path.join('Drivers','STM32_USB_Device_Library','Core','Inc'),
     os.path.join('..','modules','stm32-usb-device'),
@@ -525,36 +525,36 @@ class cTarget:
         if self.mcu_family == 'wl':
             self.D_list.append('CORE_CM4')
 
-        self.MLRS_SOURCES_HAL = []
+        self.SOURCES_HAL = []
         if self.mcu_family == 'f1':
-            self.MLRS_SOURCES_HAL = MLRS_SOURCES_HAL_STM32F1
+            self.SOURCES_HAL = SOURCES_HAL_STM32F1
         elif self.mcu_family == 'g4':
-            self.MLRS_SOURCES_HAL = MLRS_SOURCES_HAL_STM32G4
+            self.SOURCES_HAL = SOURCES_HAL_STM32G4
         elif self.mcu_family == 'wl':
-            self.MLRS_SOURCES_HAL = MLRS_SOURCES_HAL_STM32WL
+            self.SOURCES_HAL = SOURCES_HAL_STM32WL
         elif self.mcu_family == 'l4':
-            self.MLRS_SOURCES_HAL = MLRS_SOURCES_HAL_STM32L4
+            self.SOURCES_HAL = SOURCES_HAL_STM32L4
         elif self.mcu_family == 'f3':
-            self.MLRS_SOURCES_HAL = MLRS_SOURCES_HAL_STM32F3
+            self.SOURCES_HAL = SOURCES_HAL_STM32F3
 
-        self.MLRS_SOURCES_CORE = []
-        for file in MLRS_SOURCES_CORE:
-            self.MLRS_SOURCES_CORE.append(file.replace('??',self.mcu_family))
+        self.SOURCES_CORE = []
+        for file in SOURCES_CORE:
+            self.SOURCES_CORE.append(file.replace('??',self.mcu_family))
 
-        self.MLRS_INCLUDES = []
-        for file in MLRS_INCLUDES:
-            self.MLRS_INCLUDES.append(file.replace('??',self.mcu_HAL))
+        self.INCLUDES = []
+        for file in INCLUDES:
+            self.INCLUDES.append(file.replace('??',self.mcu_HAL))
 
-        self.MLRS_SOURCES_EXTRA = []
+        self.SOURCES_EXTRA = []
         if 'STDSTM32_USE_USB' in self.extra_D_list:
-            for file in MLRS_SOURCES_USB:
-                self.MLRS_SOURCES_EXTRA.append(file)
-            for file in MLRS_INCLUDES_USB:
-                self.MLRS_INCLUDES.append(file)
+            for file in SOURCES_USB:
+                self.SOURCES_EXTRA.append(file)
+            for file in INCLUDES_USB:
+                self.INCLUDES.append(file)
         else: # add stm32-usb-device sources to every target (we could have excluded them in the IDE, but are too lazy LOL)
-            for file in MLRS_SOURCES_USB:
+            for file in SOURCES_USB:
                 if 'modules' in file:
-                    self.MLRS_SOURCES_EXTRA.append(file)
+                    self.SOURCES_EXTRA.append(file)
 
 
 #-- compiler & linker
@@ -585,7 +585,7 @@ def mlrs_compile_file(target, file):
         cmd = os.path.join(GCC_DIR,'arm-none-eabi-gcc ')
 
     if not is_asm:
-        cmd += '"'+os.path.join(MLRS_DIR,file)+'" '
+        cmd += '"'+os.path.join(DIR,file)+'" '
         if is_cpp:
             cmd += '-std=gnu++14 '
         else:
@@ -607,8 +607,8 @@ def mlrs_compile_file(target, file):
         for extra_D in target.extra_D_list:
             cmd += '-D'+extra_D+' '
 
-        for file in target.MLRS_INCLUDES:
-            cmd += '-I'+os.path.join(MLRS_DIR,target.target,file)+' '
+        for file in target.INCLUDES:
+            cmd += '-I'+os.path.join(DIR,target.target,file)+' '
 
         cmd += '-Os '
         cmd += '-ffunction-sections -fdata-sections -Wall -fstack-usage '
@@ -618,19 +618,19 @@ def mlrs_compile_file(target, file):
         cmd += '-x assembler-with-cpp '
 
     cmd += '-MMD -MP '
-    cmd += '-MF"'+os.path.join(MLRS_BUILD_DIR,target.build_dir,file_name)+'.d" '
-    cmd += '-MT"'+os.path.join(MLRS_BUILD_DIR,target.build_dir,file_name)+'.o" '
+    cmd += '-MF"'+os.path.join(BUILD_DIR,target.build_dir,file_name)+'.d" '
+    cmd += '-MT"'+os.path.join(BUILD_DIR,target.build_dir,file_name)+'.o" '
 
-    cmd += '-o "'+os.path.join(MLRS_BUILD_DIR,target.build_dir,file_name)+'.o" '
+    cmd += '-o "'+os.path.join(BUILD_DIR,target.build_dir,file_name)+'.o" '
 
     if is_asm:
-        cmd += '"'+os.path.join(MLRS_DIR,file)+'" ' # asm needs it at end
+        cmd += '"'+os.path.join(DIR,file)+'" ' # asm needs it at end
 
     #print(cmd)
     #if not is_asm: exit(1)
 
     # create folder as needed
-    buildpath = os.path.join(MLRS_BUILD_DIR,target.build_dir,file_path)
+    buildpath = os.path.join(BUILD_DIR,target.build_dir,file_path)
     create_dir(buildpath)
 
     # execute
@@ -641,20 +641,20 @@ def mlrs_compile_file(target, file):
 def mlrs_link_target(target):
     # generate object list from actually created .o files
     objlist = []
-    for path, subdirs, files in os.walk(os.path.join(MLRS_BUILD_DIR,target.build_dir)):
+    for path, subdirs, files in os.walk(os.path.join(BUILD_DIR,target.build_dir)):
         for file in files:
             if os.path.splitext(file)[1] == '.o':
-                obj = os.path.join(path,file).replace(os.path.join(MLRS_BUILD_DIR,target.build_dir), '')
+                obj = os.path.join(path,file).replace(os.path.join(BUILD_DIR,target.build_dir), '')
                 objlist.append(obj.replace('\\','/'))
 
     # check for a STM32CubeIDE object list
-    objlist_cube_file = os.path.join(MLRS_DIR,target.target,'Release','objects.list')
+    objlist_cube_file = os.path.join(DIR,target.target,'Release','objects.list')
     if not os.path.exists(objlist_cube_file):
         # generate object list
         printWarning('WARNING: no objects.list found, use generated objects.list')
-        F = open(os.path.join(MLRS_BUILD_DIR,target.build_dir,'objects.list'), mode='w')
+        F = open(os.path.join(BUILD_DIR,target.build_dir,'objects.list'), mode='w')
         for obj in sorted(objlist): # we use sorted, this at least makes it that it is somehow standardized, thus repeatable
-            F.write('"'+os.path.join(MLRS_BUILD_DIR,target.build_dir).replace('\\','/')+obj+'"\n')
+            F.write('"'+os.path.join(BUILD_DIR,target.build_dir).replace('\\','/')+obj+'"\n')
         F.close()
     else :
         # read STM32CubeIDE object list, and modify paths accordingly
@@ -666,7 +666,7 @@ def mlrs_link_target(target):
         # correct list
         objlist_cube_list_corrected = []
         for obj in objlist_cube_list:
-            #o = obj.replace('./', os.path.join(MLRS_BUILD_DIR,target.build_dir)+'/')
+            #o = obj.replace('./', os.path.join(BUILD_DIR,target.build_dir)+'/')
             o = obj.replace('./', '/').replace('"', '')
             if obj[3:7] == 'Core':
                 o = o.replace('/Core', '/'+target.target+'/Core')
@@ -681,24 +681,24 @@ def mlrs_link_target(target):
             if not obj in objlist:
                 printWarning('Cube objlist: '+obj+' not in objlist')
         # write out
-        F = open(os.path.join(MLRS_BUILD_DIR,target.build_dir,'objects.list'), mode='w')
+        F = open(os.path.join(BUILD_DIR,target.build_dir,'objects.list'), mode='w')
         for obj in objlist_cube_list_corrected:
-            F.write('"'+os.path.join(MLRS_BUILD_DIR,target.build_dir).replace('\\','/')+obj+'"\n')
+            F.write('"'+os.path.join(BUILD_DIR,target.build_dir).replace('\\','/')+obj+'"\n')
         F.close()
 
     # generate command line
     cmd = ''
     cmd += os.path.join(GCC_DIR,'arm-none-eabi-g++') + ' '
-    cmd += '-o "'+os.path.join(MLRS_BUILD_DIR,target.build_dir,target.elf_name+'.elf')+'" '
-    cmd += '@"'+os.path.join(MLRS_BUILD_DIR,target.build_dir,'objects.list')+'" '
-    cmd += '-T"'+os.path.join(MLRS_DIR,target.target,target.linker_script)+'" '
+    cmd += '-o "'+os.path.join(BUILD_DIR,target.build_dir,target.elf_name+'.elf')+'" '
+    cmd += '@"'+os.path.join(BUILD_DIR,target.build_dir,'objects.list')+'" '
+    cmd += '-T"'+os.path.join(DIR,target.target,target.linker_script)+'" '
     for mcu_option in target.mcu_option_list:
         cmd += mcu_option+' '
     cmd += '-mthumb '
     cmd += '--specs=nano.specs '
     cmd += '--specs=nosys.specs '
     cmd += '-static '
-    cmd += '-Wl,-Map="'+os.path.join(MLRS_BUILD_DIR,target.build_dir,target.target+'.map')+'" '
+    cmd += '-Wl,-Map="'+os.path.join(BUILD_DIR,target.build_dir,target.target+'.map')+'" '
     cmd += '-Wl,--gc-sections '
     cmd += '-Wl,--start-group -lc -lm -lstdc++ -lsupc++ -Wl,--end-group '
 
@@ -715,67 +715,67 @@ def mlrs_build_target(target, cmdline_D_list):
     print('------------------------------------------------------------')
     print('target', target.target, target.extra_D_list)
 
-    buildpath = os.path.join(MLRS_BUILD_DIR,target.build_dir)
+    buildpath = os.path.join(BUILD_DIR,target.build_dir)
     #erase_dir(buildpath)
     create_clean_dir(buildpath)
 
-#    mlrs_compile_file(target, MLRS_SOURCES_MODULES[0])
+#    mlrs_compile_file(target, SOURCES_MODULES[0])
 #    return
-#    mlrs_compile_file(target, os.path.join(target.target,MLRS_SOURCES_HAL_STM32F1[0]))
+#    mlrs_compile_file(target, os.path.join(target.target,SOURCES_HAL_STM32F1[0]))
 #    mlrs_compile_file(target, os.path.join(target.target,MLRS_STARTUP_SCRIPT_STM32F1[0]))
 
     print('compiling')
 
     files = [os.path.join(target.target,'Core','Startup',target.startup_script)]
 
-    for file in target.MLRS_SOURCES_HAL:
+    for file in target.SOURCES_HAL:
         files.append(os.path.join(target.target,file))
 
-    for file in target.MLRS_SOURCES_CORE:
+    for file in target.SOURCES_CORE:
         files.append(os.path.join(target.target,file))
 
-    for file in MLRS_SOURCES_MODULES:
+    for file in SOURCES_MODULES:
         files.append(file)
 
-    for file in MLRS_SOURCES_COMMON:
+    for file in SOURCES_COMMON:
         files.append(file)
 
-    for file in target.MLRS_SOURCES_EXTRA:
+    for file in target.SOURCES_EXTRA:
         files.append(os.path.join(target.target,file))
 
-    MLRS_SOURCES_RXTX = []
+    SOURCES_RXTX = []
     if target.rx_or_tx == 'rx':
-        MLRS_SOURCES_RXTX = MLRS_SOURCES_RX
+        SOURCES_RXTX = SOURCES_RX
     elif target.rx_or_tx == 'tx':
-        MLRS_SOURCES_RXTX = MLRS_SOURCES_TX
+        SOURCES_RXTX = SOURCES_TX
     else:
         printError('akdfkahsfkuhafkhasfkdh')
         exit(1)
-    for file in MLRS_SOURCES_RXTX:
+    for file in SOURCES_RXTX:
         files.append(file)
 
     # pre-create object dirs first so the parallel compiles don't race in create_dir()
     for file in files:
-        create_dir(os.path.join(MLRS_BUILD_DIR,target.build_dir,os.path.dirname(file)))
+        create_dir(os.path.join(BUILD_DIR,target.build_dir,os.path.dirname(file)))
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
         pool.map(lambda file: mlrs_compile_file(target, file), files)
 
     print('linking')
 
     mlrs_link_target(target)
-    os.system(os.path.join(GCC_DIR,'arm-none-eabi-size')+' '+os.path.join(MLRS_BUILD_DIR,target.build_dir,target.elf_name+'.elf'))
+    os.system(os.path.join(GCC_DIR,'arm-none-eabi-size')+' '+os.path.join(BUILD_DIR,target.build_dir,target.elf_name+'.elf'))
 
-    if 'MLRS_FEATURE_ELRS_BOOTLOADER' in target.extra_D_list:
+    if 'TLRS_FEATURE_ELRS_BOOTLOADER' in target.extra_D_list:
         os.system(
             os.path.join(GCC_DIR,'arm-none-eabi-objcopy') + ' -O binary ' +
-            os.path.join(MLRS_BUILD_DIR,target.build_dir,target.elf_name+'.elf') + ' ' +
-            os.path.join(MLRS_BUILD_DIR,target.build_dir,target.elf_name+'.elrs')
+            os.path.join(BUILD_DIR,target.build_dir,target.elf_name+'.elf') + ' ' +
+            os.path.join(BUILD_DIR,target.build_dir,target.elf_name+'.elrs')
         )
     else:
         os.system(
             os.path.join(GCC_DIR,'arm-none-eabi-objcopy') + ' -O ihex ' +
-            os.path.join(MLRS_BUILD_DIR,target.build_dir,target.elf_name+'.elf') + ' ' +
-            os.path.join(MLRS_BUILD_DIR,target.build_dir,target.elf_name+'.hex')
+            os.path.join(BUILD_DIR,target.build_dir,target.elf_name+'.elf') + ' ' +
+            os.path.join(BUILD_DIR,target.build_dir,target.elf_name+'.hex')
         )
 
     print('------------------------------------------------------------')
@@ -963,10 +963,10 @@ TLIST = [
         'extra_D_list' : ['STDSTM32_USE_USB'], 'appendix' : '',
     },{
 #        'target' : 'tx-matek-mr24-30-g431kb',           'target_D' : 'TX_MATEK_MR24_30_G431KB',
-#        'extra_D_list' : ['STDSTM32_USE_USB','MLRS_FEATURE_MATEK_TXMODULE_SIKTELEM'], 'appendix' : '-siktelem',
+#        'extra_D_list' : ['STDSTM32_USE_USB','TLRS_FEATURE_MATEK_TXMODULE_SIKTELEM'], 'appendix' : '-siktelem',
 #    },{
 #        'target' : 'tx-matek-mr24-30-g431kb',           'target_D' : 'TX_MATEK_MR24_30_G431KB',
-#        'extra_D_list' : ['STDSTM32_USE_USB','MLRS_FEATURE_MATEK_TXMODULE_MOD','MLRS_FEATURE_HC04_MODULE','MLRS_FEATURE_COM_ON_USB','MLRS_FEATURE_OLED'],
+#        'extra_D_list' : ['STDSTM32_USE_USB','TLRS_FEATURE_MATEK_TXMODULE_MOD','TLRS_FEATURE_HC04_MODULE','TLRS_FEATURE_COM_ON_USB','TLRS_FEATURE_OLED'],
 #        'appendix' : '-oled',
 #    },{
 
@@ -974,10 +974,10 @@ TLIST = [
         'extra_D_list' : ['STDSTM32_USE_USB'], 'appendix' : '',
     },{
 #        'target' : 'tx-matek-mr900-30-g431kb',          'target_D' : 'TX_MATEK_MR900_30_G431KB',
-#        'extra_D_list' : ['STDSTM32_USE_USB','MLRS_FEATURE_MATEK_TXMODULE_SIKTELEM'], 'appendix' : '-siktelem',
+#        'extra_D_list' : ['STDSTM32_USE_USB','TLRS_FEATURE_MATEK_TXMODULE_SIKTELEM'], 'appendix' : '-siktelem',
 #    },{
 #        'target' : 'tx-matek-mr900-30-g431kb',          'target_D' : 'TX_MATEK_MR900_30_G431KB',
-#        'extra_D_list' : ['STDSTM32_USE_USB','MLRS_FEATURE_MATEK_TXMODULE_MOD','MLRS_FEATURE_HC04_MODULE','MLRS_FEATURE_COM_ON_USB','MLRS_FEATURE_OLED'],
+#        'extra_D_list' : ['STDSTM32_USE_USB','TLRS_FEATURE_MATEK_TXMODULE_MOD','TLRS_FEATURE_HC04_MODULE','TLRS_FEATURE_COM_ON_USB','TLRS_FEATURE_OLED'],
 #        'appendix' : '-oled',
 #    },{
 
@@ -990,14 +990,14 @@ TLIST = [
         'extra_D_list' : [], 'appendix' : '',
     },{
         'target' : 'rx-R9M-f103c8',                     'target_D' : 'RX_R9M_868_F103C8',
-        'extra_D_list' : ['MLRS_FEATURE_ELRS_BOOTLOADER'],
+        'extra_D_list' : ['TLRS_FEATURE_ELRS_BOOTLOADER'],
         'appendix' : '-elrs-bl',
     },{
         'target' : 'rx-R9MM-f103rb',                    'target_D' : 'RX_R9MM_868_F103RB',
         'extra_D_list' : [], 'appendix' : '',
     },{
         'target' : 'rx-R9MM-f103rb',                    'target_D' : 'RX_R9MM_868_F103RB',
-        'extra_D_list' : ['MLRS_FEATURE_ELRS_BOOTLOADER'],
+        'extra_D_list' : ['TLRS_FEATURE_ELRS_BOOTLOADER'],
         'appendix' : '-elrs-bl',
     },{
         'target' : 'rx-R9MX-l433cb',                    'target_D' : 'RX_R9MX_868_L433CB',
@@ -1006,7 +1006,7 @@ TLIST = [
     },{
         'target' : 'rx-R9MX-l433cb',                    'target_D' : 'RX_R9MX_868_L433CB',
         'package' : 'ux',
-        'extra_D_list' : ['MLRS_FEATURE_ELRS_BOOTLOADER'],
+        'extra_D_list' : ['TLRS_FEATURE_ELRS_BOOTLOADER'],
         'appendix' : '-elrs-bl',
     },{
         'target' : 'rx-R9MLitePro-v15-f303cc',          'target_D' : 'RX_R9MLITEPRO_F303CC',
@@ -1018,7 +1018,7 @@ TLIST = [
         'extra_D_list' : [], 'appendix' : '',
     },{
         'target' : 'tx-R9M-f103c8',                     'target_D' : 'TX_R9M_868_F103C8',
-        'extra_D_list' : ['MLRS_FEATURE_ELRS_BOOTLOADER'],
+        'extra_D_list' : ['TLRS_FEATURE_ELRS_BOOTLOADER'],
         'appendix' : '-elrs-bl',
     },{
 
@@ -1045,19 +1045,19 @@ TLIST = [
     },{
 #-- rx E77 MBL
         'target' : 'rx-E77-MBLKit-wle5cc',              'target_D' : 'RX_E77_MBLKIT_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_868_MHZ','MLRS_FEATURE_915_MHZ_FCC'],
+        'extra_D_list' : ['TLRS_FEATURE_868_MHZ','TLRS_FEATURE_915_MHZ_FCC'],
         'appendix' : '-900-tcxo',
     },{
         'target' : 'rx-E77-MBLKit-wle5cc',              'target_D' : 'RX_E77_MBLKIT_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_433_MHZ'],
+        'extra_D_list' : ['TLRS_FEATURE_433_MHZ'],
         'appendix' : '-400-tcxo',
     },{
         'target' : 'rx-E77-MBLKit-wle5cc',              'target_D' : 'RX_E77_MBLKIT_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_868_MHZ','MLRS_FEATURE_915_MHZ_FCC','MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_868_MHZ','TLRS_FEATURE_915_MHZ_FCC','TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-900-xtal',
     },{
         'target' : 'rx-E77-MBLKit-wle5cc',              'target_D' : 'RX_E77_MBLKIT_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_433_MHZ','MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_433_MHZ','TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-400-xtal',
     },{
 
@@ -1087,54 +1087,54 @@ TLIST = [
     },{
 #-- tx E77 MBL
         'target' : 'tx-E77-MBLKit-wle5cc',              'target_D' : 'TX_E77_MBLKIT_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_868_MHZ','MLRS_FEATURE_915_MHZ_FCC'],
+        'extra_D_list' : ['TLRS_FEATURE_868_MHZ','TLRS_FEATURE_915_MHZ_FCC'],
         'appendix' : '-900-tcxo',
     },{
         'target' : 'tx-E77-MBLKit-wle5cc',              'target_D' : 'TX_E77_MBLKIT_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_433_MHZ'],
+        'extra_D_list' : ['TLRS_FEATURE_433_MHZ'],
         'appendix' : '-400-tcxo',
     },{
         'target' : 'tx-E77-MBLKit-wle5cc',              'target_D' : 'TX_E77_MBLKIT_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_868_MHZ','MLRS_FEATURE_915_MHZ_FCC','MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_868_MHZ','TLRS_FEATURE_915_MHZ_FCC','TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-900-xtal',
     },{
         'target' : 'tx-E77-MBLKit-wle5cc',              'target_D' : 'TX_E77_MBLKIT_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_433_MHZ','MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_433_MHZ','TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-400-xtal',
     },{
 
 #-- rx easytosolder E77 E22
         'target' : 'rx-easysolder-E77-E22-dual-wle5cc', 'target_D' : 'RX_DIY_E77_E22_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_NO_DIVERSITY'],
+        'extra_D_list' : ['TLRS_FEATURE_NO_DIVERSITY'],
         'appendix' : '-tcxo',
     },{
         'target' : 'rx-easysolder-E77-E22-dual-wle5cc', 'target_D' : 'RX_DIY_E77_E22_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_DIVERSITY'],
+        'extra_D_list' : ['TLRS_FEATURE_DIVERSITY'],
         'appendix' : '-diversity-tcxo',
     },{
         'target' : 'rx-easysolder-E77-E22-dual-wle5cc', 'target_D' : 'RX_DIY_E77_E22_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_NO_DIVERSITY','MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_NO_DIVERSITY','TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-xtal',
     },{
         'target' : 'rx-easysolder-E77-E22-dual-wle5cc', 'target_D' : 'RX_DIY_E77_E22_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_DIVERSITY','MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_DIVERSITY','TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-diversity-xtal',
     },{
 #-- tx easytosolder E77 E22
         'target' : 'tx-easysolder-E77-E22-dual-wle5cc', 'target_D' : 'TX_DIY_E77_E22_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_NO_DIVERSITY'],
+        'extra_D_list' : ['TLRS_FEATURE_NO_DIVERSITY'],
         'appendix' : '-tcxo',
     },{
         'target' : 'tx-easysolder-E77-E22-dual-wle5cc', 'target_D' : 'TX_DIY_E77_E22_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_DIVERSITY'],
+        'extra_D_list' : ['TLRS_FEATURE_DIVERSITY'],
         'appendix' : '-diversity-tcxo',
     },{
         'target' : 'tx-easysolder-E77-E22-dual-wle5cc', 'target_D' : 'TX_DIY_E77_E22_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_NO_DIVERSITY','MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_NO_DIVERSITY','TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-xtal',
     },{
         'target' : 'tx-easysolder-E77-E22-dual-wle5cc', 'target_D' : 'TX_DIY_E77_E22_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_DIVERSITY','MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_DIVERSITY','TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-diversity-xtal',
     },{
 #-- easytosolder E77 E28/E22 dualband
@@ -1143,7 +1143,7 @@ TLIST = [
         'appendix' : '-tcxo',
     },{
         'target' : 'rx-easysolder-E77-E28-dualband-wle5cc', 'target_D' : 'RX_DIY_E77_E28_DUALBAND_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-xtal',
     },{
         'target' : 'rx-easysolder-E77-E22-dual-wle5cc', 'target_D' : 'RX_DIY_E77_E22_DUALBAND_WLE5CC',
@@ -1151,7 +1151,7 @@ TLIST = [
         'appendix' : '-dualband-tcxo',
     },{
         'target' : 'rx-easysolder-E77-E22-dual-wle5cc', 'target_D' : 'RX_DIY_E77_E22_DUALBAND_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-dualband-xtal',
 
     },{
@@ -1160,7 +1160,7 @@ TLIST = [
         'appendix' : '-tcxo',
     },{
         'target' : 'tx-easysolder-E77-E28-dualband-wle5cc', 'target_D' : 'TX_DIY_E77_E28_DUALBAND_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-xtal',
 
     },{
@@ -1169,7 +1169,7 @@ TLIST = [
         'appendix' : '-dualband-tcxo',
     },{
         'target' : 'tx-easysolder-E77-E22-dual-wle5cc', 'target_D' : 'TX_DIY_E77_E22_DUALBAND_WLE5CC',
-        'extra_D_list' : ['MLRS_FEATURE_E77_XTAL'],
+        'extra_D_list' : ['TLRS_FEATURE_E77_XTAL'],
         'appendix' : '-dualband-xtal',
 
     }
@@ -1215,11 +1215,11 @@ def mlrs_create_targetlist(appendix, extra_D_list):
 
 def mlrs_copy_all_hex_etc():
     print('copying .hex files')
-    firmwarepath = os.path.join(MLRS_BUILD_DIR,'firmware')
+    firmwarepath = os.path.join(BUILD_DIR,'firmware')
     create_clean_dir(firmwarepath)
-    for path, subdirs, files in os.walk(MLRS_BUILD_DIR):
+    for path, subdirs, files in os.walk(BUILD_DIR):
         for file in files:
-            if os.path.relpath(path, MLRS_BUILD_DIR).split(os.sep)[0] == 'firmware': # TetherLRS: the tree itself sits in firmware/
+            if os.path.relpath(path, BUILD_DIR).split(os.sep)[0] == 'firmware': # TetherLRS: the tree itself sits in firmware/
                 continue
             if os.path.splitext(file)[1] == '.hex':
                 shutil.copy(os.path.join(path,file), os.path.join(firmwarepath,file))
@@ -1259,7 +1259,7 @@ if __name__ == "__main__":
     else:
         VERSIONONLYSTR = cmdline_version
 
-    create_clean_dir(MLRS_BUILD_DIR)
+    create_clean_dir(BUILD_DIR)
 
     targetlist = mlrs_create_targetlist('-'+VERSIONONLYSTR+BRANCHSTR+HASHSTR, [])
 

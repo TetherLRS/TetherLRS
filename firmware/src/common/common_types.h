@@ -107,7 +107,6 @@ class tInternalDacBase
     virtual void Init(void) = 0;
     virtual void put_channel1(uint16_t value) {}
     virtual void put_channel2(uint16_t value) {}
-    virtual void put_channel12(uint16_t value1, uint16_t value2) {}
 };
 
 
@@ -137,18 +136,15 @@ int8_t rssi_i8_from_u7(uint8_t rssi_u7);
 uint8_t rssi_i8_to_ap(int8_t rssi_i8);
 uint8_t rssi_i8_to_mavradio(int8_t rssi_i8, bool connected);
 
-//-- CRSF
 
-uint8_t crsf_cvt_power(int8_t power_dbm);
-uint8_t crsf_cvt_mode(uint8_t mode);
-uint8_t crsf_cvt_fps(uint8_t mode);
-uint8_t crsf_cvt_rssi_rx(int8_t rssi_i8);
-uint8_t crsf_cvt_rssi_tx(int8_t rssi_i8);
-uint8_t crsf_cvt_rssi_percent(int8_t rssi_i8, int16_t receiver_sensitivity_dbm);
+//-- MSP
 
-#define CRSF_CRC8_INIT  0
-uint8_t crsf_crc8_calc(uint8_t crc, uint8_t data);
-uint8_t crsf_crc8_update(uint8_t crc, const void* buf, uint16_t len);
+uint8_t msp_rssi_positive(int8_t rssi_i8);
+uint8_t msp_rssi_percent(int8_t rssi_i8, int16_t receiver_sensitivity_dbm);
+
+#define CRC8_DVB_S2_INIT  0
+uint8_t crc8_dvb_s2_calc(uint8_t crc, uint8_t data);
+uint8_t crc8_dvb_s2_update(uint8_t crc, const void* buf, uint16_t len);
 
 
 //-- DroneCAN

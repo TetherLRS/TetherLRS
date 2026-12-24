@@ -128,7 +128,7 @@ void SystemClock_Config(void)
   /** Initializes the CPU, AHB and APB buses clocks
   */
   RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
-#ifdef MLRS_FEATURE_E77_XTAL
+#ifdef TLRS_FEATURE_E77_XTAL
   RCC_OscInitStruct.HSEState = RCC_HSE_ON;
 #else
   RCC_OscInitStruct.HSEState = RCC_HSE_BYPASS_PWR;
@@ -175,7 +175,7 @@ static void MX_GPIO_Init(void)
 
   /* GPIO Ports Clock Enable */
   LL_AHB2_GRP1_EnableClock(LL_AHB2_GRP1_PERIPH_GPIOA);
-#ifndef MLRS_FEATURE_E77_XTAL
+#ifndef TLRS_FEATURE_E77_XTAL
   LL_AHB2_GRP1_EnableClock(LL_AHB2_GRP1_PERIPH_GPIOB);
 #endif
 

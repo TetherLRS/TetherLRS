@@ -107,7 +107,6 @@
 #include "../modules/stm32ll-lib/src/stdstm32-i2c.h"
 #endif
 #include "../common/hal/timer.h"
-#include "clock_tx.h"
 
 #endif //#if defined ESP8266 || defined ESP32
 
@@ -142,8 +141,6 @@ tTxTasks tasks;
 
 #include "mavlink_interface_tx.h"
 tTxMavlink mavlink;
-
-uint8_t mavlink_vehicle_state(void) { return mavlink.VehicleState(); }
 
 #include "msp_interface_tx.h"
 tTxMsp msp;

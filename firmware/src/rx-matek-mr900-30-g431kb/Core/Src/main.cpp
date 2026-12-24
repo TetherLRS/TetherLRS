@@ -129,13 +129,13 @@ void SystemClock_Config(void)
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
   RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
   RCC_OscInitStruct.PLL.PLLM = RCC_PLLM_DIV2;
-#ifndef MLRS_FEATURE_CAN
+#ifndef TLRS_FEATURE_CAN
   RCC_OscInitStruct.PLL.PLLN = 85;
 #else  
   RCC_OscInitStruct.PLL.PLLN = PLL_PLLN; // 85; for our normal setting
 #endif
   RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV2;
-#ifndef MLRS_FEATURE_CAN
+#ifndef TLRS_FEATURE_CAN
   RCC_OscInitStruct.PLL.PLLQ = RCC_PLLQ_DIV2;
 #else  
   RCC_OscInitStruct.PLL.PLLQ = PLL_PLLQ; // RCC_PLLQ_DIV2; for our normal setting

@@ -20,8 +20,8 @@ import re
 import sys
 
 
-mLRSProjectdirectory = os.path.dirname(os.path.abspath(__file__))
-mLRSdirectory = os.path.join(mLRSProjectdirectory,'src')
+projectdirectory = os.path.dirname(os.path.abspath(__file__))
+sourcedirectory = os.path.join(projectdirectory,'src')
 
 python_cmd = '' # 'python' or 'python3' depending on installation
 silent = False
@@ -74,7 +74,7 @@ def copy_st_drivers():
     print('----------------------------------------')
     print(' run run_copy_st_drivers.py')
     print('----------------------------------------')
-    os.chdir(os.path.join(mLRSProjectdirectory,'tools'))
+    os.chdir(os.path.join(projectdirectory,'tools'))
     os_system([python_cmd, os.path.join('.' , 'run_copy_st_drivers.py'), '-silent'])
     print('# DONE #')
 
@@ -83,7 +83,7 @@ def generate_mavlink_c_library():
     print('----------------------------------------')
     print(' run fmav_generate_c_library.py')
     print('----------------------------------------')
-    os.chdir(os.path.join(mLRSdirectory,'common','mavlink'))
+    os.chdir(os.path.join(sourcedirectory,'common','mavlink'))
     os_system([python_cmd, os.path.join('.','fmav_generate_c_library.py')])
     print('# DONE #')
 
@@ -92,7 +92,7 @@ def generate_dronecan_c_library():
     print('----------------------------------------')
     print(' run dronecan_generate_c_library.py')
     print('----------------------------------------')
-    os.chdir(os.path.join(mLRSdirectory,'common','dronecan'))
+    os.chdir(os.path.join(sourcedirectory,'common','dronecan'))
     os_system([python_cmd, os.path.join('.','dronecan_generate_c_library.py'), '-np'])
     print('# DONE #')
 

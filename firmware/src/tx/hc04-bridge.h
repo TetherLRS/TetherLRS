@@ -199,7 +199,7 @@ void tTxHc04Bridge::hc04_configure(char* const ok_device_name)
 uint8_t s[HC04_CMDRES_LEN+2];
 uint8_t len;
 
-    // ok_device_name looks like "OK+NAME=Matek-mLRS-xxxxx BT"
+    // ok_device_name looks like "OK+NAME=Matek-TLRS-xxxxx BT"
     // so to set we simply change the first two chars to "AT"
     // we can do this as we don't need ok_device_name anymore
     ok_device_name[0] = 'A';
@@ -253,7 +253,7 @@ uint8_t len;
     mcu_uid(uid);
     uint16_t device_id = 0;
     for (uint8_t i = 0; i < STM32_MCU_UID_LEN - 1; i++) device_id += uid[i] + ((uint16_t)uid[i + 1] << 8);
-    strcpy(ok_device_name, "OK+NAME=Matek-mLRS-");
+    strcpy(ok_device_name, "OK+NAME=Matek-TLRS-");
     strcat(ok_device_name, u16toBCD_s(device_id));
     strcat(ok_device_name, "-BT");
 
