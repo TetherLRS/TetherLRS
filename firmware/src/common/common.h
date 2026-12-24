@@ -106,6 +106,9 @@ class tUsbPort : public tSerialBase
     void InitOnce(void) override { usb_init(); }
     bool full(void) override { return usb_tx_full(); }
     void putbuf(uint8_t* const buf, uint16_t len) override { usb_putbuf(buf, len); }
+#ifdef ESP32
+    uint16_t tx_room(void) override { return usb_tx_room(); }
+#endif
     bool available(void) override { return usb_rx_available(); }
     char getc(void) override { return usb_getc(); }
     void flush(void) override { usb_flush(); }

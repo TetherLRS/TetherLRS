@@ -16,15 +16,25 @@ void usb_init(void)
 }
 
 
-IRAM_ATTR void usb_putbuf(uint8_t* const buf, uint16_t len)
+// with a host that does not read the core's write() waits for ever once the queue is full, whatever the timeout; with
+// none it has to be called, it drops the oldest bytes and finds the host when there is one
+uint16_t usb_tx_room(void)
 {
-    USBSerial.write(buf, len);
+    return (USBSerial) ? USBSerial.availableForWrite() : UINT16_MAX;
+}
+
+
+void usb_putbuf(uint8_t* const buf, uint16_t len)
+{
+    uint16_t room = usb_tx_room();
+    if (len > room) len = room;
+    if (len) USBSerial.write(buf, len);
 }
 
 
 IRAM_ATTR uint8_t usb_tx_full(void)
 {
-    return (USBSerial.availableForWrite() == 0) ? 1 : 0;
+    return (usb_tx_room() == 0) ? 1 : 0;
 }
 
 
