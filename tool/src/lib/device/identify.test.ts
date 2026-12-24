@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DemoSerialPort } from '../serial/demo-port';
-import { identifyTx } from './identify';
+import { ReceiverPort } from '../serial/test-receiver';
+import { identifyTx, recognise } from './identify';
 
 // a port where nothing answers, as an adapter with no radio behind it
 class SilentPort {
@@ -31,5 +32,21 @@ describe('recognising a TetherLRS Tx on a port', () => {
     const port = new SilentPort();
     expect(await identifyTx(port as unknown as SerialPort, 230400)).toBeUndefined();
     expect(port.opens).toEqual([230400, 115200, 57600]);
+  }, 20000);
+
+  it('a receiver in transparent mode, which says nothing on its own, is asked and gets no "+++"', async () => {
+    const port = new ReceiverPort(20000);
+    expect(await recognise(port as unknown as SerialPort)).toEqual({ role: 'Rx' });
+    expect(port.other).toBe(0);
+  }, 10000);
+
+  it('a receiver where a Tx was the last time is found too', async () => {
+    expect(await recognise(new ReceiverPort(20000) as unknown as SerialPort, 115200)).toEqual({ role: 'Rx' });
+  }, 20000);
+
+  it('a port with nothing behind it is given up before the page stops waiting', async () => {
+    const start = performance.now();
+    expect(await recognise(new SilentPort() as unknown as SerialPort)).toBeUndefined();
+    expect(performance.now() - start).toBeLessThan(14000);
   }, 20000);
 });

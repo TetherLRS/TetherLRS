@@ -24,13 +24,18 @@ export async function recogniseRadio(key: string, port: SerialPort, firstBaud?: 
 
 type Recognised = ({ role: 'Tx' } & Identity) | { role: 'Rx' } | undefined;
 
-// a TetherLRS radio of either kind: listening first (its Tx sends a HEARTBEAT every second, a receiver RADIO_STATUS),
-// so a receiver gets only the MAVLink question that confirms it and no "+++" at rates it does not use
-async function recognise(port: SerialPort, firstBaud?: number): Promise<Recognised> {
+// a TetherLRS radio of either kind: listening first (its Tx sends a HEARTBEAT every second, a receiver RADIO_STATUS,
+// both only with MAVLink), so a receiver gets only the MAVLink question that confirms it and no "+++" at rates it does
+// not use. In transparent mode both are silent: the question first then, unless the port had a Tx before
+export async function recognise(port: SerialPort, firstBaud?: number): Promise<Recognised> {
   const heard = await listen(port, 115200, 1500).catch(() => [] as number[]);
-  if (heard.includes(RADIO_STATUS) && !heard.includes(HEARTBEAT) && (await probeReceiver(port, 115200))) return { role: 'Rx' };
-  const tx = await identifyTx(port, heard.includes(HEARTBEAT) ? 115200 : firstBaud);
-  return tx ? { role: 'Tx', ...tx } : undefined;
+  const isTx = heard.includes(HEARTBEAT);
+  const asRx = () => probeReceiver(port, 115200, 2);
+  const rxFirst = !isTx && (heard.includes(RADIO_STATUS) || !firstBaud);
+  if (rxFirst && (await asRx())) return { role: 'Rx' };
+  const tx = await identifyTx(port, isTx ? 115200 : firstBaud);
+  if (tx) return { role: 'Tx', ...tx };
+  return !isTx && !rxFirst && (await asRx()) ? { role: 'Rx' } : undefined;
 }
 
 export async function identifyTx(port: SerialPort, firstBaud?: number): Promise<Identity | undefined> {

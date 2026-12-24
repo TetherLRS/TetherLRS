@@ -133,8 +133,14 @@ class App {
     this.error = '';
     const rx = entry.kind === 'tlrs-rx';
     // a remembered baud rate first, then SiK's 57600 and the others
-    const bauds = this.baud ? [this.baud] : rx ? RX_BAUDS : [...new Set([entry.known?.baud ?? TX_BAUDS[0], ...TX_BAUDS])];
-    for (const baud of bauds) {
+    const txBauds = this.baud ? [this.baud] : [...new Set([entry.known?.baud ?? TX_BAUDS[0], ...TX_BAUDS])];
+    const rxBauds = this.baud ? [this.baud] : RX_BAUDS;
+    const tries = [
+      ...(rx ? [] : txBauds.map((baud) => ({ baud, asRx: false }))),
+      // also behind an adapter that told nothing: a receiver in transparent mode does not say what it is
+      ...(rx || entry.kind === 'adapter' ? rxBauds.map((baud) => ({ baud, asRx: true })) : []),
+    ];
+    for (const { baud, asRx } of tries) {
       this.status = `Trying ${entry.label} at ${baud} baud…`;
       const link = new DeviceLink(entry.port);
       try {
@@ -145,7 +151,7 @@ class App {
         this.status = '';
         return;
       }
-      const tx = rx ? new RxSession(link) : new TxSession(link);
+      const tx = asRx ? new RxSession(link) : new TxSession(link);
       if (await tx.enterCommandMode()) {
         this.link = link;
         this.tx = tx;
@@ -176,7 +182,7 @@ class App {
     this.status = '';
     this.error = rx
       ? 'The receiver did not open its settings. It does only while it hears no Tx: switch its Tx off, then Connect.'
-      : 'No TetherLRS Tx answered on this port.';
+      : 'No TetherLRS radio answered on this port. A receiver does only while it hears no Tx: switch its Tx off, then Connect.';
   }
 
   async disconnect(): Promise<void> {

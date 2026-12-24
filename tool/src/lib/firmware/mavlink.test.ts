@@ -1,40 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { ReceiverPort } from '../serial/test-receiver';
 import { commandLong, findAcks, HEARTBEAT, probeReceiver, RADIO_STATUS, radioMessages, RXCLI_ANSWER, RXCLI_CMD, rxCliUnlock, versionText, x25 } from './mavlink';
-
-// a receiver behind a port: its COMMAND_ACKs to the questions, from 2.0 on to the one for its version too
-class ReceiverPort {
-  readable: ReadableStream<Uint8Array> | null = null;
-  writable: WritableStream<Uint8Array> | null = null;
-  asked: number[] = [];
-  constructor(private version?: number) {}
-  async open() {
-    let out: ReadableStreamDefaultController<Uint8Array>;
-    this.readable = new ReadableStream<Uint8Array>({ start: (c) => void (out = c) });
-    this.writable = new WritableStream<Uint8Array>({
-      write: (f) => {
-        const v = new DataView(f.buffer, f.byteOffset);
-        if (f[0] !== 0xfd || f.length !== 45) return;
-        const command = v.getUint16(38, true);
-        this.asked.push(command);
-        if (command === 246) out.enqueue(ack(command, 1234322));
-        if (command === RXCLI_CMD && v.getFloat32(22, true) === 86 && this.version) out.enqueue(ack(command, this.version));
-      },
-    });
-  }
-  async close() {
-    this.readable = this.writable = null;
-  }
-}
-
-function ack(command: number, param2: number): Uint8Array {
-  const p = new Uint8Array(10);
-  const v = new DataView(p.buffer);
-  v.setUint16(0, command, true);
-  v.setInt32(4, param2, true);
-  const body = new Uint8Array([p.length, 0, 0, 0, 51, 68, 77, 0, 0, ...p]);
-  const crc = x25(new Uint8Array([143]), x25(body));
-  return new Uint8Array([0xfd, ...body, crc & 0xff, crc >> 8]);
-}
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
