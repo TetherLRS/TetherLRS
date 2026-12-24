@@ -2,6 +2,7 @@
   import { app } from '$lib/app.svelte';
   import { DURATIONS, RATES } from '$lib/device/benchmark';
   import Hint from './Hint.svelte';
+  import Icon from './Icon.svelte';
 
   // the loopback test on the Link page: the receiver sends back up what came down, the tool counts
   let seconds = $state(10);
@@ -9,54 +10,73 @@
 
   const b = $derived(app.bench);
   const p = $derived(b.result ?? b.progress);
-  const pct = $derived(b.running && b.progress ? Math.min(100, Math.round((b.progress.elapsedMs / (seconds * 1000)) * 100)) : 0);
-  const canRun = $derived(app.state === 'connected' && !!app.version?.rxConnected && !app.version?.onlyRx);
-  const fmt = (n: number | undefined, unit: string) => (n === undefined ? '–' : `${n} ${unit}`);
+  const pct = $derived(b.running && b.progress ? Math.min(100, (b.progress.elapsedMs / (seconds * 1000)) * 100) : 0);
+  const linked = $derived(!!app.version?.rxConnected);
+  const canRun = $derived(app.state === 'connected' && linked && !app.version?.onlyRx);
+  const others = $derived(app.receivers.filter((r) => r.connected && !r.selected).length > 0);
+  const tested = $derived(app.receivers.find((r) => r.selected)?.title);
+
+  const back = $derived(p?.sent ? Math.min(100, (p.received / p.sent) * 100) : 0);
+  const missing = $derived([p?.lost ? `${p.lost} B lost` : '', p?.errors ? `${p.errors} B out of place` : ''].filter(Boolean).join(', '));
+  const bps = $derived(b.result?.receivedBps ?? (p && p.elapsedMs > 500 ? Math.round((p.received / p.elapsedMs) * 1000) : undefined));
+  const verdict = $derived.by(() => {
+    if (!b.result) return undefined;
+    if (!b.result.received) return { kind: 'err', icon: 'warning', text: 'Nothing came back: is the receiver still connected?' };
+    if (!missing && back > 99.9) return { kind: 'ok', icon: 'check', text: 'Everything came back, in order' };
+    return { kind: 'warn', icon: 'warning', text: 'Some of it did not come back: try a lower rate, or a faster speed of the link' };
+  });
 </script>
 
 <section class="card bench">
   <header>
-    <h2>Loopback test<Hint text="The receiver's serial port stays quiet while it runs: the data comes back up the link instead, and the tool counts what comes back, what is lost and the round trip." /></h2>
+    <h2>Loopback test<Hint text="How much the link carries: the tool sends test data, the receiver sends it back up instead of out of its serial port, and the tool counts what comes back, what is missing and how long the round trip takes." /></h2>
+    <div class="actions">
+      {#if b.running}
+        <span class="caption">Sending {rate} B/s</span>
+        <button class="btn" onclick={() => app.stopBenchmark()}>Stop</button>
+      {:else}
+        {#if !linked}<span class="caption">Needs a connected receiver</span>{/if}
+        <select bind:value={rate} disabled={!canRun} aria-label="Bytes a second">
+          {#each RATES as r}<option value={r}>{r} B/s</option>{/each}
+        </select>
+        <select bind:value={seconds} disabled={!canRun} aria-label="For how long">
+          {#each DURATIONS as d}<option value={d}>for {d} s</option>{/each}
+        </select>
+        <button class="btn accent" onclick={() => app.startBenchmark({ seconds, rateBps: rate })} disabled={!canRun}>{tested ? `Test ${tested}` : 'Start'}</button>
+      {/if}
+    </div>
   </header>
-  <div class="controls">
-    <label><span class="caption">For</span>
-      <select bind:value={seconds} disabled={b.running}>
-        {#each DURATIONS as d}<option value={d}>{d} s</option>{/each}
-      </select>
-    </label>
-    <label><span class="caption">Feeding</span>
-      <select bind:value={rate} disabled={b.running}>
-        {#each RATES as r}<option value={r}>{r} B/s</option>{/each}
-      </select>
-    </label>
-    {#if b.running}
-      <button class="btn" onclick={() => app.stopBenchmark()}>Stop</button>
-    {:else}
-      <button class="btn accent" onclick={() => app.startBenchmark({ seconds, rateBps: rate })} disabled={!canRun}>Start</button>
-    {/if}
-  </div>
-  {#if b.running}
-    <div class="bar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100"><div style="width: {pct}%"></div></div>
+
+  {#if others}
+    <p class="caption">The other receivers put the test data out of their serial ports meanwhile, and what they send counts as out of place: best with only this one powered.</p>
   {/if}
   {#if b.error}
-    <p class="caption err">{b.error}</p>
+    <p class="caption err">Loopback test: {b.error}</p>
   {/if}
+
   {#if p}
-    <dl>
-      <div><dt class="caption">Sent</dt><dd>{p.sent} B{#if b.result}{' · '}{b.result.sentBps} B/s{/if}</dd></div>
-      <div><dt class="caption">Back</dt><dd>{p.received} B{#if b.result}{' · '}{b.result.receivedBps} B/s{/if}</dd></div>
-      <div><dt class="caption">Lost</dt><dd>{p.lost} B</dd></div>
-      <div><dt class="caption">Out of place</dt><dd>{p.errors} B</dd></div>
-      <div><dt class="caption">Round trip</dt><dd>{fmt(p.rttMs === undefined ? undefined : Math.round(p.rttMs), 'ms')}</dd></div>
-    </dl>
-    {#if b.result}
-      <p class="caption">
-        {#if b.result.received === 0}Nothing came back: is the receiver connected, and on this Tx?{:else if b.result.lost + b.result.errors === 0}Everything came back in order.{:else}The link or the receiver's buffer dropped some: feed less, or use a faster air mode.{/if}
-      </p>
+    {#if b.running}
+      <div class="bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin="0" aria-valuemax="100"><div style="width: {pct}%"></div></div>
+    {:else if verdict}
+      <p class="verdict {verdict.kind}"><Icon name={verdict.icon} size={18} /><span>{verdict.text}</span></p>
     {/if}
-  {/if}
-  {#if app.version && !app.version.rxConnected && !app.version.onlyRx}
-    <p class="caption">Needs a connected receiver.</p>
+    <div class="figures">
+      <div>
+        <span class="caption">Came back</span>
+        <span class="figure">{back > 99.9 ? 100 : back.toFixed(1)}<small>%</small></span>
+        <span class="caption">{p.received} of {p.sent} B{missing ? `, ${missing}` : ''}</span>
+      </div>
+      <div>
+        <span class="caption">Speed</span>
+        <span class="figure">{bps ?? '–'}<small>B/s</small></span>
+        <span class="caption">down and up at once</span>
+      </div>
+      <div>
+        <span class="caption">Round trip</span>
+        <span class="figure">{p.rttMs === undefined ? '–' : Math.round(p.rttMs)}<small>ms</small></span>
+        <span class="caption">to the receiver and back</span>
+      </div>
+    </div>
   {/if}
 </section>
 
@@ -67,21 +87,18 @@
     gap: var(--space-3);
     padding: var(--space-4) var(--space-5);
   }
-  header {
+  header,
+  .actions {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .controls {
-    display: flex;
-    align-items: end;
-    gap: var(--space-3);
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
     flex-wrap: wrap;
   }
-  .controls label {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+  header {
+    justify-content: space-between;
+  }
+  p {
+    margin: 0;
   }
   .bar {
     height: 4px;
@@ -94,23 +111,42 @@
     background: var(--accent);
     transition: width 0.2s;
   }
-  dl {
+  .verdict {
     display: flex;
-    gap: var(--space-5);
-    flex-wrap: wrap;
-    margin: 0;
+    align-items: center;
+    gap: var(--space-2);
   }
-  dl div {
+  .verdict.ok :global(svg) {
+    color: var(--ok);
+  }
+  .verdict.warn :global(svg) {
+    color: var(--warn);
+  }
+  .verdict.err :global(svg),
+  .err.caption {
+    color: var(--err);
+  }
+  .figures {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: var(--space-3) var(--space-5);
+  }
+  .figures > div {
     display: flex;
     flex-direction: column;
+    gap: 2px;
   }
-  dd {
-    margin: 0;
+  .figure {
+    font-family: var(--font-display);
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
-  p {
-    margin: 0;
-  }
-  .err {
-    color: var(--err);
+  small {
+    margin-left: var(--space-1);
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--text-2);
   }
 </style>
