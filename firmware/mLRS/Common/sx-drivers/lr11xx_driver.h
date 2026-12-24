@@ -448,7 +448,7 @@ class Lr11xxDriver : public Lr11xxDriverCommon
 
     void WaitOnBusy(void) override
     {
-        while (sx_busy_read()) { __NOP(); };
+        sx_wait_on_busy<sx_busy_read>();
     }
 
     void SpiSelect(void) override
@@ -571,7 +571,7 @@ class Lr11xxDriver2 : public Lr11xxDriverCommon
 
     void WaitOnBusy(void) override
     {
-        while (sx2_busy_read()) { __NOP(); };
+        sx_wait_on_busy<sx2_busy_read>();
     }
 
     void SpiSelect(void) override

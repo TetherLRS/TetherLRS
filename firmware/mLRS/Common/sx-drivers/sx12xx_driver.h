@@ -12,6 +12,7 @@
 
 
 #include "../hal/hal.h"
+#include "sx_busy.h"
 
 
 #ifdef DEVICE_HAS_I2C_DAC

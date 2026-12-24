@@ -97,6 +97,10 @@ void tPowerupCounter::Init(void)
         return;
     }
     powerup_counter_signature = POWERUPCNT_SIGNATURE_B;
+    if (LL_RCC_IsActiveFlag_SFTRST()) { // the firmware restarted itself, see sx_busy.h; a power-up clears the flag
+        powerup_do = false;
+        return;
+    }
 
     // search for current adr to look at
     cur_adr = 0;
