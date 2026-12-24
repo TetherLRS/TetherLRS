@@ -18,7 +18,7 @@
 
   const back = $derived(p?.sent ? Math.min(100, (p.received / p.sent) * 100) : 0);
   const missing = $derived([p?.lost ? `${p.lost} B lost` : '', p?.errors ? `${p.errors} B out of place` : ''].filter(Boolean).join(', '));
-  const bps = $derived(b.result?.receivedBps ?? (p && p.elapsedMs > 500 ? Math.round((p.received / p.elapsedMs) * 1000) : undefined));
+  const bps = $derived(b.result?.receivedBps ?? (p && p.elapsedMs > 500 ? Math.round((p.received / Math.min(p.elapsedMs, seconds * 1000)) * 1000) : undefined)); // the wait for the tail is not feeding time
   const verdict = $derived.by(() => {
     if (!b.result) return undefined;
     if (!b.result.received) return { kind: 'err', icon: 'warning', text: 'Nothing came back: is the receiver still connected?' };
@@ -32,7 +32,7 @@
     <h2>Loopback test<Hint text="How much the link carries: the tool sends test data, the receiver sends it back up instead of out of its serial port, and the tool counts what comes back, what is missing and how long the round trip takes." /></h2>
     <div class="actions">
       {#if b.running}
-        <span class="caption">Sending {rate} B/s</span>
+        <span class="caption">{pct < 100 ? `Sending ${rate} B/s` : 'Waiting for the last of it'}</span>
         <button class="btn" onclick={() => app.stopBenchmark()}>Stop</button>
       {:else}
         {#if !linked}<span class="caption">Needs a connected receiver</span>{/if}

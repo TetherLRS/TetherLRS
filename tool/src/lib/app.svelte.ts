@@ -115,6 +115,7 @@ class App {
   private link?: DeviceLink;
   private tx?: TxSession;
   private queue: Promise<unknown> = Promise.resolve();
+  private talking?: Promise<unknown>; // the conversation going on now
   private saving = false; // a save waits in the queue: the option prefetch queued before it steps aside
   private keepAlive?: ReturnType<typeof setInterval>;
 
@@ -123,7 +124,10 @@ class App {
     // a stats stream being stopped still writes and reads the port: the CLI waits until it is done
     const go = async () => {
       await this.statsMoving;
-      return fn();
+      const talk = fn();
+      const over = talk.then(() => {}, () => {}).then(() => { if (this.talking === over) this.talking = undefined; });
+      this.talking = over;
+      return talk;
     };
     const run = this.queue.then(go, go);
     this.queue = run.catch(() => undefined);
@@ -199,7 +203,7 @@ class App {
         this.state = 'busy'; // connected only once version and parameters are read: nothing else may use the CLI before
         this.status = `Connected to ${entry.label} at ${baud} baud`;
         try {
-          await this.refresh();
+          await this.exclusive(() => this.refresh());
           this.rxNames = loadNames(this.radioKey);
         } finally {
           this.state = 'connected';
@@ -718,7 +722,10 @@ class App {
     this.statsWanted = on && !this.version?.onlyRx && !this.binding && !this.scan.running && !this.rxUpdate.running;
     this.statsMoving ??= (async () => {
       while (this.tx && this.streaming !== this.statsWanted) {
-        if (this.statsWanted) {
+        if (this.statsWanted && this.talking) {
+          await this.talking; // a page opened meanwhile: its stream would run into the answers
+          this.statsWanted &&= !this.version?.onlyRx; // told only now
+        } else if (this.statsWanted) {
           this.stats = resumeHistory(this.stats, this.statsStopped, Date.now());
           this.streaming = true;
           await this.tx.startStats((s) => {
