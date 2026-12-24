@@ -331,6 +331,7 @@ void link_state_do(void)
 void enter_system_bootloader(void)
 {
     disp.DrawBoot();
+    safe_start_leave();
     BootLoaderInit();
 }
 

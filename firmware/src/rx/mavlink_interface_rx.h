@@ -236,6 +236,7 @@ void tRxMavlink::Do(void)
     if (cmd_ack.state == 2 && (tnow_ms - cmd_ack.texe_ms) > 1000) {
         switch (cmd_ack.command) {
         case MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN:
+            safe_start_leave();
             BootLoaderInit(); // jump to system bootloader
             break;
         case MAV_CMD_START_RX_PAIR:

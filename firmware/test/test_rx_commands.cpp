@@ -50,6 +50,7 @@ struct { uint32_t CurrKHz(uint8_t) { return 0; } } fhss;
 int8_t link_sensitivity_dbm(void) { return -100; }
 #define SAFE_START_H
 static bool safe_start_bad = false;
+static void safe_start_leave(void) {}
 static bool safe_start_supply(void) { return false; }
 #include "../src/common/event_log.h"
 

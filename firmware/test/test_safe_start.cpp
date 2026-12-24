@@ -61,6 +61,11 @@ int main(void)
     start(REASON_WDT_RST); start(REASON_WDT_RST);
     check("a restart on purpose in between starts the count again", !start(REASON_SOFT_RESTART) && !start(REASON_WDT_RST));
 
+    start(REASON_WDT_RST); start(REASON_WDT_RST);
+    safe_start_leave();
+    check("the boot loader's watchdog is no crash", !start(REASON_WDT_RST) && !safe_start_bad);
+    check("the next one is", !start(REASON_WDT_RST) && safe_start_bad);
+
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails ? 1 : 0;
 }

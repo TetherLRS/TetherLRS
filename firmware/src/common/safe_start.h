@@ -23,6 +23,7 @@
 #define SAFE_START_CNT          3
 #define SAFE_START_OK_MS        5000
 #define SAFE_START_MAGIC        0x53544152
+#define SAFE_START_LEFT         0x4C454654 // in its place: the program went to the boot loader
 
 
 extern volatile uint32_t millis32(void);
@@ -135,13 +136,23 @@ bool safe_start_bad; // this start came after a hang or a crash
 // once, at the start
 void safe_start_init(void)
 {
-    bool bad = safe_start_bad = safe_start_was_bad();
+    bool bad = safe_start_was_bad();
     safe_start_load();
+    if (safe_start.magic == SAFE_START_LEFT) bad = false; // the boot loader ends in a watchdog's reset
+    safe_start_bad = bad;
     if (!bad || safe_start.magic != SAFE_START_MAGIC) safe_start.cnt = 0;
     if (bad) safe_start.cnt++;
     safe_start.magic = SAFE_START_MAGIC;
     safe_start_store();
     watchdog_init();
+}
+
+
+// before the restart into the boot loader
+void safe_start_leave(void)
+{
+    safe_start.magic = SAFE_START_LEFT;
+    safe_start_store();
 }
 
 

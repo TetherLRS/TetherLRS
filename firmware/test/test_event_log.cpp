@@ -120,6 +120,10 @@ int main(void)
     printf("  the longest line has %u characters\n", (unsigned)longest);
     check("every line fits its buffer", longest < EVENT_TEXT_LEN);
 
+    safe_start_leave();
+    start(REASON_WDT_RST);
+    check("back from the boot loader: a restart, no hang", text_is(event_log.Counts()->num - 1, "  0.0 s: restart"));
+
     memset(rtc, 0xA5, sizeof(rtc));
     start(REASON_WDT_RST);
     check("a watchdog's restart, but nothing was kept: an update's", event_log.Counts()->num == 1 && text_is(0, "  0.0 s: first start, as after an update"));

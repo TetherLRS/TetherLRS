@@ -197,6 +197,7 @@ void tRxMsp::Do(void)
 
     // trigger bootloader after delay
     if (reboot_activate_ms && (tnow_ms - reboot_activate_ms) > 1000) {
+        safe_start_leave();
         BootLoaderInit();
     }
 }
