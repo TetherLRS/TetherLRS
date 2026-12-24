@@ -75,7 +75,7 @@ export function buildReport(r: ReportParts, phrases: string[] = []): string {
       `made:      ${day(r.at)} ${time(r.at)}`,
       `connected: ${v ? (r.port ?? 'yes') : 'no radio'}`,
       ...(v && !v.onlyRx ? [`ground:    ${v.txName}, ${v.txVersion}`] : []),
-      ...(v ? [`aircraft:  ${v.rxConnected ? `${v.rxName}, ${v.rxVersion}` : 'not connected'}`] : []),
+      ...(v ? [`receiver:  ${v.rxConnected ? `${v.rxName}, ${v.rxVersion}` : 'not connected'}`] : []),
     ].join('\n'),
   ];
   for (const a of r.answers) parts.push(`== ${a.command}\n${a.text.trimEnd()}`);

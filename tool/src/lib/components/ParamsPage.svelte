@@ -6,9 +6,12 @@
   import InfoBar from './InfoBar.svelte';
   import Icon from './Icon.svelte';
   import Hint from './Hint.svelte';
+  import ReceiverTabs from './ReceiverTabs.svelte';
 
   const visible = $derived(app.params.filter((p) => !paramHidden(p)));
   const bySection = $derived(Object.fromEntries(SECTIONS.map((s) => [s.id, visible.filter((p) => paramSection(p.name) === s.id)])));
+
+  const shownRx = $derived(app.receivers.find((r) => r.selected));
 
   // options in the background, so the lists are complete when opened
   $effect(() => {
@@ -29,12 +32,14 @@
   <InfoBar kind="warning" text="Changes are active but not stored. Saving restarts the radios if a link setting changed." />
 {/if}
 
+<ReceiverTabs />
+
 <div class="sections">
   {#each SECTIONS as s}
     {#if bySection[s.id]?.length}
       <section class="card section">
         <div class="head">
-          <h2>{s.title}{#if 'help' in s}<Hint text={s.help} />{/if}</h2>
+          <h2>{s.id === 'air' && shownRx ? `${shownRx.title} (Rx)` : s.title}{#if 'help' in s}<Hint text={s.help} />{/if}</h2>
         </div>
         {#each bySection[s.id] as p (p.name)}
           <ParamRow param={p} />

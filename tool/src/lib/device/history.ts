@@ -1,6 +1,6 @@
-// The flight record of a 2.0 ground radio (its commands "flights" and "flight N"): how the link was in each second.
+// The link history of a 2.0 ground radio (its commands "history" and "history N"): how the link was in each second.
 
-export interface Flight {
+export interface Session {
   number: number;
   seconds: number;
   lq: number; // at worst, of both ways
@@ -10,9 +10,9 @@ export interface Flight {
   now: boolean; // it goes on
 }
 
-export interface FlightRow {
+export interface SessionRow {
   s: number;
-  rssi?: number; // here, and at the aircraft; undefined without a link
+  rssi?: number; // here, and at the receiver; undefined without a link
   rxRssi?: number;
   lq: number;
   rxLq: number;
@@ -27,11 +27,11 @@ export interface FlightRow {
   receivers: number; // 0: no link
 }
 
-export interface FlightRecord {
+export interface SessionRecord {
   number: number;
   radio: string;
   version: string;
-  rows: FlightRow[];
+  rows: SessionRow[];
   events: { s: number; text: string }[];
   whole: boolean; // as many lines came as the radio says it sent
   csv: string; // as it came, for a file
@@ -41,24 +41,24 @@ export interface FlightRecord {
 const LINE = /^\s*(\d+): (\d+) s, at worst LQ (\d+) %, RSSI (-?\d+) dBm, (\d+) ms without a frame, link lost (\d+) times?(, now)?\s*$/;
 
 // the newest first; a text where the radio has none to tell of
-export function parseFlights(text: string): Flight[] | string {
-  if (/invalid cmd/.test(text)) return 'This firmware keeps no flight record: update the ground radio.';
-  if (/err: this radio keeps none/.test(text)) return 'This ground radio has no room for a flight record.';
-  const flights: Flight[] = [];
+export function parseHistory(text: string): Session[] | string {
+  if (/invalid cmd/.test(text)) return 'This firmware keeps no history: update the ground radio.';
+  if (/err: this radio keeps none/.test(text)) return 'This ground radio has no room for a history.';
+  const sessions: Session[] = [];
   for (const line of text.split('\n')) {
     const m = LINE.exec(line);
-    if (m) flights.push({ number: +m[1], seconds: +m[2], lq: +m[3], rssi: +m[4], gapMs: +m[5], losses: +m[6], now: !!m[7] });
+    if (m) sessions.push({ number: +m[1], seconds: +m[2], lq: +m[3], rssi: +m[4], gapMs: +m[5], losses: +m[6], now: !!m[7] });
   }
-  return flights.reverse();
+  return sessions.reverse();
 }
 
-export function parseFlight(text: string): FlightRecord | undefined {
+export function parseSession(text: string): SessionRecord | undefined {
   const lines = text.replace(/\r/g, '').split('\n');
-  const head = lines.map((l) => /^\s*flight (\d+), (.+), (v\d\S*)$/.exec(l)).find((m) => m);
+  const head = lines.map((l) => /^\s*session (\d+), (.+), (v\d\S*)$/.exec(l)).find((m) => m);
   const at = lines.findIndex((l) => l.startsWith('s,rssi_ground,'));
   if (!head || at < 0) return undefined;
-  const rows: FlightRow[] = [];
-  const events: FlightRecord['events'] = [];
+  const rows: SessionRow[] = [];
+  const events: SessionRecord['events'] = [];
   const kept: string[] = [];
   let whole = false;
   const num = (t: string) => (t === '' ? undefined : +t);
@@ -82,7 +82,7 @@ export function parseFlight(text: string): FlightRecord | undefined {
       mode: f[7], band: f[8], up: +f[9], down: +f[10], fresh: +f[11], gapMs: +f[12], receivers: +f[13],
     });
   }
-  const csv = [`# flight ${head[1]}, ${head[2]}, ${head[3]}`, lines[at], ...kept, ''].join('\n');
+  const csv = [`# session ${head[1]}, ${head[2]}, ${head[3]}`, lines[at], ...kept, ''].join('\n');
   return { number: +head[1], radio: head[2], version: head[3], rows, events, whole, csv };
 }
 
@@ -100,14 +100,14 @@ export function lengthText(s: number): string {
 
 //-- For the graphs
 
-// a flight ends with the link lost: of that only the beginning is shown
-export function shownRows(rows: FlightRow[]): FlightRow[] {
+// a session ends with the link lost: of that only the beginning is shown
+export function shownRows(rows: SessionRow[]): SessionRow[] {
   const last = rows.findLastIndex((r) => r.receivers > 0);
   return rows.slice(0, last + 6);
 }
 
 // from and to of the times without a link
-export function lostSpans(rows: FlightRow[]): [number, number][] {
+export function lostSpans(rows: SessionRow[]): [number, number][] {
   const out: [number, number][] = [];
   rows.forEach((r, i) => {
     if (r.receivers) return;
@@ -118,9 +118,9 @@ export function lostSpans(rows: FlightRow[]): [number, number][] {
   return out;
 }
 
-// one line per run of seconds that have a value. A long flight has more seconds than the graph has columns: of each
+// one line per run of seconds that have a value. A long session has more seconds than the graph has columns: of each
 // column the first, the least and the most are drawn, so no moment is lost
-export function flightLines(rows: FlightRow[], get: (r: FlightRow) => number | undefined, [lo, hi]: [number, number], [s0, s1]: [number, number], w: number, h: number): string[] {
+export function sessionLines(rows: SessionRow[], get: (r: SessionRow) => number | undefined, [lo, hi]: [number, number], [s0, s1]: [number, number], w: number, h: number): string[] {
   const span = Math.max(1, s1 - s0);
   const point = (s: number, v: number) => `${(((s - s0) / span) * w).toFixed(1)},${(h - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * h).toFixed(1)}`;
   const runs: { s: number; v: number }[][] = [];
@@ -163,8 +163,8 @@ export function timeMarks(s0: number, s1: number): number[] {
   return out;
 }
 
-export function rowAt(rows: FlightRow[], s: number): FlightRow | undefined {
-  let best: FlightRow | undefined;
+export function rowAt(rows: SessionRow[], s: number): SessionRow | undefined {
+  let best: SessionRow | undefined;
   for (const r of rows) if (!best || Math.abs(r.s - s) < Math.abs(best.s - s)) best = r;
   return best;
 }

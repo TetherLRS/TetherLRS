@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { flightLines, type FlightRow } from '$lib/device/flights';
+  import { sessionLines, type SessionRow } from '$lib/device/history';
   import { metricRange, type Metric } from '$lib/link-metrics';
 
-  // one measure over a whole flight; the charts of a flight stand under each other and share the time under the pointer
+  // one measure over a whole session; the charts of a session stand under each other and share the time under the pointer
   interface Line {
     name: string;
     second?: boolean; // in the second colour
-    get: (r: FlightRow) => number | undefined;
+    get: (r: SessionRow) => number | undefined;
   }
   let {
     title, unit, lines, rows, span, lost, at, onat, floor, ceil, least = 20,
@@ -14,10 +14,10 @@
     title: string;
     unit: string;
     lines: Line[];
-    rows: FlightRow[];
+    rows: SessionRow[];
     span: [number, number]; // seconds
     lost: [number, number][];
-    at?: FlightRow;
+    at?: SessionRow;
     onat: (s: number | undefined) => void;
     floor?: number;
     ceil?: number;
@@ -61,7 +61,7 @@
         {/each}
         {#each ticks as _, i}<line class="grid" x1="0" x2={W} y1={(H * i) / 2} y2={(H * i) / 2} />{/each}
         {#each lines as l}
-          {#each flightLines(rows, l.get, range, span, W, H) as points}<polyline class:second={l.second} {points} />{/each}
+          {#each sessionLines(rows, l.get, range, span, W, H) as points}<polyline class:second={l.second} {points} />{/each}
         {/each}
       </svg>
       {#if at}

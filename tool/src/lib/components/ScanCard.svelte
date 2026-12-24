@@ -49,7 +49,7 @@
         <span class="caption">Listening, the link stands still</span>
         <button class="btn" onclick={() => app.stopScan()}>Stop</button>
       {:else}
-        {#if linked}<span class="caption">Not in flight: the link stops meanwhile</span>{/if}
+        {#if linked}<span class="caption">Not while you need the link: it stops meanwhile</span>{/if}
         <button class="btn accent" onclick={() => app.startScan()} disabled={!canRun}>{linked ? 'Stop the link and scan' : 'Scan'}</button>
       {/if}
     </div>

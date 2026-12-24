@@ -1,5 +1,5 @@
 // The Firmware page: every radio on this computer, what it runs (ExpressLRS, mLRS or TetherLRS), and TetherLRS onto
-// it as the aircraft radio or the ground radio.
+// it as the receiver or the ground radio.
 //
 // Looking at the ports changes nothing: listening tells a TetherLRS Tx (its HEARTBEAT) from a receiver (RADIO_STATUS),
 // "+++" gives a Tx's name, a MAVLink question that arms nothing confirms a TetherLRS or mLRS receiver. Identify then takes the radio to its ROM bootloader (its own USB resets it there; a
@@ -425,7 +425,7 @@ class Radios {
         await writeBindPhrase(image, esp8266 ? 0x1000 : update ? 0 : info.app_offset, !esp8266, this.phrase, randomStamp(), this.linkKey ? keyBytes(this.linkKey) : undefined, this.role === 'Rx' ? this.rxSlot : undefined, this.role === 'Rx' ? this.rxCount : undefined);
         this.cb().log(`bind phrase${this.linkKey ? ' and link key' : ''} written into the image: it takes ${this.linkKey ? 'them' : 'it'} when it starts`);
       } else if (!keeps) {
-        throw new Error('Type the bind phrase first: the same on the ground radio and on the aircraft radio.');
+        throw new Error('Type the bind phrase first: the same on the ground radio and on the receiver.');
       }
       this.cb().log(
         keeps

@@ -6,6 +6,7 @@
   import LinkGraph from './LinkGraph.svelte';
   import LinkTiles from './LinkTiles.svelte';
   import BenchmarkCard from './BenchmarkCard.svelte';
+  import ReceiverTabs from './ReceiverTabs.svelte';
   import ScanCard from './ScanCard.svelte';
 
   // live from the moment the page opens; leaving the page gives the serial port back
@@ -24,6 +25,8 @@
 
   const held = (s: LinkStats | undefined) => (s?.ccaBusy ?? 0) + (s?.limited ?? 0);
 </script>
+
+<ReceiverTabs />
 
 <div class="link">
   <LinkTiles {metrics} selected={current.key} onselect={(k) => (app.linkMetric = k)} />

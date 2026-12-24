@@ -50,7 +50,7 @@ describe('the report', () => {
       ['abc.12'],
     );
     expect(text).toContain('made:      2026-12-24 03:05:09');
-    expect(text).toContain('connected: COM11, FTDI\nground:    DAKEFPV 2400 NANO, v2.0\naircraft:  GENERIC 2400, v2.0');
+    expect(text).toContain('connected: COM11, FTDI\nground:    DAKEFPV 2400 NANO, v2.0\nreceiver:  GENERIC 2400, v2.0');
     expect(text).toContain('== pl\n  Bind Phrase = (left out)\n  Mode = Auto [10]\n\n== log\n  up 3.0 s\n');
     expect(text).toContain('03:05:01 Saved');
     expect(text).not.toContain('abc.12');

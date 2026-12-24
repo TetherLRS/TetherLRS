@@ -17,14 +17,14 @@ import {
   type Param,
   type ParamOptions,
 } from './cli-parse';
-import { parseFlight, parseFlights, type Flight, type FlightRecord } from './flights';
+import { parseSession, parseHistory, type Session, type SessionRecord } from './history';
 import { parseScanLine, type ScanPass } from './scan';
 
 export const TX_BAUDS = [115200, 57600, 230400]; // the default first, then SiK's 57600
 const GUARD_MS = 1100; // the firmware wants 1 s of silence before and after "+++"
 
 // before "+++", for a Tx with Tx Ser Baudrate = auto: it finds the port's speed by bytes which are not whole at another,
-// and "+++" can look whole at every one of them. These never do. Without a CLI they go to the aircraft, where they mean
+// and "+++" can look whole at every one of them. These never do. Without a CLI they go to the receiver, where they mean
 // nothing: no "R" and no "#", which INAV's MSP ports act on, also as they are read at a wrong speed. The firmware's
 // tests (firmware/test/test_serial_auto.cpp) have the same bytes
 const SPEED_CALL = Uint8Array.from(
@@ -173,13 +173,13 @@ export class TxSession {
     }
   }
 
-  // the flights the ground radio has written down; a text says why there are none
-  async flights(): Promise<Flight[] | string> {
-    return parseFlights(await this.command('flights', 700, 20000));
+  // the sessions the ground radio has written down; a text says why there are none
+  async history(): Promise<Session[] | string> {
+    return parseHistory(await this.command('history', 700, 20000));
   }
 
   // one of them, second by second; it comes at the serial port's speed. undefined: it did not come whole, or was stopped
-  async flight(number: number, onLines: (lines: number) => void, stop: () => boolean): Promise<FlightRecord | undefined> {
+  async session(number: number, onLines: (lines: number) => void, stop: () => boolean): Promise<SessionRecord | undefined> {
     let text = '';
     let last = performance.now();
     const off = this.link.onText((t) => {
@@ -188,7 +188,7 @@ export class TxSession {
     });
     try {
       this.link.take();
-      await this.link.write(`flight ${number}\r`);
+      await this.link.write(`history ${number}\r`);
       while (this.link.isOpen && performance.now() - last < 3000) {
         const tail = text.slice(-60);
         if (/end, \d+ lines\r?\n/.test(tail) || /err: .*\n/.test(tail)) break;
@@ -200,7 +200,7 @@ export class TxSession {
         onLines(text.split('\n').length);
         await sleep(100);
       }
-      const r = parseFlight(text);
+      const r = parseSession(text);
       return r?.whole ? r : undefined;
     } finally {
       off();

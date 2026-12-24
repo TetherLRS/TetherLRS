@@ -7,7 +7,7 @@
     { page: 'device', label: 'Device', icon: 'device', needsDevice: false },
     { page: 'params', label: 'Parameters', icon: 'params', needsDevice: true },
     { page: 'link', label: 'Link', icon: 'link', needsDevice: true },
-    { page: 'flights', label: 'Flights', icon: 'flights', needsDevice: true },
+    { page: 'history', label: 'History', icon: 'history', needsDevice: true },
     { page: 'terminal', label: 'Terminal', icon: 'terminal', needsDevice: true },
     { page: 'firmware', label: 'Firmware', icon: 'firmware', needsDevice: false },
     { page: 'report', label: 'Report a problem', icon: 'report', needsDevice: false },
@@ -30,7 +30,7 @@
   <ul>
     {#each items as item}
       <li>
-        <button class="item" class:selected={app.page === item.page} disabled={(item.needsDevice && !app.connected) || ((item.page === 'link' || item.page === 'flights') && !!app.version?.onlyRx)} onclick={() => go(item.page)} title={item.label}>
+        <button class="item" class:selected={app.page === item.page} disabled={(item.needsDevice && !app.connected) || ((item.page === 'link' || item.page === 'history') && !!app.version?.onlyRx)} onclick={() => go(item.page)} title={item.label}>
           <Icon name={item.icon} />
           <span class="label">{item.label}</span>
         </button>
@@ -42,7 +42,7 @@
     <div class="conn-text">
       {#if app.connected && app.version}
         <span class="conn-name">{app.version.onlyRx ? app.version.rxName : app.version.txName}</span>
-        <span class="caption">{app.version.onlyRx ? 'Receiver settings' : app.version.rxConnected ? 'Receiver connected' : 'No receiver'}</span>
+        <span class="caption">{app.version.onlyRx ? 'Receiver settings' : app.receivers.length ? `${app.receivers.filter((r) => r.connected).length} of ${app.receivers.length} receivers` : app.version.rxConnected ? 'Receiver connected' : 'No receiver'}</span>
       {:else if app.state === 'connecting'}
         <span class="conn-name">Connecting…</span>
       {:else}

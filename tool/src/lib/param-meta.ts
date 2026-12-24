@@ -11,7 +11,7 @@ export interface ParamMeta {
 export const SECTIONS = [
   { id: 'link', title: 'Radio link', help: 'Changing these restarts the Tx and the receiver.' },
   { id: 'ground', title: 'Ground radio (Tx)' },
-  { id: 'air', title: 'Aircraft radio (Rx)', help: 'Read from the receiver while it is connected.' },
+  { id: 'air', title: 'Receiver (Rx)', help: 'Read from the receiver while it is connected.' },
   { id: 'advanced', title: 'Advanced', help: 'Several receivers on one ground radio, custom plans, the link key, tests.' },
 ] as const;
 
@@ -60,8 +60,8 @@ const META: Record<string, ParamMeta> = {
   'Tx Ser Baudrate2': { label: 'Second serial baud rate' },
   'Tx Buzzer': { label: 'Buzzer' },
   'Tx Downlink': {
-    label: 'Aircraft radio transmits',
-    help: 'Off: the aircraft radio stays silent, data goes only from the ground to the aircraft (corrections, commands). No telemetry, no link quality on the ground, and the receiver cannot be read or changed until it is back on, which takes effect at once. Receivers without TetherLRS ignore it.',
+    label: 'Receivers transmit',
+    help: 'Off: the receiver stays silent, data goes only from the ground to it (corrections, commands). No telemetry, no link quality on the ground, and the receiver cannot be read or changed until it is back on, which takes effect at once. Receivers without TetherLRS ignore it.',
   },
   'Rx Power': { label: 'Transmit power' },
   'Rx Diversity': { label: 'Antennas' },
@@ -76,7 +76,7 @@ const META: Record<string, ParamMeta> = {
   },
   'Rx Count': {
     label: 'Receivers', experimental: true,
-    help: 'How many aircraft radios this ground radio serves: each answers in its own slot of the cycle, which grows by a slot for every receiver beyond the first. More than one takes Speed off Auto, which works with a single receiver. A bind gives the receiver this count, and Bind to slot its slot too (a plain bind keeps the slot it has); without binding, set both on the Firmware page when flashing it. The Device page lists them.',
+    help: 'How many this ground radio serves: each answers in its own slot of the cycle, which grows by a slot for every receiver beyond the first. More than one takes Speed off Auto, which works with a single receiver. A bind gives the receiver this count, and one started from a card of the Device page the slot too (a plain bind keeps the slot it has); without binding, set both on the Firmware page when flashing it. The Device page has a card for each.',
   },
   'RF Band 2': {
     label: 'Second band', experimental: true,

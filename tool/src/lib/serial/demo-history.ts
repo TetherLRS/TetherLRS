@@ -1,22 +1,22 @@
-// The pretend ground radio's flight record: three flights, the last one goes on.
+// The pretend ground radio's link history: three sessions, the last one goes on.
 
-const COLUMNS = 's,rssi_ground,rssi_aircraft,lq_ground,lq_aircraft,snr_ground,power_dbm,mode,band,bytes_up,bytes_down,fresh,gap_ms,receivers';
+const COLUMNS = 's,rssi_ground,rssi_receiver,lq_ground,lq_receiver,snr_ground,power_dbm,mode,band,bytes_up,bytes_down,fresh,gap_ms,receivers';
 const LENGTHS = [412, 1460, 65];
 const START = performance.now();
 
-function seconds(flight: number): number {
-  const s = LENGTHS[flight - 1];
-  return flight === LENGTHS.length ? s + Math.floor((performance.now() - START) / 1000) : s;
+function seconds(session: number): number {
+  const s = LENGTHS[session - 1];
+  return session === LENGTHS.length ? s + Math.floor((performance.now() - START) / 1000) : s;
 }
 
 // out and back, with a turn behind something on the way
-function lines(flight: number): string[] {
-  const n = seconds(flight);
+function lines(session: number): string[] {
+  const n = seconds(session);
   const out = ['# 0.0 s: link up, Long, 868M'];
-  let rng = flight * 7919;
+  let rng = session * 7919;
   const noise = () => ((rng = (rng * 48271) % 2147483647) / 2147483647) * 2 - 1;
-  const lostAt = flight === 2 ? 905 : -1;
-  for (let s = 0; s < n + (flight === LENGTHS.length ? 0 : 60); s++) {
+  const lostAt = session === 2 ? 905 : -1;
+  for (let s = 0; s < n + (session === LENGTHS.length ? 0 : 60); s++) {
     if (s === n) out.push(`# ${n}.0 s: link lost, last heard at -61 dBm`);
     if (s === lostAt) out.push(`# ${s}.0 s: link lost, last heard at -112 dBm`);
     if (s === lostAt + 7 && lostAt > 0) out.push(`# ${s}.0 s: link up, Long, 868M`);
@@ -24,8 +24,8 @@ function lines(flight: number): string[] {
       out.push(`${s},,,0,0,,27,Long,868M,0,0,50,2550,0`);
       continue;
     }
-    const far = Math.sin((Math.PI * s) / Math.max(n, 300)) * (flight === 2 ? 1 : 0.6);
-    const behind = flight === 2 ? Math.max(0, 1 - Math.abs(s - 905) / 25) : 0;
+    const far = Math.sin((Math.PI * s) / Math.max(n, 300)) * (session === 2 ? 1 : 0.6);
+    const behind = session === 2 ? Math.max(0, 1 - Math.abs(s - 905) / 25) : 0;
     const rssi = Math.round(-58 - 40 * far - 14 * behind + 3 * noise());
     const lq = Math.max(20, Math.round(100 - 60 * behind - 4 * far * Math.abs(noise())));
     const dbm = Math.min(27, Math.round(14 + 18 * far));
@@ -35,7 +35,7 @@ function lines(flight: number): string[] {
   return out;
 }
 
-export function demoFlights(): string[] {
+export function demoHistory(): string[] {
   return LENGTHS.map((_, i) => {
     const rows = lines(i + 1).filter((l) => l[0] !== '#').map((l) => l.split(',')).filter((f) => f[13] === '1').slice(2, -2);
     const least = (k: number) => Math.min(...rows.map((f) => +f[k]));
@@ -43,8 +43,8 @@ export function demoFlights(): string[] {
   });
 }
 
-export function demoFlight(flight: number, radio: string): string[] {
-  if (!LENGTHS[flight - 1]) return ['err: no such flight'];
-  const l = lines(flight);
-  return [`  flight ${flight}, ${radio}, v2.0.00`, COLUMNS, ...l, `  end, ${l.length} lines`];
+export function demoSession(session: number, radio: string): string[] {
+  if (!LENGTHS[session - 1]) return ['err: no such session'];
+  const l = lines(session);
+  return [`  session ${session}, ${radio}, v2.0.00`, COLUMNS, ...l, `  end, ${l.length} lines`];
 }

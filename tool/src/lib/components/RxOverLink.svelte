@@ -2,10 +2,12 @@
   import { app } from '$lib/app.svelte';
   import { chooseEnv, keepsSettings } from '$lib/firmware/manifest';
   import InfoBar from './InfoBar.svelte';
+  import ReceiverTabs from './ReceiverTabs.svelte';
 
   // a new firmware for the receiver the ground radio is linked with, through the link
   const up = $derived(app.rxUpdate);
   const name = $derived(app.version?.rxName ?? 'Receiver');
+  const own = $derived(app.receivers.find((r) => r.selected)?.title); // with several receivers: boards of one kind have the same name
   const runs = $derived(app.version?.rxVersion);
   const env = $derived(app.manifest && chooseEnv(app.manifest, 'Rx', 'TetherLRS', app.version?.rxName));
   const info = $derived(env ? app.manifest?.[env] : undefined);
@@ -34,14 +36,16 @@
   );
 </script>
 
+<ReceiverTabs />
+
 <div class="head">
-  <h2>{name}</h2>
+  <h2>{own ?? name}</h2>
   <span class="caption">
-    TetherLRS receiver{runs ? ` · ${runs}` : ''} · over the link of {app.version?.txName.replace(/ TX$/i, '')}{app.rxCount > 1 ? ' · the receiver selected on the Device page' : ''}
+    {own ? name : 'TetherLRS receiver'}{runs ? ` · ${runs}` : ''} · over the link of {app.version?.txName.replace(/ TX$/i, '')}
   </span>
 </div>
 
-<InfoBar kind="warning" text="Only with the aircraft on the ground: the link stops for some seconds first, and the receiver restarts at the end." />
+<InfoBar kind="warning" text="Not while you need the link: it stops for some seconds first, and the receiver restarts at the end." />
 
 <div class="line">
   {#if info}

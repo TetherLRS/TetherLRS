@@ -4,7 +4,7 @@
 
 <script lang="ts">
   import { BANDS, MODES, SCHEMES } from '$lib/device/cli-parse';
-  import RxList from './RxList.svelte';
+  import ReceiverCards from './ReceiverCards.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { app, statsPage } from '$lib/app.svelte';
   import { forget, hasWebSerial, isDesktop, listPorts, probeable, rememberRx, rememberTx, requestPort, watchPorts, type PortEntry } from '$lib/serial/ports';
@@ -28,7 +28,7 @@
   }
 
   // asks the adapters whether a TetherLRS radio is there, all at once (each port is its own conversation); the found ones
-  // go to the top as soon as they answer, a Tx with its name, a receiver as the aircraft radio
+  // go to the top as soon as they answer, a Tx with its name, a receiver as one
   async function recognise(only?: Set<string>) {
     if (probing || app.state !== 'idle') return;
     probing = true;
@@ -113,6 +113,7 @@
     if (!statsPage(app.page)) void app.stopStats();
   });
   const metrics = $derived(linkMetrics(app.stats));
+  const shownRx = $derived(app.receivers.find((r) => r.selected));
   const shown = $derived(metrics.find((m) => m.key === app.linkMetric) ?? metrics[0]);
 </script>
 
@@ -152,7 +153,7 @@
         : current?.kind === 'fc' && current.passthrough === undefined && !app.connected
           ? `${current.label} is a flight controller: the Firmware page opens a passthrough to the UART of its radio.`
           : current?.kind === 'tlrs-rx' && !app.connected
-          ? `${current.label} is an aircraft radio. Connect opens its settings while it hears no Tx; linked, they come through the ground radio.`
+          ? `${current.label} is a receiver. Connect opens its settings while it hears no Tx; linked, they come through the ground radio.`
           : app.status}
     </span>
     {#if app.connected}
@@ -176,8 +177,9 @@
       <span class="caption">Pick its port and press Connect.</span>
     {/if}
   </div>
+  {#if !app.receivers.length}
   <div class="card radio">
-    <span class="caption">Aircraft radio (Rx)</span>
+    <span class="caption">Receiver (Rx)</span>
     {#if app.version?.rxConnected}
       <span class="name">{app.version.rxName}</span>
       <span class="caption">{app.version.rxVersion}{app.version.onlyRx ? ' · its settings, on its own serial' : ''}</span>
@@ -186,6 +188,7 @@
       <span class="caption">{app.connected ? 'Power the receiver to read and set its parameters.' : 'Read through the ground radio.'}</span>
     {/if}
   </div>
+  {/if}
   <div class="card radio">
     <span class="caption">Link</span>
     {#if app.connected}
@@ -197,13 +200,15 @@
     {/if}
   </div>
 </section>
-{#if app.connected && !app.version?.onlyRx && app.rxCount > 1}
-  <RxList />
-{/if}
 </div>
 
-{#if live}
+{#if app.receivers.length}
+  <ReceiverCards />
+{/if}
+
+{#if app.connected && !app.version?.onlyRx && !app.binding}
   <section class="glance">
+    {#if shownRx}<h2>Link with {shownRx.title}</h2>{/if}
     <LinkTiles {metrics} selected={shown.key} grid onselect={(k) => (app.linkMetric = k)} />
     <LinkGraph metric={shown} />
   </section>
@@ -241,6 +246,15 @@
     display: flex;
     align-items: flex-end;
     gap: var(--space-4);
+  }
+  @container content (max-width: 440px) {
+    footer {
+      flex-wrap: wrap;
+    }
+    footer .status {
+      flex: 1 0 100%;
+      order: 1;
+    }
   }
   .baud {
     display: flex;
@@ -286,9 +300,6 @@
     flex-direction: column;
     gap: 2px;
     padding: var(--space-4);
-  }
-  .device > :global(.rxlist) {
-    grid-column: 1 / -1; /* the receivers' table wants the width */
   }
   .name {
     font-weight: 600;

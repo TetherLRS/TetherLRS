@@ -46,6 +46,11 @@
       grid-template-columns: repeat(6, minmax(0, 1fr));
     }
   }
+  @container content (max-width: 440px) {
+    .list {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   .tile {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 72px;

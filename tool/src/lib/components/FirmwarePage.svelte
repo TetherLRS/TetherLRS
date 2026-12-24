@@ -40,6 +40,7 @@
   const phraseOk = $derived((radios.phrase ? validPhrase(radios.phrase) : keeps) && (!radios.linkKey || validKey(radios.linkKey)));
   let editSource = $state(false);
   let ptUart = $state(7);
+  const shown = $derived(app.receivers.find((r) => r.selected)); // one of several receivers
   // a flight controller is reached only through its passthrough
   const fcClosed = $derived(sel?.entry.kind === 'fc' && sel.entry.passthrough === undefined);
   let logBox = $state<HTMLPreElement>();
@@ -165,8 +166,8 @@
         <label class="row" class:checked={overLink}>
           <input type="radio" name="fw-radio" checked={overLink} onchange={() => (linkPicked = true)} disabled={busy} />
           <span class="text">
-            <span class="title"><span>Over the link</span><span class="badge">TetherLRS</span><span class="kind">{app.version?.rxName}</span></span>
-            <span class="caption">TetherLRS receiver · {app.version?.rxVersion} · through the ground radio {app.version?.txName.replace(/ TX$/i, '')}</span>
+            <span class="title"><span>Over the link</span><span class="badge">TetherLRS</span><span class="kind">{shown?.title ?? app.version?.rxName}</span></span>
+            <span class="caption">{shown ? app.version?.rxName : 'TetherLRS receiver'} · {app.version?.rxVersion} · through the ground radio {app.version?.txName.replace(/ TX$/i, '')}</span>
           </span>
         </label>
       {/if}
@@ -262,7 +263,7 @@
         <div class="body">
           <span class="step-title">TetherLRS</span>
           <div class="seg" role="group" aria-label="Use as">
-            <button class:on={radios.role === 'Rx'} aria-pressed={radios.role === 'Rx'} onclick={() => radios.setRole('Rx')} disabled={busy}>Aircraft radio (Rx)</button>
+            <button class:on={radios.role === 'Rx'} aria-pressed={radios.role === 'Rx'} onclick={() => radios.setRole('Rx')} disabled={busy}>Receiver (Rx)</button>
             <button class:on={radios.role === 'Tx'} aria-pressed={radios.role === 'Tx'} onclick={() => radios.setRole('Tx')} disabled={busy}>Ground radio (Tx)</button>
           </div>
           <div class="line phrase">

@@ -20,7 +20,7 @@ describe('transmit power', () => {
       '100(100),100, -022/ 127,-014,  009/ 127; 00000, 00688; pwr  020; rxp 100 mW;',
     ];
     const power = linkMetrics(lines.map(stats)).find((m) => m.key === 'power')!;
-    expect(power.series.map((s) => s.name)).toEqual(['Ground', 'Aircraft']);
+    expect(power.series.map((s) => s.name)).toEqual(['Ground', 'Receiver']);
     expect(power.series[0].values).toEqual([14, 20]);
     expect(power.series[1].values).toEqual([10, 20]);
     expect(power.readout[1].text).toBe('20 dBm · 100 mW');
@@ -33,10 +33,19 @@ describe('transmit power', () => {
     expect(power.series[0].values).toEqual([14, undefined]);
   });
 
-  it('leaves the aircraft line empty when an mLRS receiver does not tell', () => {
+  it('leaves the line of the receiver empty when an mLRS one does not tell', () => {
     const power = linkMetrics([stats('100(100),100, -022/ 127,-014,  009/ 127; 00000, 00688; pwr  014; rxp -;')]).find((m) => m.key === 'power')!;
     expect(power.series[1].values).toEqual([undefined]);
     expect(power.readout[1].text).toBe('not told');
+  });
+});
+
+describe('several receivers', () => {
+  it('shows only the samples of the one selected now', () => {
+    const of = (slot: number, lq: number) => stats(`${lq}(100),090, -060/-127,-062,  008/ 000; 00100, 00900; pwr  014; mp 0${slot === 0 ? '*' : ':'}098/-062 1${slot === 1 ? '*' : ':'}-;`);
+    const lq = linkMetrics([of(0, 98), of(0, 97), undefined, of(1, 80)]).find((m) => m.key === 'lq')!;
+    expect(lq.series[0].values).toEqual([undefined, undefined, undefined, 80]);
+    expect(lq.readout.length).toBe(2);
   });
 });
 

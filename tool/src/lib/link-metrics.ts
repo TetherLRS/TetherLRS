@@ -30,7 +30,17 @@ export const optionDbm = (name: string | undefined) => {
 // a sample per half second; undefined where the stream was off (another page open), drawn as a gap
 export type History = (LinkStats | undefined)[];
 
-export function linkMetrics(stats: History): Metric[] {
+// with several receivers a sample is of the one selected then; the others' LQ and signal are in its mp
+const selectedIn = (s: LinkStats | undefined) => s?.mp?.find((m) => m.selected)?.slot;
+
+// the samples of the receiver selected now: those from before a change are another one's
+export function ofSelected(stats: History): History {
+  const slot = selectedIn(stats.findLast((s) => s !== undefined));
+  return slot === undefined ? stats : stats.map((s) => (selectedIn(s) === slot ? s : undefined));
+}
+
+export function linkMetrics(all: History): Metric[] {
+  const stats = ofSelected(all);
   const last = stats.findLast((s) => s !== undefined);
   const rxDbm = optionDbm(last?.rxPower);
   return [
@@ -40,13 +50,12 @@ export function linkMetrics(stats: History): Metric[] {
       unit: '%',
       readout: [
         { name: 'Ground', text: fmt(last?.lq, '%') },
-        { name: 'Aircraft', text: fmt(last?.rxLq, '%') },
+        { name: 'Receiver', text: fmt(last?.rxLq, '%') },
         ...(last?.ant ? [{ name: 'Antenna 1', text: fmt(last.ant[0], '%') }, { name: 'Antenna 2', text: fmt(last.ant[1], '%') }] : []),
-        ...(last?.mp ?? []).map((m) => ({ name: `Receiver ${m.slot}${m.selected ? ' *' : ''}`, text: m.lq !== undefined ? `${m.lq} % · ${m.rssi} dBm` : 'not connected' })),
       ],
       series: [
         { name: 'Ground', values: stats.map((s) => s?.lq) },
-        { name: 'Aircraft', values: stats.map((s) => s?.rxLq) },
+        { name: 'Receiver', values: stats.map((s) => s?.rxLq) },
       ],
       floor: 0,
       ceil: 100,
@@ -68,11 +77,11 @@ export function linkMetrics(stats: History): Metric[] {
       unit: 'dBm',
       readout: [
         { name: 'Ground', text: fmt(ok(last?.rssi1), 'dBm') + (ok(last?.rssi2) !== undefined ? ` · ${last?.rssi2}` : '') },
-        { name: 'Aircraft', text: fmt(ok(last?.rxRssi), 'dBm') },
+        { name: 'Receiver', text: fmt(ok(last?.rxRssi), 'dBm') },
       ],
       series: [
         { name: 'Ground', values: stats.map((s) => ok(s?.rssi1)) },
-        { name: 'Aircraft', values: stats.map((s) => ok(s?.rxRssi)) },
+        { name: 'Receiver', values: stats.map((s) => ok(s?.rxRssi)) },
       ],
       span: 20,
     },
@@ -91,13 +100,13 @@ export function linkMetrics(stats: History): Metric[] {
       readout: [
         { name: 'Ground', text: last?.txPower !== undefined ? `${last.txPower} dBm · ${mw(last.txPower)}` : '–' },
         {
-          name: 'Aircraft',
+          name: 'Receiver',
           text: last?.rxPower ? (rxDbm !== undefined ? `${rxDbm} dBm · ${last.rxPower}` : last.rxPower) : last ? 'not told' : '–',
         },
       ],
       series: [
         { name: 'Ground', values: stats.map((s) => s?.txPower) },
-        { name: 'Aircraft', values: stats.map((s) => optionDbm(s?.rxPower)) },
+        { name: 'Receiver', values: stats.map((s) => optionDbm(s?.rxPower)) },
       ],
       span: 10,
     },

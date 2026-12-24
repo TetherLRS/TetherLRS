@@ -1,19 +1,19 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { app } from '$lib/app.svelte';
-  import { lengthText, lostSpans, rowAt, shownRows, timeMarks, timeText, type Flight } from '$lib/device/flights';
+  import { lengthText, lostSpans, rowAt, shownRows, timeMarks, timeText, type Session } from '$lib/device/history';
   import { saveFile } from '$lib/save';
-  import FlightChart from './FlightChart.svelte';
+  import HistoryChart from './HistoryChart.svelte';
   import Hint from './Hint.svelte';
   import Icon from './Icon.svelte';
 
-  // the flights the ground radio has written down, and one of them drawn
+  // the sessions the ground radio has written down, and one of them drawn
   let picked = $state<number | undefined>();
   let at = $state<number | undefined>(); // seconds, under the pointer
 
-  const list = $derived(app.flights.list);
-  const flight = $derived(list.find((f) => f.number === picked));
-  const record = $derived(picked === undefined ? undefined : app.flights.records[picked]);
+  const list = $derived(app.history.list);
+  const session = $derived(list.find((f) => f.number === picked));
+  const record = $derived(picked === undefined ? undefined : app.history.records[picked]);
   const rows = $derived(record ? shownRows(record.rows) : []);
   const span = $derived<[number, number]>([rows[0]?.s ?? 0, rows[rows.length - 1]?.s ?? 1]);
   const lost = $derived(lostSpans(rows));
@@ -23,40 +23,40 @@
   async function show(number: number) {
     picked = number;
     at = undefined;
-    await app.loadFlight(number);
+    await app.loadSession(number);
   }
 
   async function load() {
-    await app.loadFlights();
+    await app.loadHistory();
     const next = list.find((f) => f.number === picked) ?? list[0];
     if (next) await show(next.number);
   }
 
   onMount(load);
-  onDestroy(() => (app.flights.loading = undefined)); // what is on its way stops
+  onDestroy(() => (app.history.loading = undefined)); // what is on its way stops
 
-  const worst = (f: Flight) => `LQ ${f.lq} % · ${f.rssi} dBm`.replace('-', '−') + (f.losses ? ` · lost ${f.losses}×` : '');
+  const worst = (f: Session) => `LQ ${f.lq} % · ${f.rssi} dBm`.replace('-', '−') + (f.losses ? ` · lost ${f.losses}×` : '');
   const busy = $derived(app.state === 'busy');
 </script>
 
 <div class="page">
   <section class="card list">
     <header>
-      <h2>Flights<Hint text="The ground radio writes them down by itself, a line a second: signal, link quality, data, power. A flight begins when a receiver is connected and ends a minute after the link is lost. It has a number and no date, as the radio has no clock. Old flights make room for new ones." /></h2>
+      <h2>Sessions<Hint text="The ground radio writes down by itself how the link is, a line a second: signal, link quality, data, power. A session is a time the link was up: it begins when a receiver connects and ends a minute after the link is lost, whatever was done meanwhile. It has a number and no date, as the radio has no clock. With several receivers it tells of the worst of them. Old sessions make room for new ones." /></h2>
       <button class="btn" onclick={load} disabled={busy} title="Ask the radio again"><Icon name="refresh" size={16} />Refresh</button>
     </header>
-    {#if app.flights.why}
-      <p class="caption">{app.flights.why}</p>
-    {:else if !app.flights.asked}
+    {#if app.history.why}
+      <p class="caption">{app.history.why}</p>
+    {:else if !app.history.asked}
       <p class="caption">Asking the ground radio…</p>
     {:else if !list.length}
-      <p class="caption">No flight yet. The next one is written down by itself, once a receiver was connected for 10 seconds.</p>
+      <p class="caption">Nothing yet. The next session is written down by itself, once a receiver was connected for 10 seconds.</p>
     {:else}
       <ul>
         {#each list as f (f.number)}
           <li>
             <button class="item" class:selected={picked === f.number} onclick={() => show(f.number)}>
-              <span class="name">Flight {f.number}{#if f.now}<span class="now">now</span>{/if}</span>
+              <span class="name">Session {f.number}{#if f.now}<span class="now">now</span>{/if}</span>
               <span class="length">{lengthText(f.seconds)}</span>
               <span class="caption worst" title="The worst moment, both ways">{worst(f)}</span>
             </button>
@@ -69,21 +69,21 @@
   {#if picked !== undefined}
     <section class="card detail">
       <header>
-        <h2>Flight {picked}</h2>
+        <h2>Session {picked}</h2>
         {#if atRow}
           <span class="caption">{timeText(atRow.s)} · {atRow.mode}, {atRow.band}</span>
-        {:else if record && flight}
-          <span class="caption">{lengthText(flight.seconds)}, {flight.losses === 0 ? 'the link was never lost' : `the link was lost ${flight.losses === 1 ? 'once' : `${flight.losses} times`}`}</span>
+        {:else if record && session}
+          <span class="caption">{lengthText(session.seconds)}, {session.losses === 0 ? 'the link was never lost' : `the link was lost ${session.losses === 1 ? 'once' : `${session.losses} times`}`}</span>
         {/if}
-        <button class="btn" onclick={() => record && saveFile(record.csv, `tetherlrs-flight-${picked}.csv`, 'text/csv')} disabled={!record}><Icon name="save" size={16} />Save as CSV</button>
+        <button class="btn" onclick={() => record && saveFile(record.csv, `tetherlrs-session-${picked}.csv`, 'text/csv')} disabled={!record}><Icon name="save" size={16} />Save as CSV</button>
       </header>
 
       {#if record && rows.length}
-        <FlightChart title="Signal" unit="dBm" {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.rssi }, { name: 'Aircraft', second: true, get: (r) => r.rxRssi }]} />
-        <FlightChart title="Link quality" unit="%" floor={0} ceil={100} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.lq }, { name: 'Aircraft', second: true, get: (r) => r.rxLq }]} />
-        <FlightChart title="Longest time without a frame" unit="ms" floor={0} least={200} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.gapMs }]} />
-        <FlightChart title="Data" unit="B/s" floor={0} least={200} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Down', get: (r) => r.down }, { name: 'Up', second: true, get: (r) => r.up }]} />
-        <FlightChart title="Transmit power" unit="dBm" least={10} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.dbm }]} />
+        <HistoryChart title="Signal" unit="dBm" {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.rssi }, { name: 'Receiver', second: true, get: (r) => r.rxRssi }]} />
+        <HistoryChart title="Link quality" unit="%" floor={0} ceil={100} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.lq }, { name: 'Receiver', second: true, get: (r) => r.rxLq }]} />
+        <HistoryChart title="Longest time without a frame" unit="ms" floor={0} least={200} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.gapMs }]} />
+        <HistoryChart title="Data" unit="B/s" floor={0} least={200} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Down', get: (r) => r.down }, { name: 'Up', second: true, get: (r) => r.up }]} />
+        <HistoryChart title="Transmit power" unit="dBm" least={10} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.dbm }]} />
         <div class="time caption">
           <div>{#each timeMarks(span[0], span[1]) as t}<span style="left: {((t - span[0]) / Math.max(1, span[1] - span[0])) * 100}%">{timeText(t)}</span>{/each}</div>
         </div>
@@ -99,11 +99,11 @@
             </table>
           </div>
         {/if}
-      {:else if app.flights.failed === picked}
+      {:else if app.history.failed === picked}
         <p class="caption">It did not come whole. <button class="btn" onclick={() => show(picked!)}>Try again</button></p>
       {:else}
-        <p class="caption">Reading the flight from the radio{flight && app.flights.lines ? `: ${Math.min(99, Math.round((app.flights.lines / (flight.seconds + (flight.now ? 0 : 60))) * 100))} %` : '…'}</p>
-        <progress max={flight ? flight.seconds + (flight.now ? 0 : 60) : 1} value={app.flights.lines ?? 0}></progress>
+        <p class="caption">Reading the session from the radio{session && app.history.lines ? `: ${Math.min(99, Math.round((app.history.lines / (session.seconds + (session.now ? 0 : 60))) * 100))} %` : '…'}</p>
+        <progress max={session ? session.seconds + (session.now ? 0 : 60) : 1} value={app.history.lines ?? 0}></progress>
       {/if}
     </section>
   {/if}

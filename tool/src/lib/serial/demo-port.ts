@@ -1,7 +1,7 @@
 // A pretend TetherLRS Tx (DAKEFPV 915 Pro as ground radio) behind a Web Serial style port. It answers like the
 // firmware's CLI (src/tx/cli.h), with the SiK-style escape, so the tool can be tried without hardware.
 
-import { demoFlight, demoFlights } from './demo-flights';
+import { demoSession, demoHistory } from './demo-history';
 import { DemoRxUpdate } from './demo-rx-update';
 
 const GUARD_MS = 1000;
@@ -36,7 +36,7 @@ export class DemoSerialPort {
   private line = '';
   private statsTimer?: ReturnType<typeof setInterval>;
   private scanTimer?: ReturnType<typeof setInterval>;
-  private flightTimer?: ReturnType<typeof setTimeout>;
+  private historyTimer?: ReturnType<typeof setTimeout>;
   private params: DemoParam[];
   private linkKey = false;
   private plan = { centre: 869525, span: 250, lbt: 1, dbm: 27 };
@@ -96,7 +96,7 @@ export class DemoSerialPort {
   private rxUp(slot: number) { return slot < Math.min(this.rxCount(), 3); } // the fourth never shows up
   private rxLine(slot: number) {
     if (!this.rxUp(slot)) return `${slot === this.selectedRx ? '  *' : '   '}${slot}: not connected`;
-    return `${slot === this.selectedRx ? '  *' : '   '}${slot}: ${slot === 0 ? 'DAKEFPV 900 NANOPRO' : 'GENERIC 900 RX'}, v2.0-dev, LQ ${String(98 - slot).padStart(3, '0')} %, RSSI -0${62 + slot * 4} dBm`;
+    return `${slot === this.selectedRx ? '  *' : '   '}${slot}: DAKEFPV 900 NANOPRO, v2.0-dev, LQ ${String(98 - slot).padStart(3, '0')} %, RSSI -0${62 + slot * 4} dBm`;
   }
 
   getInfo(): SerialPortInfo {
@@ -111,7 +111,7 @@ export class DemoSerialPort {
   async close(): Promise<void> {
     clearInterval(this.statsTimer);
     clearInterval(this.scanTimer);
-    clearTimeout(this.flightTimer);
+    clearTimeout(this.historyTimer);
     clearTimeout(this.plusTimer);
     this.rxUpdate.stop();
     try {
@@ -191,9 +191,9 @@ export class DemoSerialPort {
       this.scanEnd();
       return;
     }
-    if (this.flightTimer !== undefined) {
-      clearTimeout(this.flightTimer);
-      this.flightTimer = undefined;
+    if (this.historyTimer !== undefined) {
+      clearTimeout(this.historyTimer);
+      this.historyTimer = undefined;
       this.putsn('  stopped');
       return;
     }
@@ -329,14 +329,14 @@ export class DemoSerialPort {
         this.scanLine(pass++);
         if (pass === 180) this.scanEnd();
       }, 330);
-    } else if (line === 'flights') {
-      for (const l of demoFlights()) this.putsn(l);
-    } else if (/^flight( \d+)?$/.test(line)) {
-      const lines = demoFlight(+(line.slice(7) || 3), 'DAKEFPV 900 MAX 1W TX');
+    } else if (line === 'history') {
+      for (const l of demoHistory()) this.putsn(l);
+    } else if (/^history \d+$/.test(line)) {
+      const lines = demoSession(+line.slice(8), 'DAKEFPV 900 MAX 1W TX');
       const some = () => {
-        this.flightTimer = undefined;
+        this.historyTimer = undefined;
         for (const l of lines.splice(0, 60)) this.putsn(l); // as fast as 115200 baud
-        if (lines.length) this.flightTimer = setTimeout(some, 200);
+        if (lines.length) this.historyTimer = setTimeout(some, 200);
       };
       some();
     } else if (line === 'update rx') {
@@ -351,7 +351,7 @@ export class DemoSerialPort {
     } else if (line === 'h' || line === 'help' || line === '?') {
       for (const l of ['  help, h, ?      -> this help page', '  v               -> print device and version', '  pl              -> list all parameters',
         '  p name          -> get parameter value', '  p name = value  -> set parameter value', '  pstore          -> store parameters',
-        '  log, log rx     -> what happened to this radio, to the receiver', '  flights         -> the last flights, a line each', '  flight [number] -> how the link was in it, second by second (CSV)', '  scan            -> how loud it is on each channel, the link stops meanwhile', '  listfreqs       -> lists frequencies used in fhss scheme', '  ATI5, ATSn=v... -> SiK AT commands, RT... for the receiver']) this.putsn(l);
+        '  log, log rx     -> what happened to this radio, to the receiver', '  history         -> the last times the link was up, a line each', '  history number  -> how the link was in that session, second by second (CSV)', '  scan            -> how loud it is on each channel, the link stops meanwhile', '  listfreqs       -> lists frequencies used in fhss scheme', '  ATI5, ATSn=v... -> SiK AT commands, RT... for the receiver']) this.putsn(l);
     } else if (/^linkkey\s*$/.test(line)) {
       this.putsn(this.linkKey ? '  link key: set' : '  link key: not set');
     } else if (/^linkkey\s*=/.test(line)) {
@@ -436,7 +436,7 @@ export class DemoSerialPort {
     if (this.rxCount() > 1) {
       line += ' mp';
       for (let slot = 0; slot < this.rxCount(); slot++) {
-        line += ` ${slot}${slot === this.selectedRx ? '*' : ':'}${this.rxUp(slot) ? `${p3(98 - slot)}/${s8(-62 - slot * 4)}` : '-'}`;
+        line += ` ${slot}${slot === this.selectedRx ? '*' : ':'}${this.rxUp(slot) ? `${p3(r(94, 100) - slot * 9)}/${s8(r(-64, -60) - slot * 12)}` : '-'}`;
       }
       line += ';';
     }
