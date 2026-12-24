@@ -237,20 +237,25 @@ bool uart_rx_frameerror(void)
 
 #else
 
+static uint16_t uart_rxtaken = 0; // all bytes which were read, runs over
+
+
 IRAM_ATTR char uart_getc(void)
 {
+    uart_rxtaken++;
     return (char)UART_SERIAL_NO.read();
 }
 
 IRAM_ATTR void uart_getbuf(uint8_t* buf, uint16_t len)
 {
+    uart_rxtaken += len;
     UART_SERIAL_NO.readBytes(buf, len);
 }
 
 
 IRAM_ATTR void uart_rx_flush(void)
 {
-    while (UART_SERIAL_NO.available() > 0) UART_SERIAL_NO.read();
+    while (UART_SERIAL_NO.available() > 0) uart_getc();
 }
 
 
@@ -266,7 +271,27 @@ IRAM_ATTR uint16_t uart_rx_available(void)
     return (UART_SERIAL_NO.available() > 0) ? 1 : 0;
 }
 
+
+// as on the ESP32. The core's own error flag tells every pause too, so it is kept from this one
+bool uart_rx_frameerror(void)
+{
+    USIE(UART0) &=~ (1 << UIFR);
+    if (!(USIR(UART0) & (1 << UIFR))) return false;
+    USIC(UART0) = (1 << UIFR);
+    return true;
+}
+
 #endif
+
+
+uint16_t uart_rx_count(void) // all bytes which came, runs over
+{
+#ifdef ESP32
+    return uart_rxcount;
+#else
+    return uart_rxtaken + uart_rx_bytesavailable();
+#endif
+}
 
 
 // each millisecond from the main loop

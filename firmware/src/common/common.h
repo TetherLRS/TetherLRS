@@ -61,7 +61,7 @@ class tUartBPort : public tSerialBase
 
 #ifdef DEVICE_IS_TRANSMITTER // for serial_auto
 #ifdef ESPLIB_UARTB_H
-    uint16_t rx_count(void) { return uartb_rxcount; }
+    uint16_t rx_count(void) { return uartb_rx_count(); }
     bool rx_frameerror(void) { return uartb_rx_frameerror(); }
     void change_baudrate(uint32_t baud) { uartb_changebaudrate(baud); }
 #else
