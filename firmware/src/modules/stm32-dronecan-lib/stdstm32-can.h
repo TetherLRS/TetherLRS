@@ -9,6 +9,7 @@
 // Interface:
 // CAN_USE_FDCAN1_PA11PA12
 // CAN_USE_FDCAN2_PB5PB6
+// CAN_USE_FDCAN2_PB12PB13
 // CAN_USE_FDCAN_CLOCK_PCLK1
 // CAN_USE_FDCAN_CLOCK_PLL
 //*******************************************************
@@ -34,6 +35,13 @@ extern "C" {
     #define CAN_DC_HAL_INTFC    DC_HAL_CAN2
     #define CAN_RX_IO           IO_PB5
     #define CAN_TX_IO           IO_PB6
+    #ifndef FDCAN2
+      #error CAN_USE_FDCAN2_xxxx defined buf FDCAN2 not available!
+    #endif
+#elif defined CAN_USE_FDCAN2_PB12PB13
+    #define CAN_DC_HAL_INTFC    DC_HAL_CAN2
+    #define CAN_RX_IO           IO_PB12
+    #define CAN_TX_IO           IO_PB13
     #ifndef FDCAN2
       #error CAN_USE_FDCAN2_xxxx defined buf FDCAN2 not available!
     #endif

@@ -75,8 +75,8 @@ jobs:
           export PATH=~/arm-gnu-toolchain/bin:$PATH
           python tools/run_make_firmwares.py --nopause --version ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'dev' }} | tee stm32.log
           ! grep -E "error:|Traceback" stm32.log
-          # every target of run_make_firmwares.py: 49 .hex, and 4 .elrs for the R9 boards with the ExpressLRS bootloader
-          test "$(ls tools/build/firmware/*.hex | wc -l)" -eq 49 && test "$(ls tools/build/firmware/*.elrs | wc -l)" -eq 4
+          # every target of run_make_firmwares.py: 53 .hex, and 4 .elrs for the R9 boards with the ExpressLRS bootloader
+          test "$(ls tools/build/firmware/*.hex | wc -l)" -eq 53 && test "$(ls tools/build/firmware/*.elrs | wc -l)" -eq 4
       - uses: actions/upload-artifact@v4
         with:
           name: fw-stm32

@@ -888,6 +888,14 @@ class cTargetG491RE(cTargetG4):
             'STM32G491xx', 'startup_stm32g491re'+package.lower()+'.s', 'STM32G491RE'+package.upper()+'_FLASH.ld',
             extra_D_list, build_dir, elf_name)
 
+class cTargetG473CE(cTargetG4):
+    def __init__(self, target, target_D, extra_D_list, build_dir, elf_name, package):
+        if package == '': package = 'tx'
+        super().__init__(
+            target, target_D,
+            'STM32G473xx', 'startup_stm32g473ce'+package.lower()+'.s', 'STM32G473CE'+package.upper()+'_FLASH.ld',
+            extra_D_list, build_dir, elf_name)
+
 class cTargetG474CE(cTargetG4):
     def __init__(self, target, target_D, extra_D_list, build_dir, elf_name, package):
         if package == '': package = 'ux'
@@ -985,6 +993,19 @@ TLIST = [
 #        'extra_D_list' : ['STDSTM32_USE_USB'], 'appendix' : '-default',
 #    },{
   
+#-- XRC Technologies
+        'target' : 'rx-xrc-novalink433-g473ce',       'target_D' : 'RX_XRC_NOVALINK433_G473CE',
+        'extra_D_list' : [], 'appendix' : '',
+    },{
+        'target' : 'rx-xrc-novalink924-g473ce',       'target_D' : 'RX_XRC_NOVALINK924_G473CE',
+        'extra_D_list' : [], 'appendix' : '',
+    },{
+        'target' : 'tx-xrc-novalink433-g473ce',       'target_D' : 'TX_XRC_NOVALINK433_G473CE',
+        'extra_D_list' : ['STDSTM32_USE_USB'], 'appendix' : '',
+    },{
+        'target' : 'tx-xrc-novalink924-g473ce',       'target_D' : 'TX_XRC_NOVALINK924_G473CE',
+        'extra_D_list' : ['STDSTM32_USE_USB'], 'appendix' : '',
+    },{
 #-- FrSky R9
         'target' : 'rx-R9M-f103c8',                     'target_D' : 'RX_R9M_868_F103C8',
         'extra_D_list' : [], 'appendix' : '',
@@ -1197,6 +1218,8 @@ def mlrs_create_targetlist(appendix, extra_D_list):
             tlist.append( cTargetG431CB(t['target'], t['target_D'], t['extra_D_list'], build_dir, elf_name, package) )
         elif 'g491re' in t['target']:
             tlist.append( cTargetG491RE(t['target'], t['target_D'], t['extra_D_list'], build_dir, elf_name, package) )
+        elif 'g473ce' in t['target']:
+            tlist.append( cTargetG473CE(t['target'], t['target_D'], t['extra_D_list'], build_dir, elf_name, package) )
         elif 'g474ce' in t['target']:
             tlist.append( cTargetG474CE(t['target'], t['target_D'], t['extra_D_list'], build_dir, elf_name, package) )
         elif 'wle5cc' in t['target']:

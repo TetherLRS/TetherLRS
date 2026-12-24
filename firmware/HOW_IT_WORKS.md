@@ -7,7 +7,7 @@ TetherLRS began as [mLRS](https://github.com/olliw42/mLRS) by OlliW: the radio d
 and MSP handling and the principle of the cycle come from there, and the files that do say so in their headers. The
 frames, the sharing of the cycle, the acknowledgements, the key exchange, the bonded radios, the several receivers and
 the automatic mode are TetherLRS's own. The two do not talk to each other over the air.
-What is new in mLRS is looked at from time to time: [MLRS_UPSTREAM.md](MLRS_UPSTREAM.md).
+What is new in mLRS and the new boards of ExpressLRS are looked at from time to time: [UPSTREAM.md](UPSTREAM.md).
 
 ## Where things are
 

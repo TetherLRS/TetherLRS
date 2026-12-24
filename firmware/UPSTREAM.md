@@ -1,8 +1,9 @@
-# What mLRS changed since TetherLRS began
+# What is new at mLRS and ExpressLRS
 
 TetherLRS began from [mLRS](https://github.com/olliw42/mLRS) at `1eca7374` (October 2026). Its patches do not apply to
-our tree any more, but what they repair can be in our code too. `python firmware/tools/mlrs_upstream.py` lists the
-commits after the last one looked at.
+our tree any more, but what they repair can be in our code too. `python firmware/tools/upstream.py` lists the commits
+after the last one looked at, the boards of mLRS without a build here, and what is new among the boards of ExpressLRS
+(its targets repo, our submodule `firmware/elrs-targets`).
 
 Last commit looked at: `9e1f3706` (20 December 2026)
 
@@ -20,6 +21,7 @@ Last commit looked at: `9e1f3706` (20 December 2026)
 | `f4f7fa1a` | the bind with 1 mW at least | taken |
 | `88807d0a` | sx12xx-lib: no double arithmetic for the SX126x's FSK, 2 kB | taken |
 | `a52ab006` | rx-R9MM: clock and boot loader | had it |
+| `c7d189b1`, `73fe8307` | the XRC NOVALINK 433 and 924 boards | taken; their note: the receiver of the 924 does not work well yet |
 
 ## Not needed
 
@@ -30,10 +32,14 @@ Last commit looked at: `9e1f3706` (20 December 2026)
   repair in them for us.
 - `1cd3d0f9`: no bind of a receiver that cannot encrypt to a ground radio that does. Here every receiver can.
 
+## Boards left out
+
+- Modules inside a handset, made for its RC: mLRS `INTERNAL`; ExpressLRS's flashed through EdgeTX, or listed as internal.
+- The Tx modules of ExpressLRS on an ESP32-C3 or S3 (Generic LR2021, CoreWing Sirius): not built yet.
+
 ## Could be taken
 
 - `03f4f7df`: a second serial port on a receiver, the Wio-E5 Mini's on its USB plug.
-- `c7d189b1`, `73fe8307`: XRC NOVALINK 433 and 924 boards (their note: the receiver of the 924 does not work well yet).
 
 ## Found here, also in mLRS
 

@@ -54,12 +54,13 @@ manufacturers set.
 
 | | Builds |
 |---|---|
-| ExpressLRS receivers, ESP8285, ESP32, ESP32-C3, ESP32-S3 | 213 of 216 products |
-| ExpressLRS Tx modules, external, ESP32, as ground radio on their USB-C | 53 of 55 products |
-| mLRS STM32 receivers and Tx boards: FrSky R9, Matek mR900 and mR24, Wio-E5, E77, DIY E22/E28/LR2021 | 49 images, and 4 for R9 boards with the ExpressLRS bootloader |
+| ExpressLRS receivers, ESP8285, ESP32, ESP32-C3, ESP32-S3 | 227 of 230 products |
+| ExpressLRS Tx modules, external, ESP32, as ground radio on their USB-C | 53 of 57 products |
+| mLRS STM32 receivers and Tx boards: FrSky R9, Matek mR900 and mR24, XRC NOVALINK, Wio-E5, E77, DIY E22/E28/LR2021 | 53 images, and 4 for R9 boards with the ExpressLRS bootloader |
 
 Not supported yet: two ESP8285 PWM receivers and the HappyModel EPW6 (their layouts lack a radio
-pin TetherLRS needs), the CoreWing Sirius Tx module (ESP32-S3) and the DIY BLE joystick (no radio). Modules inside a
+pin TetherLRS needs), the Tx modules on an ESP32-C3 or S3 (CoreWing Sirius, the generic LR2021 ones) and the DIY BLE
+joystick (no radio). Modules inside a
 radio (TX16S, Zorro, Boxer and alike) are left out on purpose: they talk only to their radio.
 
 A Tx module runs as a ground radio on its USB-C port: the data, and the CLI after `+++`. Its fan turns on from
