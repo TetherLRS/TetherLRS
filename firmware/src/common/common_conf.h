@@ -169,7 +169,6 @@
 #define ONE_WAY_TRIES                   3 // Downlink off: the last data goes out so often while there is no newer data
 #define ONE_WAY_STARTUP_CYCLES          16 // and with a privacy level the keys, for a receiver that has just been switched on
 
-#define LQ_AVERAGING_MS                 1000
 
 
 #define TX_SERIAL_BAUDRATE              115200 // will be overwritten by setup

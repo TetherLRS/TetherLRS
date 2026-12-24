@@ -33,14 +33,6 @@ extern tCrypto crypto;
 //-------------------------------------------------------
 
 typedef enum {
-    CHECK_OK = 0,
-    CHECK_ERROR_SYNCWORD, // 1
-    CHECK_ERROR_HEADER,   // 2
-    CHECK_ERROR_CRC,      // 3
-} CHECK_ENUM;
-
-
-typedef enum {
     FRAME_OPEN_BAD = 0, // not from the other end, or one of its old ones
     FRAME_OPEN_PLAIN, // of the key exchange: nothing in its header can be trusted
     FRAME_OPEN_OK,
@@ -137,31 +129,29 @@ void frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
 }
 
 
-// a frame as it came from the radio, that long: whether it is one of this link and whole
-uint8_t frame_check(tFrame* const frame, uint8_t len)
+// a frame as it came from the radio, that long: whether it is one of this link and whole. It is opened later, in the
+// loop's slack time
+bool frame_check(tFrame* const frame, uint8_t len)
 {
-    if (frame->sync_word != Config.FrameSyncWord) return CHECK_ERROR_SYNCWORD;
+    if (frame->sync_word != Config.FrameSyncWord) return false;
 
 #ifdef DEVICE_IS_RECEIVER // another receiver's answer has the link's sync word too
-    if (frame->status.from_rx) return CHECK_ERROR_HEADER;
+    if (frame->status.from_rx) return false;
 #else
-    if (!frame->status.from_rx) return CHECK_ERROR_HEADER;
+    if (!frame->status.from_rx) return false;
 #endif
 
-    if (len < frame_layout.empty || len > FRAME_LEN_MAX) return CHECK_ERROR_HEADER;
+    if (len < frame_layout.empty || len > Config.FrameLenCap) return false;
     frame->len = len;
     frame->data_len = len - frame_layout.empty;
     if (Config.FrameLenFixed) {
-        if (frame->body[0] > frame->data_len) return CHECK_ERROR_HEADER;
+        if (frame->body[0] > frame->data_len) return false;
         frame->data_len = frame->body[0];
     }
 
     uint16_t crc;
     memcpy(&crc, FRAME_AIR(frame) + len - FRAME_CRC_LEN, FRAME_CRC_LEN);
-    if (crc != fmav_crc_calculate(FRAME_AIR(frame), len - FRAME_CRC_LEN)) return CHECK_ERROR_CRC;
-
-    // it is opened later, in the loop's slack time
-    return CHECK_OK;
+    return (crc == fmav_crc_calculate(FRAME_AIR(frame), len - FRAME_CRC_LEN));
 }
 
 

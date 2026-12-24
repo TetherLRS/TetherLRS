@@ -3,8 +3,9 @@
 // GPL3
 // https://www.gnu.org/licenses/gpl-3.0.de.html
 // OlliW @ www.olliw.eu
+// TetherLRS changes: Copyright (c) TetherLRS project
 //*******************************************************
-// Diversity
+// Transmit diversity
 //********************************************************
 
 #include "common_conf.h"
@@ -12,50 +13,6 @@
 #include "common_types.h"
 #include "link_types.h"
 #include "diversity.h"
-
-
-//-------------------------------------------------------
-// Receive Diversity Class
-//-------------------------------------------------------
-/*
-theory of operation
-work out which antenna we choose
-
-            |   NONE   |  INVALID  | VALID
---------------------------------------------------------
- NONE       |          |     1     |  1
- INVALID    |    2     |   1 or 2  |  1
- VALID      |    2     |     2     |  1 or 2
-
-*/
-
-
-uint8_t tRDiversity::Antenna(uint8_t link_rx1_status, uint8_t link_rx2_status, int8_t rssi1, int8_t rssi2)
-{
-uint8_t antenna;
-
-    if (link_rx1_status == link_rx2_status) {
-        // we can choose either antenna, so select the one with the better rssi
-        antenna = (rssi1 > rssi2) ? ANTENNA_1 : ANTENNA_2;
-    } else
-    if (link_rx1_status == RX_STATUS_VALID) {
-        antenna = ANTENNA_1;
-    } else
-    if (link_rx2_status == RX_STATUS_VALID) {
-        antenna = ANTENNA_2;
-    } else
-    if (link_rx1_status == RX_STATUS_INVALID) {
-        antenna = ANTENNA_1;
-    } else
-    if (link_rx2_status == RX_STATUS_INVALID) {
-        antenna = ANTENNA_2;
-    } else {
-        // this should never happen!
-        antenna = ANTENNA_1;
-    }
-
-    return antenna;
-}
 
 
 //-------------------------------------------------------
@@ -210,70 +167,3 @@ uint16_t tTDiversity::prng(void) // same as in fhss.h, but generates value 0 or 
 
     return (2 * _seed) / m; // lo + ((hi - lo + 1) * ran ) / m, see Numerical Recipies in C
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/*
-old attempt
-            // work out which antenna we want to choose for next transmission
-            //            |   NONE   |  INVALID  | VALID
-            // --------------------------------------------------------
-            // NONE       |    -     |    +1     |  +3
-            // INVALID    |   -1     | better +-x|  +3
-            // VALID      |   -3     |     -3    |  better +-x
-
-            if (link_rx1_status == link_rx2_status && link_rx1_status == RX_STATUS_VALID) {
-                if (stats.last_rx_rssi1 > stats.last_rx_rssi2 + 10)
-                    tx_antenna_estimator += 5;
-                else
-                if (stats.last_rx_rssi1 > stats.last_rx_rssi2 + 5)
-                    tx_antenna_estimator += 3;
-                else
-                if (stats.last_rx_rssi2 > stats.last_rx_rssi2 + 10)
-                    tx_antenna_estimator -= 5;
-                else
-                if (stats.last_rx_rssi2 > stats.last_rx_rssi2 + 5)
-                    tx_antenna_estimator -= 3;
-            } else
-            if (link_rx1_status == link_rx2_status && link_rx1_status == RX_STATUS_INVALID) {
-                if (stats.last_rx_rssi1 > stats.last_rx_rssi2 + 10)
-                    tx_antenna_estimator += 2;
-                else
-                if (stats.last_rx_rssi1 > stats.last_rx_rssi2 + 5)
-                    tx_antenna_estimator += 1;
-                else
-                if (stats.last_rx_rssi2 > stats.last_rx_rssi2 + 10)
-                    tx_antenna_estimator -= 2;
-                else
-                if (stats.last_rx_rssi2 > stats.last_rx_rssi2 + 5)
-                    tx_antenna_estimator -= 1;
-            } else
-            if (link_rx1_status == RX_STATUS_VALID) { // antenna 1 is the clear winner
-                tx_antenna_estimator += 3;
-            } else
-            if (link_rx2_status == RX_STATUS_VALID) { // antenna 2 is the clear winner
-                tx_antenna_estimator -= 3;
-            } else
-            if (link_rx1_status == RX_STATUS_INVALID) { // antenna 1 wins
-                tx_antenna_estimator += 1;
-            } else
-            if (link_rx2_status == RX_STATUS_INVALID) { // antenna 2 wins
-                tx_antenna_estimator -= 1;
-            }
-
-            if (tx_antenna_estimator >  10) { tx_antenna = ANTENNA_1; tx_antenna_estimator = 10; }
-            if (tx_antenna_estimator < -10) { tx_antenna = ANTENNA_2; tx_antenna_estimator = -10; }
-*/
-

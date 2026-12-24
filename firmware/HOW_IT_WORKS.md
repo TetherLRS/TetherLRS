@@ -1,0 +1,145 @@
+# How TetherLRS works
+
+For whoever reads or changes the firmware. What a user sets is in the
+[wiki](https://github.com/TetherLRS/TetherLRS/wiki).
+
+TetherLRS began as [mLRS](https://github.com/olliw42/mLRS) by OlliW: the radio drivers, the hardware layer, the MAVLink
+and MSP handling and the principle of the cycle come from there, and the files that do say so in their headers. The
+frames, the sharing of the cycle, the acknowledgements, the key exchange, the bonded radios, the several receivers and
+the automatic mode are TetherLRS's own. The two do not talk to each other over the air.
+
+## Where things are
+
+In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the receiver (Rx).
+
+| File | What it does |
+|---|---|
+| `tx/tx_main.cpp`, `rx/rx_main.cpp` | the main loop: what runs when |
+| `tx/tx_link.h`, `rx/rx_link.h` | the frames of each end: made, sent, read, opened |
+| `tx/tx_connect.h`, `rx/rx_connect.h` | the cycle: who is connected, what the next frame needs |
+| `tx/tx_slots.h` | the receivers a Tx serves, up to four |
+| `tx/tx_commands.h` | the Tx's commands to a receiver and their answers |
+| `tx/tx_mode_auto.h`, `common/auto_ladder.h` | Mode = auto: when to go faster or slower |
+| `tx/tx_bond.h`, `common/bond.h` | two radios as two lanes |
+| `common/radios.h` | the one or two radios: send, receive, choose the antenna, events |
+| `common/frames.h`, `common/frame_types.h` | what is in a frame, and where |
+| `common/link_sender.h`, `common/arq.h` | what goes next, and until when it is sent again |
+| `common/share.h` | who gets how much of a cycle |
+| `common/crypto.h` | the keys and the sealing of a frame |
+| `common/fhss.h`, `common/regulatory.h` | the channels, and what a region allows on them |
+| `common/setup.h`, `common/setup_list.h` | the parameters, and what the link is set up to from them |
+| `common/link_stats.h` | LQ, RSSI, bytes per second |
+
+`test/` has the tests that run on a computer; `test/test_link_cycle.cpp` runs both ends' sharing and acknowledgements
+against each other with frames lost at random.
+
+## The cycle
+
+The Tx sends in every cycle, whoever hears it. The receiver answers right after. Both then hop to the next channel.
+
+```
+ tick        +0.75 ms                                                        tick
+  |  prepare  |  Tx frame  | 0.3 ms |  Rx answer  |                            |  prepare
+  |___________|############|________|=============|____________________________|_________
+  Tx: the cycle's clock    Rx: the frame's end sets its clock
+```
+
+- The Tx's frame leaves at the same time of every cycle: the last millisecond before a tick is kept free of long work
+  (`cycle_guard`), and what takes a varying time is done in the first 0.75 ms.
+- The receiver has no clock of its own to trust: the end of each frame, taken in the radio's interrupt, sets it
+  (`rxclock`). It answers `RX_ANSWER_US` later. When no frame came it answers `RX_LATE_US` after the time the frame
+  would have ended, because the Tx may still hear it.
+- Data is handled between one frame and the next, never while a radio waits to be read.
+
+With several receivers the cycle grows by a slot for each one beyond the first, and they answer one after the other.
+
+## A frame
+
+```
+ sync word | status | (length) | (link header) | (MAC, nonce) | data | CRC
+     2          5         1            1            0 to 12              2      bytes
+```
+
+The status has the payload's number, the ack, the signal at the sender's end, and for the Tx the hop index, for the
+receiver how much it has left to send. The length byte is only in *Long 7x*, whose frames are all equally long; the link
+header only with several receivers or bonded radios; MAC and nonce depend on Privacy. A frame is as long as its data.
+
+## Who gets the air
+
+A cycle has room for 182 bytes (220 in Turbo), the two frames together. What the Tx does not use is the receiver's, since
+its answer follows at once. Every answer says how much the receiver has left, and the Tx's next frame leaves room for it.
+With data on both sides each gets half; with data on one side only, that side gets nearly all of it. `common/share.h` has
+the rules for when frames are lost: the receiver must never talk over a frame that is still on its way.
+
+The cycle is not shared, and each end has its half, with several receivers, bonded radios, dual band, *Long 7x*, and in
+the EU below 1 GHz.
+
+## Nothing twice, nothing missing
+
+Each payload has a number from 0 to 7. It goes out again in every cycle until the other end's ack names it. In transparent
+mode it goes until it arrives or the link is lost; where several receivers or two lanes wait for one another it is given
+up after 9 times. MAVLink and MSP get old, so theirs are given up after 2 to 4.
+
+A frame with no data has no number and is not sent again.
+
+## Keys
+
+With Privacy off everything is in plain text and only the bind phrase keeps links apart. With a level set:
+
+1. The static key comes from the bind phrase and the link key, or without a link key from what the Tx sent at the bind.
+2. The Tx sends a STARTUP, sealed with the static key: the session's keys, one for each direction.
+3. A receiver takes them only if the STARTUP names the random number the receiver sent last (HELLO). So a STARTUP
+   recorded earlier is worth nothing.
+4. Every frame has a nonce of its own, and one that is not newer than the last is refused.
+
+The details are at the top of `common/crypto.h`.
+
+## Connecting
+
+A receiver without a link listens on one channel for one and a half rounds of the Tx's hops, then on the next. When a
+frame comes it hops along and counts the frames. It is connected after enough of them, with the session's keys, and with
+the right hop index.
+
+The hop index is needed because a strong frame is also heard on a channel beside its own. A receiver that took such a
+frame for the right one would hop along one step off: connected, but with a poor LQ that never gets better. So every Tx
+frame says which hop it was sent on. A receiver that finds itself off takes that index and does not count the frame. In
+dual band the two bands have rounds of different length, so the index of one says nothing of the other: the Tx tells them
+in turn, by chance, and the receiver waits until it has seen both.
+
+The link is lost when nothing came for 1.25 s.
+
+## Two radios
+
+`Config.ReceiveUseAntenna1/2` and `Config.TransmitUseAntenna1/2` say which radios are used, `Config.IsDualBand`,
+`Config.TransmitBoth` and `Config.Bonded` how.
+
+| | Radio 1 and radio 2 |
+|---|---|
+| Diversity | same channel; both receive, the better copy counts, and the one that hears better sends |
+| Redundant | the same frame out of both, each on a channel of its own |
+| Bonded | two frames, one per lane; one frame on both while a lane is poor (`tx/tx_bond.h`) |
+| Dual band | the same frame out of both, one radio per band |
+
+On one band both hop sequences are set up equally, and the second trails by half the hops when both radios send.
+
+The two radios of many boards share one SPI bus. So their interrupts only leave a mark, and the main loop reads them, one
+after the other (`radios_read()`). What the chip's flags mean becomes an event, the same for every chip.
+
+## Serial ports of the Tx
+
+`Tx Ser Port` chooses where the data goes; the CLI gets the other one.
+
+| Tx Ser Port | Data | CLI |
+|---|---|---|
+| serial | UART B | the com port |
+| serial2 | UART D | the com port |
+| wbridge | UART D, to the WiFi or Bluetooth module | the com port |
+| com | the com port | UART B |
+| usb | native USB | UART B |
+
+The com port is UART C, or the USB on boards that have it there. Boards with one port only (every ESP receiver used as a
+Tx) carry both on it: `+++` opens the CLI, as on a SiK radio (`common/serial_escape.h`). `tSerialPorts::Init()` in
+`common/common.h` does the assignment.
+
+An ESP's port has a queue of its own in front of the hardware, emptied each millisecond (`modules/esp-lib/`): a write
+never waits, since a main loop that waits misses its frames.

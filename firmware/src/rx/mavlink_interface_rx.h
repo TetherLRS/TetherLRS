@@ -13,7 +13,6 @@
 
 
 #include "../common/mavlink/fmav_extension.h"
-#include "../common/libs/filters.h"
 #include "../common/thirdparty/mavlinkx.h"
 #include "../common/libs/fifo.h"
 #if defined ESP8266 || defined ESP32 // it takes about 3 KB of RAM, which STM32 receivers may not have
@@ -142,8 +141,6 @@ class tRxMavlink
     uint32_t bytes_link_out; // bytes grabbed by link out
     uint8_t radio_status_txbuf;
 
-    uint32_t bytes_link_out_cnt; // for rate filter
-    tLpFilterRate bytes_link_out_rate_filt;
 
     typedef enum {
         TXBUF_STATE_NORMAL = 0,
@@ -202,8 +199,6 @@ void tRxMavlink::Init(void)
     txbuf_state = TXBUF_STATE_NORMAL;
 
     bytes_link_out = 0;
-    bytes_link_out_cnt = 0;
-    bytes_link_out_rate_filt.Reset();
 
     mlrs_radio_link_stats_tlast_ms = 0;
     mlrs_radio_link_information_tlast_ms = 0;
@@ -276,10 +271,8 @@ void tRxMavlink::Do(void)
             inject_radio_status = true;
             radio_status_txbuf = 50; // ArduPilot: 50-90, PX4: 35-50  -> no change
         }
-        bytes_link_out_rate_filt.Reset();
     } else {
         radio_status_tlast_ms = tnow_ms;
-        bytes_link_out_rate_filt.Reset();
     }
 
     autopilot.Do();
@@ -448,7 +441,6 @@ uint16_t tRxMavlink::getbuf(uint8_t* const buf, uint16_t len_max)
 {
     uint16_t len = link_out_get(buf, len_max);
     bytes_link_out += len;
-    bytes_link_out_cnt += len;
     return len;
 }
 
@@ -572,7 +564,7 @@ bool tRxMavlink::handle_txbuf_ardupilot(uint32_t tnow_ms)
 
     // method C, with improvements
     // assumes 1 sec delta time
-    int32_t frame_cnt_filtered = stats.GetFrameCnt();
+    int32_t frame_cnt_filtered = stats.FreshFrames();
     static int32_t frame_cnt = 0;
     static int32_t hysteresis = 10;
     if ((frame_cnt_filtered - frame_cnt) < -hysteresis || (frame_cnt_filtered - frame_cnt) > hysteresis) {
@@ -584,9 +576,6 @@ bool tRxMavlink::handle_txbuf_ardupilot(uint32_t tnow_ms)
     if (frame_cnt < 500) frame_cnt = 500;
     uint32_t rate_max = (frame_cnt * rx_link_data_up()) / Config.frame_rate_ms; // theoretical rate, bytes per sec
     uint32_t rate_percentage = (bytes_link_out * 100) / rate_max;
-#if 0 // debug
-dbg.puts("\nMa: ");dbg.puts(u16toBCD_s(frame_cnt_filtered));dbg.puts(" , ");dbg.puts(u16toBCD_s(frame_cnt));
-#endif
     // https://github.com/ArduPilot/ardupilot/blob/fa6441544639bd5dc84c3e6e3d2f7bfd2aecf96d/libraries/GCS_MAVLink/GCS_Common.cpp#L782-L801
     // aim at 75%..85% rate usage in steady state
     if (rate_percentage > 95) {
@@ -612,26 +601,6 @@ dbg.puts("\nMa: ");dbg.puts(u16toBCD_s(frame_cnt_filtered));dbg.puts(" , ");dbg.
     }
     txbuf_state_last = txbuf_state;
 
-    // only for "educational" purposes currently
-    bytes_link_out_rate_filt.Update(tnow_ms, bytes_link_out_cnt, 1000);
-#if 0 // debug
-static uint32_t t_last = 0;
-uint32_t t = millis32(), dt = t - t_last; t_last = t;
-dbg.puts("\nMa: ");
-dbg.puts(u16toBCD_s(t));dbg.puts(" (");dbg.puts(u16toBCD_s(dt));dbg.puts("), ");
-//dbg.puts(u16toBCD_s(stats.GetTransmitBandwidthUsage()*41));dbg.puts(", ");
-dbg.puts(u16toBCD_s(bytes_link_out));dbg.puts(" (");
-dbg.puts(u16toBCD_s(bytes_link_out_rate_filt.Get()));dbg.puts("), ");
-dbg.puts(u16toBCD_s(serial_in_available()));dbg.puts(", ");
-dbg.puts(u8toBCD_s((rate_percentage<256)?rate_percentage:255));dbg.puts(", ");
-if(txbuf_state==2) dbg.puts("high, "); else
-if(txbuf_state==1) dbg.puts("brst, "); else dbg.puts("norm, ");
-dbg.puts(u8toBCD_s(txbuf));dbg.puts(", ");
-if(txbuf<20) dbg.puts("+60 "); else
-if(txbuf<50) dbg.puts("+20 "); else
-if(txbuf>95) dbg.puts("-40 "); else
-if(txbuf>90) dbg.puts("-20 "); else dbg.puts("0   ");
-#endif
     if ((txbuf_state == TXBUF_STATE_NORMAL) && (txbuf == 100)) {
         radio_status_tlast_ms -= 666; // do again in 1/3 sec
         bytes_link_out = (bytes_link_out * 2)/3; // approximate by 2/3 of what was received in the last 1 sec
@@ -730,25 +699,6 @@ bool tRxMavlink::handle_txbuf_method_b(uint32_t tnow_ms)
             break;
     }
 
-    // only for "educational" purposes currently
-    bytes_link_out_rate_filt.Update(tnow_ms, bytes_link_out_cnt, 1000);
-#if 0 // Debug
-static uint32_t t_last = 0;
-uint32_t t = millis32(), dt = t - t_last; t_last = t;
-dbg.puts("\nMp: ");
-dbg.puts(u16toBCD_s(t));dbg.puts(" (");dbg.puts(u16toBCD_s(dt));dbg.puts("), ");
-//dbg.puts(u16toBCD_s(stats.GetTransmitBandwidthUsage()*41));dbg.puts(", ");
-dbg.puts(u16toBCD_s(bytes_link_out));dbg.puts(", ");
-dbg.puts(u16toBCD_s(serial_in_available()));dbg.puts(", ");
-dbg.puts(u8toBCD_s((rate_percentage<256)?rate_percentage:255));dbg.puts(", ");
-if(txbuf_state==1) dbg.puts("brst, "); else
-if(txbuf_state==2) dbg.puts("high, "); else
-if(txbuf_state==3) dbg.puts("recv, "); else dbg.puts("norm, ");
-dbg.puts(u8toBCD_s(txbuf));dbg.puts(", ");
-if(txbuf<25) dbg.puts("*0.8 "); else
-if(txbuf<35) dbg.puts("*0.975 "); else
-if(txbuf>50) dbg.puts("*1.025 "); else dbg.puts("*1 ");
-#endif
     // increase rate faster after transient traffic since PX4 currently has no fast recovery. Could also try 100 ms
     if ((txbuf_state == TXBUF_STATE_NORMAL) && (txbuf == 100)) {
         radio_status_tlast_ms -= 800; // do again in 200 ms
@@ -1125,7 +1075,6 @@ void tRxAutoPilot::Do(void)
     uint32_t tnow_ms = millis32(); // we need to get fresh time, since a HEARTBEAT might be received in the main Do loop
 
     if ((tnow_ms - heartbeat_tlast_ms) > 2500) { // we lost connection to our fc
-//dbg.puts("\nlost heartbeat");
         Init();
         return;
     }
@@ -1147,7 +1096,6 @@ bool tRxAutoPilot::RequestAutopilotVersion(void)
 {
     if (trigger_autopilot_version_request) {
         trigger_autopilot_version_request = false;
-//dbg.puts("\nsend request");
         return true;
     }
     return false;
@@ -1180,7 +1128,6 @@ void tRxAutoPilot::handle_heartbeat(fmav_message_t* const msg)
     // we also could check if type is proper, but this is very daunting, so don't do
     // TODO: PX4 ??
     if (payload.autopilot == MAV_AUTOPILOT_ARDUPILOTMEGA) {
-//if (!sysid) { dbg.puts("\ngot heartbeat"); }
         sysid = msg->sysid;
         heartbeat_tlast_ms = millis32();
         autopilot = payload.autopilot;
@@ -1209,8 +1156,6 @@ void tRxAutoPilot::handle_autopilot_version(fmav_message_t* const msg)
     // https://github.com/ArduPilot/ardupilot/blob/master/libraries/GCS_MAVLink/GCS_Common.cpp#L2907-L2967
     middleware_sw_version = payload.middleware_sw_version;
 
-//dbg.puts("\ngot version ");dbg.puts(u32toHEX_s(flight_sw_version));
-//dbg.puts(" = ");dbg.puts(u32toBCD_s(version));
 }
 
 

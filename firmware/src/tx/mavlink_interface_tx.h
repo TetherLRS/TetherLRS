@@ -507,7 +507,7 @@ void tTxMavlink::handle_msg_serial_out(fmav_message_t* const msg)
     // calculate MAVLink packet link quality from seq field, for stream from autopilot only
     if (msg_seq_initialized) {
         uint8_t expected_seq = msg_seq_last + 1;
-        stats.doMavlinkCnt(msg->seq == expected_seq);
+        stats.mav_messages.Cnt(msg->seq == expected_seq);
     }
     msg_seq_initialized = true;
     msg_seq_last = msg->seq;

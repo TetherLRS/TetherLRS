@@ -1271,7 +1271,6 @@ void setup_configure_link(void)
     }
     if (Config.connect_sync_cnt_max < CONNECT_SYNC_CNT) Config.connect_sync_cnt_max = CONNECT_SYNC_CNT;
 
-    Config.LQAveragingPeriod = (LQ_AVERAGING_MS/Config.frame_rate_ms);
 
 }
 

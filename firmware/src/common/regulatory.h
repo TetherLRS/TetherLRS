@@ -53,54 +53,39 @@ class tRegulatory
         blocked_cnt = 0;
     }
 
-    bool CcaNeeded(uint8_t antenna, uint32_t freq_reg)
-    {
-        uint8_t r = rule(antenna, freq_reg);
-        if (r == REGULATORY_RULE_PSA) return true;
-        if (r == REGULATORY_RULE_LBT) return (Config.Region == REGION_CUSTOM) || (power_dbm(antenna) > 10); // a custom plan always, EN 300 328 above 10 dBm
-        return false;
-    }
+    // sending there means listening first
+    bool CcaNeeded(uint8_t antenna, uint32_t freq_reg) { return listens(antenna, rule(antenna, freq_reg)); }
 
-    // radio idle on freq_reg; may listen for REGULATORY_CCA_TIME_US, leaves the radio idle
-    // true: send now the frame of that length, its time is booked
-    bool TxGo(uint8_t antenna, uint32_t freq_reg, uint8_t len)
+    // The radios of the mask send now, a bit each, a frame of that length on that channel. They are idle, may listen for
+    // REGULATORY_CCA_TIME_US, all in the same window, and are idle again after it. True: go, the time is booked. One
+    // held back holds the other too, so neither books time it does not use
+    bool TxGo(uint8_t antennas, const uint32_t freq_reg[2], const uint8_t len[2])
     {
         uint32_t tnow_ms = millis32();
-        uint32_t toa_us = radio_toa_us(antenna, len);
-        int8_t slot;
-        if (!time_allowed(antenna, freq_reg, toa_us, tnow_ms, &slot)) return false;
-
-        bool a1 = (antenna == ANTENNA_1);
-        if (CcaNeeded(antenna, freq_reg) && !cca_clear(a1, !a1, threshold(antenna, freq_reg), threshold(antenna, freq_reg))) {
-            cca_busy_cnt++;
-            return false;
+        tTx tx[2];
+        bool allowed = true;
+        for (uint8_t a = ANTENNA_1; a <= ANTENNA_2; a++) {
+            tx[a].slot = -1;
+            tx[a].listen = false;
+            if (!(antennas & (1 << a))) continue;
+            uint8_t r = rule(a, freq_reg[a]);
+            tx[a].toa_us = radio_toa_us(a, len[a]);
+            tx[a].listen = listens(a, r);
+            tx[a].threshold_dbm = threshold_dbm(a, r);
+            if (r != REGULATORY_RULE_PSA && r != REGULATORY_RULE_DUTY10) continue;
+            tx[a].slot = find_slot(freq_reg[a], tnow_ms);
+            if (tx[a].slot < 0 || !time_ok(tx[a].slot, r, tx[a].toa_us, tnow_ms)) { blocked_cnt++; allowed = false; } // the other channel's bucket fills too
         }
+        if (!allowed) return false;
 
-        book(slot, toa_us, tnow_ms);
-        return true;
-    }
+        if (!cca_clear(tx)) { cca_busy_cnt++; return false; }
 
-    // both radios at once, each on its own channel: one held back holds both, so neither books time it does not use,
-    // and they listen in the same window
-    bool TxGoBoth(uint32_t freq1_reg, uint32_t freq2_reg, uint8_t len1, uint8_t len2)
-    {
-        uint32_t tnow_ms = millis32();
-        uint32_t toa1_us = radio_toa_us(ANTENNA_1, len1);
-        uint32_t toa2_us = radio_toa_us(ANTENNA_2, len2);
-        int8_t slot1, slot2;
-        bool ok1 = time_allowed(ANTENNA_1, freq1_reg, toa1_us, tnow_ms, &slot1);
-        bool ok2 = time_allowed(ANTENNA_2, freq2_reg, toa2_us, tnow_ms, &slot2); // both: each channel's bucket starts and fills alike
-        if (!ok1 || !ok2) return false;
-
-        bool cca1 = CcaNeeded(ANTENNA_1, freq1_reg);
-        bool cca2 = CcaNeeded(ANTENNA_2, freq2_reg);
-        if ((cca1 || cca2) && !cca_clear(cca1, cca2, threshold(ANTENNA_1, freq1_reg), threshold(ANTENNA_2, freq2_reg))) {
-            cca_busy_cnt++;
-            return false;
+        for (uint8_t a = ANTENNA_1; a <= ANTENNA_2; a++) {
+            if (tx[a].slot < 0) continue;
+            credit_us[tx[a].slot] -= tx[a].toa_us;
+            tlast_tx_ms[tx[a].slot] = tnow_ms;
+            tx_seen[tx[a].slot] = true;
         }
-
-        book(slot1, toa1_us, tnow_ms);
-        book(slot2, toa2_us, tnow_ms);
         return true;
     }
 
@@ -108,6 +93,13 @@ class tRegulatory
     uint32_t blocked_cnt; // frames not sent, on-time or off-time limit
 
   private:
+    typedef struct {
+        uint32_t toa_us;
+        int8_t slot; // its channel's bucket, -1 when the rule has none
+        bool listen;
+        int8_t threshold_dbm;
+    } tTx;
+
     // each radio by its own band: in dual band the second one is on 2.4 GHz
     uint8_t band(uint8_t antenna) { return (antenna == ANTENNA_2) ? Config.Sx2.FrequencyBand : Config.Sx.FrequencyBand; }
 
@@ -127,40 +119,21 @@ class tRegulatory
         return (antenna == ANTENNA_1) ? sx.RfPower_dbm() : sx2.RfPower_dbm();
     }
 
-    // its channel and its time allow the frame; slot: the channel's bucket, -1 when the rule has none
-    bool time_allowed(uint8_t antenna, uint32_t freq_reg, uint32_t toa_us, uint32_t tnow_ms, int8_t* const slot)
+    bool listens(uint8_t antenna, uint8_t r)
     {
-        *slot = -1;
-        uint8_t r = rule(antenna, freq_reg);
-        if (r != REGULATORY_RULE_PSA && r != REGULATORY_RULE_DUTY10) return true;
-        *slot = find_slot(freq_reg, tnow_ms);
-        if (*slot < 0 || !time_ok(*slot, r, toa_us, tnow_ms)) { blocked_cnt++; return false; }
-        return true;
+        if (r == REGULATORY_RULE_PSA) return true;
+        if (r != REGULATORY_RULE_LBT) return false;
+        return (Config.Region == REGION_CUSTOM) || (power_dbm(antenna) > 10); // a custom plan always, EN 300 328 above 10 dBm
     }
 
-    void book(int8_t slot, uint32_t toa_us, uint32_t tnow_ms)
+    // a channel with that much on it is taken; at the chip, i.e. including the LNA gain
+    int8_t threshold_dbm(uint8_t antenna, uint8_t r)
     {
-        if (slot < 0) return;
-        credit_us[slot] -= toa_us;
-        tlast_tx_ms[slot] = tnow_ms;
-        tx_seen[slot] = true;
-    }
-
-    int8_t threshold(uint8_t antenna, uint32_t freq_reg) { return cca_threshold_dbm(antenna, rule(antenna, freq_reg), power_dbm(antenna)); }
-
-    // at the chip, i.e. including the LNA gain
-    int8_t cca_threshold_dbm(uint8_t antenna, uint8_t r, int8_t pwr_dbm)
-    {
+        int8_t pwr_dbm = power_dbm(antenna);
         int16_t thr;
         if (r == REGULATORY_RULE_LBT && band(antenna) == SX_FHSS_FREQUENCY_BAND_2P4_GHZ) { // ExpressLRS EU_CE_2400 for 25/50/100 mW
             bool lora = (antenna == ANTENNA_2) ? Config.Sx2.is_lora : Config.Sx.is_lora;
-            if (pwr_dbm <= 14) {
-                thr = (lora) ? -65 : -67;
-            } else if (pwr_dbm <= 17) {
-                thr = (lora) ? -68 : -70;
-            } else {
-                thr = (lora) ? -71 : -73;
-            }
+            thr = ((pwr_dbm <= 14) ? -65 : (pwr_dbm <= 17) ? -68 : -71) - ((lora) ? 0 : 2);
         } else { // EN 300 220-2 tables 11 and 17: 10 log(OCW in kHz) - 117 dBm, +15 dB below 100 mW e.r.p., +11 dB up to 500 mW
             uint16_t ocw_khz = mode_bandwidth_khz(Config.Mode, false); // 500 kHz LoRa, 250 kHz FSK, the narrow modes less
             int8_t ocw_db = (ocw_khz >= 500) ? 27 : (ocw_khz >= 250) ? 24 : 21;
@@ -170,11 +143,15 @@ class tRegulatory
     }
 
     // the radios asked for listen on their own channels, in one window
-    bool cca_clear(bool on1, bool on2, int8_t threshold1_dbm, int8_t threshold2_dbm)
+    bool cca_clear(const tTx tx[2])
     {
 #ifndef USE_REGION_EU
         return true; // the region stays free on chips without an instantaneous RSSI read
 #else
+        bool on1 = tx[ANTENNA_1].listen;
+        bool on2 = tx[ANTENNA_2].listen;
+        if (!on1 && !on2) return true;
+
         if (on1) sx.SetToRx();
         if (on2) sx2.SetToRx();
 
@@ -184,8 +161,8 @@ class tRegulatory
         bool clear = true;
         t0_us = micros16();
         do {
-            if (on1 && sx.GetRssiInst_dbm() >= threshold1_dbm) { clear = false; break; }
-            if (on2 && sx2.GetRssiInst_dbm() >= threshold2_dbm) { clear = false; break; }
+            if (on1 && sx.GetRssiInst_dbm() >= tx[ANTENNA_1].threshold_dbm) { clear = false; break; }
+            if (on2 && sx2.GetRssiInst_dbm() >= tx[ANTENNA_2].threshold_dbm) { clear = false; break; }
         } while ((uint16_t)(micros16() - t0_us) < REGULATORY_CCA_WINDOW_US);
 
         if (on1) sx.SetToIdle();

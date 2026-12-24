@@ -27,9 +27,9 @@ extern void clock_reset(void);
 extern SX_DRIVER sx;
 extern SX2_DRIVER sx2;
 
-uint8_t sxReadFrame(uint8_t antenna, void* const data, uint8_t len_max);
-void sxSendFrame(uint8_t antenna, void* const data, uint8_t len, uint16_t tmo_ms);
-void sxGetPacketStatus(uint8_t antenna, tStats* const stats);
+uint8_t radio_read_frame(uint8_t antenna, void* const data, uint8_t len_max);
+void radio_send_frame(uint8_t antenna, void* const data, uint8_t len);
+void radio_read_signal(uint8_t antenna);
 
 extern tSetup Setup;
 extern tGlobalConfig Config;
@@ -80,6 +80,11 @@ class tBindBase
 
     uint64_t TxSignature; // 8 bytes, signature of Tx module
     uint64_t RxSignature; // 8 bytes, signature of Rx module
+#ifdef DEVICE_IS_TRANSMITTER
+    const uint64_t* PeerSignature(void) { return &RxSignature; }
+#else
+    const uint64_t* PeerSignature(void) { return &TxSignature; }
+#endif
 
     void handle_receive(uint8_t antenna, uint8_t rx_status);
     void do_transmit(uint8_t antenna);
@@ -341,7 +346,7 @@ void tBindBase::do_transmit(uint8_t antenna)
 
 uint8_t tBindBase::do_receive(uint8_t antenna, bool do_clock_reset)
 {
-    sxReadFrame(antenna, &rxBindFrame, FRAME_TX_RX_LEN);
+    radio_read_frame(antenna, &rxBindFrame, FRAME_TX_RX_LEN);
 
     bool ok = (rxBindFrame.bind_signature == RxSignature);
     if (ok) {
@@ -349,7 +354,7 @@ uint8_t tBindBase::do_receive(uint8_t antenna, bool do_clock_reset)
         ok = (crc == rxBindFrame.crc);
     }
 
-    sxGetPacketStatus(antenna, &stats);
+    radio_read_signal(antenna);
 
     if (ok) return RX_STATUS_VALID;
 
@@ -410,13 +415,13 @@ void tBindBase::do_transmit(uint8_t antenna)
     memcpy(rxBindFrame.rx_uid, Config.Uid, 12); // send own uid to transmitter // must both be 12 bytes
 
     rxBindFrame.crc = fmav_crc_calculate((uint8_t*)&rxBindFrame, FRAME_TX_RX_LEN - 2);
-    sxSendFrame(antenna, &rxBindFrame, FRAME_TX_RX_LEN, SEND_FRAME_TMO_MS);
+    radio_send_frame(antenna, &rxBindFrame, FRAME_TX_RX_LEN);
 }
 
 
 uint8_t tBindBase::do_receive(uint8_t antenna, bool do_clock_reset)
 {
-    sxReadFrame(antenna, &txBindFrame, FRAME_TX_RX_LEN);
+    radio_read_frame(antenna, &txBindFrame, FRAME_TX_RX_LEN);
 
     bool ok = (txBindFrame.bind_signature == TxSignature);
     if (ok) {
@@ -426,7 +431,7 @@ uint8_t tBindBase::do_receive(uint8_t antenna, bool do_clock_reset)
 
     if (ok && do_clock_reset) clock_reset();
 
-    sxGetPacketStatus(antenna, &stats);
+    radio_read_signal(antenna);
 
     if (ok) return RX_STATUS_VALID;
 

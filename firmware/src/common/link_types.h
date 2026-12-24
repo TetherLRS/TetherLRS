@@ -51,23 +51,6 @@ typedef enum {
     RX_STATUS_VALID, // frame received and crc valid
 } RX_STATUS_ENUM;
 
-typedef enum {
-    TX_STATUS_NONE = 0,
-    TX_STATUS_TX1_DONE, // frame on SX1 transmitted
-    TX_STATUS_TX2_DONE, // frame on SX2 transmitted
-} TX_STATUS_ENUM;
-
-
-extern const char* connectstate_str[]; // for debug purposes
-#ifdef DEVICE_IS_TRANSMITTER
-extern const char* linkstate_str[]; // for debug purposes
-extern const char* rxstatus_str[];
-#endif
-#ifdef DEVICE_IS_RECEIVER
-extern const char* linkstate_str[]; // for debug purposes
-extern const char* rxstatus_str[];
-#endif
-
 
 //-- Tx/Rx cmd frame handling
 

@@ -186,13 +186,11 @@ void tRxMsp::Do(void)
 
     // send scheduler
     if (ticked) {
-//dbg.puts("\nSend ");
         for (uint8_t n = 0; n < MSP_TELM_COUNT; n++) {
             if (telm[n].rate == 0) continue; // disabled
             INCc(telm[n].cnt, telm[n].rate);
             if (!telm[n].cnt && (tnow_ms - telm[n].tlast_ms) >= 3500) { // we want to send and did not got a request recently
                 send_request(telm_function[n]);
-//dbg.puts(u16toHEX_s(telm_function[n]));dbg.puts(" ");
             }
         }
     }
@@ -309,13 +307,6 @@ void tRxMsp::parse_serial_in_link_out(void)
                     fifo_link_out.PutBuf(_buf, len);
                 }
 
-/*
-dbg.puts("\n");
-dbg.putc(msp_msg_ser_in.type);
-char s[32]; msp_function_str_from_msg(s, &msp_msg_ser_in); dbg.puts(s);
-dbg.puts(" ");
-dbg.puts(u16toBCD_s(msp_msg_ser_in.len));
-*/
             }
 
         }
@@ -337,18 +328,6 @@ void tRxMsp::parse_link_in_serial_out(char c)
                 }
             }
         }
-/*
-dbg.puts("\n");
-dbg.putc(msp_msg_link_in.type);
-char s[32]; msp_function_str_from_msg(s, &msp_msg_link_in); dbg.puts(s);
-dbg.puts(" ");
-dbg.puts(u16toBCD_s(msp_msg_link_in.len));
-dbg.puts(" ");
-dbg.puts(u8toHEX_s(msp_msg_link_in.checksum));
-uint8_t crc8 = crsf_crc8_update(0, &(_buf[3]), len - 4);
-dbg.puts(" ");
-dbg.puts(u8toHEX_s(crc8));
-*/
     }
 }
 

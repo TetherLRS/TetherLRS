@@ -169,8 +169,6 @@ void tTxHc04Bridge::passthrough_do(void)
 }
 
 
-#define HC04_DBG(x)
-
 #define HC04_CMDRES_LEN     32
 #define HC04_CMDRES_TMO_MS  100
 
@@ -179,17 +177,14 @@ bool tTxHc04Bridge::hc04_read(const char* const cmd, uint8_t* const res, uint8_t
 {
     watchdog_refresh(); // finding the module takes many of these
     ser->puts(cmd);
-HC04_DBG(dbg.puts("\r\n");dbg.puts(cmd);dbg.puts(" -> ");)
     *len = 0;
     uint32_t tnow_ms = millis32();
     char c = 0x00;
     while (*len < HC04_CMDRES_LEN && (millis32() - tnow_ms) < HC04_CMDRES_TMO_MS) { // TODO: check timing, to see if this can be shortened
         if (ser->available()) {
             c = ser->getc();
-HC04_DBG(dbg.putc(c);)
             res[(*len)++] = c;
             if (c == 0x0A) { // '\n'
-HC04_DBG(dbg.puts("!ENDE!");)
                 return (*len > 3 && res[0] == 'O' && res[1] == 'K' && res[*len - 2] == 0x0D); // '\r'
             }
         }

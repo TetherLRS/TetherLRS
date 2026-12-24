@@ -438,7 +438,7 @@ void tRxDroneCan::handle_get_node_info_request(CanardInstance* const ins, Canard
     // _p.node_info_resp.hardware_version.certificate_of_authenticity.data can be garbage
 
     // data can be 80 chars, which is always larger than our device name, so no need to worry about too long string
-    strcpy((char*)_p.node_info_resp.name.data, "mlrs.");
+    strcpy((char*)_p.node_info_resp.name.data, "tetherlrs.");
     strcat((char*)_p.node_info_resp.name.data, DEVICE_NAME);
     uint16_t name_len = strlen((char*)_p.node_info_resp.name.data);
     for (uint8_t n = 0; n < name_len; n++) {

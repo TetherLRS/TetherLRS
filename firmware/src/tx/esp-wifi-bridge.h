@@ -392,8 +392,6 @@ void tTxEspWifiBridge::passthrough_do(bool do_dtrrts_bootpin)
 //-------------------------------------------------------
 #ifdef USE_ESP_WIFI_BRIDGE_CONFIGURE
 
-#define ESP_DBG(x)
-
 #define ESP_CMDRES_LEN      64
 #define ESP_CMDRES_TMO_MS   70 // 50 was not enough at 9600 baud.  60 worked.
 
@@ -403,7 +401,6 @@ bool tTxEspWifiBridge::esp_read(const char* const cmd, char* const res, uint8_t*
     watchdog_refresh(); // finding the module takes many of these
     ser->puts(cmd);
 
-ESP_DBG(dbg.puts("\r\n");dbg.puts(cmd);dbg.puts(" -> ");)
 
     *len = 0;
     uint32_t tnow_ms = millis32();
@@ -411,11 +408,9 @@ ESP_DBG(dbg.puts("\r\n");dbg.puts(cmd);dbg.puts(" -> ");)
     while (*len < ESP_CMDRES_LEN && (millis32() - tnow_ms) < ESP_CMDRES_TMO_MS) {
         if (ser->available()) {
             c = ser->getc();
-ESP_DBG(dbg.putc(c);)
             res[(*len)++] = c;
             if (c == '\n') { // 0x0A
                 res[*len] = '\0'; // terminate it properly
-ESP_DBG(dbg.puts("!ENDE!");)
                 return (*len > 3 && res[0] == 'O' && res[1] == 'K' && res[*len - 2] == '\r'); // 0x0D
             }
         }
@@ -672,12 +667,6 @@ uint8_t len;
     }
 
     if (found) {
-ESP_DBG(
-esp_read("dAT+BAUD=?", s, &len);
-esp_read("dAT+PROTOCOL=?", s, &len);
-esp_read("dAT+WIFICHANNEL=?", s, &len);
-esp_read("dAT+WIFIPOWER=?", s, &len);
-esp_read("dAT+BINDPHRASE=?", s, &len);)
 
         if (bauds[baud_idx] != ser_baud) { // incorrect baud rate
             esp_configure_baudrate();
@@ -707,7 +696,6 @@ esp_read("dAT+BINDPHRASE=?", s, &len);)
         esp_get_info();
     }
 
-ESP_DBG(if (esp_read("AT+NAME=?", s, &len)) { dbg.puts("!ALL GOOD!\r\n"); } else { dbg.puts("!F IT!\r\n"); })
 
     esp_gpio0_high(); // leave forced AT mode
 }

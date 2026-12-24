@@ -550,7 +550,6 @@ void tTxDisp::Draw(void)
         }
 
 //uint32_t t2 = micros16(); //HAL_GetTick();
-//dbg.puts("\ndraw ");dbg.puts(u16toBCD_s(t1));dbg.puts(" , ");dbg.puts(u16toBCD_s(t2-t1));
 
 //t1 = micros16(); //HAL_GetTick();
 
@@ -561,7 +560,6 @@ void tTxDisp::Draw(void)
 
 //while (!gdisp_update_completed()) {}
 //t2 = micros16(); //HAL_GetTick();
-//dbg.puts("\nupda ");dbg.puts(u16toBCD_s(t1));dbg.puts(" , ");dbg.puts(u16toBCD_s(t2-t1));
     }
 }
 
@@ -1129,7 +1127,7 @@ void tTxDisp::draw_page_main_aircraft(void)
         gdisp_puts("s ago");
     } else {
         gdisp_puts("MAV LQ ");
-        _put_uint(stats.GetMavlinkLQ());
+        _put_uint(stats.mav_messages.GetLQ());
         gdisp_putc('%');
     }
 }

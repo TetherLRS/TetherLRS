@@ -17,7 +17,7 @@ static void check(const char* name, bool ok)
     if (!ok) fails++;
 }
 
-// a ladder from one or two bands' modes, each mode at its power, as mode_auto_ladder() in tx_main.cpp builds it
+// a ladder from one or two bands' modes, each mode at its power, as mode_auto_ladder() in tx_mode_auto.h builds it
 struct tBand { uint8_t band; uint16_t modes; int8_t power_dbm; int8_t lr_power_dbm; };
 
 static uint8_t build(const tBand* bands, uint8_t nb, uint8_t band_low, tAutoStep* steps)

@@ -14,12 +14,11 @@
 
 #include "common_conf.h"
 #include "sx-drivers/sx12xx_driver.h"
-#include "lq_counter.h"
 #include "fhss.h"
 #include "frames.h"
 #include "frame_types.h"
 #include "link_types.h"
-#include "common_stats.h"
+#include "link_stats.h"
 #include "bind.h"
 #include "fail.h"
 #include "buzzer.h"
@@ -379,159 +378,10 @@ tRfPower rfpower;
 
 
 //-------------------------------------------------------
-// Sx/Sx2 convenience wrapper
+//-- the radios
 //-------------------------------------------------------
 
-uint8_t sxReadFrame(uint8_t antenna, void* const data, uint8_t len_max) // returns the frame's length
-{
-    if (antenna == ANTENNA_1) return sx.ReadFrame((uint8_t*)data, len_max); // should never happen that SX is not set up when antenna1
-    return sx2.ReadFrame((uint8_t*)data, len_max); // should never happen that SX2 is not set up when antenna2
-}
-
-
-void sxSendFrame(uint8_t antenna, void* const data, uint8_t len, uint16_t tmo_ms)
-{
-#ifdef USE_SX2 // dual band, or dual redundant on one band
-    if (Config.TransmitBoth) {
-        sx.SendFrame((uint8_t*)data, len, tmo_ms);
-        sx2.SendFrame((uint8_t*)data, len, tmo_ms);
-    } else
-#endif
-    if (antenna == ANTENNA_1) {
-        sx.SendFrame((uint8_t*)data, len, tmo_ms); // should never happen that SX is not set up when antenna1
-        IF_SX2(sx2.SetToIdle();)
-    } else {
-        sx2.SendFrame((uint8_t*)data, len, tmo_ms); // should never happen that SX2 is not set up when antenna2
-        IF_SX(sx.SetToIdle();)
-    }
-}
-
-
-// outFrame: one frame, or with lanes one out of each radio
-void sxSendOutFrames(uint8_t antenna, bool lanes, uint16_t tmo_ms)
-{
-#ifdef USE_SX2
-    if (lanes) {
-        sx.SendFrame(FRAME_AIR(&outFrame[LINK_LANE_A]), outFrame[LINK_LANE_A].len, tmo_ms);
-        sx2.SendFrame(FRAME_AIR(&outFrame[LINK_LANE_B]), outFrame[LINK_LANE_B].len, tmo_ms);
-        return;
-    }
-#endif
-    sxSendFrame(antenna, FRAME_AIR(&outFrame[LINK_LANE_A]), outFrame[LINK_LANE_A].len, tmo_ms);
-}
-
-
-// the radios may not send now: the try of what is in the frames did not count
-void out_frames_held(tLinkSender* const sender, bool lanes)
-{
-    for (uint8_t lane = 0; lane < ((lanes) ? LINK_LANE_NUM : 1); lane++) {
-        if (frame_has_payload(&outFrame[lane])) sender->arq[lane].NotSent();
-    }
-}
-
-
-tFrame* in_frame(uint8_t antenna) { return &inFrame[(antenna == ANTENNA_1) ? LINK_LANE_A : LINK_LANE_B]; }
-
-
-void sxGetPacketStatus(uint8_t antenna, tStats* const stats)
-{
-    if (antenna == ANTENNA_1) {
-        sx.GetPacketStatus(&(stats->last_rssi1), &(stats->last_snr1));
-    } else {
-        sx2.GetPacketStatus(&(stats->last_rssi2), &(stats->last_snr2));
-    }
-}
-
-
-#include "regulatory.h"
-
-tRegulatory regulatory;
-
-
-// each radio on its own channel; both sending, both are checked and listen at once
-bool transmit_go(uint8_t antenna, uint8_t len1, uint8_t len2)
-{
-    if (Config.TransmitBoth) return regulatory.TxGoBoth(fhss.GetCurrFreq(), fhss.GetCurrFreq2(), len1, len2);
-    return regulatory.TxGo(antenna, (antenna == ANTENNA_1) ? fhss.GetCurrFreq() : fhss.GetCurrFreq2(), len1);
-}
-
-
-//-------------------------------------------------------
-//-- FAIL
-//-------------------------------------------------------
-
-typedef enum {
-    BLINK_RD_GR_OFF = FAIL_LED_PATTERN_GR_OFF_RD_BLINK,
-    BLINK_GR_RD_OFF = FAIL_LED_PATTERN_RD_OFF_GR_BLINK,
-    BLINK_RD_GR_ON = FAIL_LED_PATTERN_GR_ON_RD_BLINK,
-    BLINK_GR_RD_ON = FAIL_LED_PATTERN_RD_ON_GR_BLINK,
-    BLINK_COMMON = FAIL_LED_PATTERN_BLINK_COMMON,
-    BLINK_ALTERNATE = FAIL_LED_PATTERN_BLINK_ALTERNATE,
-    BLINK_1 = FAIL_LED_PATTERN_RD_BLINK_GR_BLINK1,
-    BLINK_2 = FAIL_LED_PATTERN_RD_BLINK_GR_BLINK2,
-    BLINK_3 = FAIL_LED_PATTERN_RD_BLINK_GR_BLINK3,
-    BLINK_4 = FAIL_LED_PATTERN_RD_BLINK_GR_BLINK4,
-    BLINK_5 = FAIL_LED_PATTERN_RD_BLINK_GR_BLINK5,
-} FAIL_ENUM;
-
-
-void FAILALWAYS(uint8_t led_pattern, const char* const msg)
-{
-    fail(&dbg, led_pattern, msg);
-}
-
-
-void FAILALWAYS_WSTATE(
-    uint8_t led_pattern,
-    const char* const msg,
-    uint16_t irq_status,
-    uint8_t link_state,
-    uint8_t link_rx1_status,
-    uint8_t link_rx2_status)
-{
-char s[64];
-
-    strcpy(s, msg);
-    strcat(s, " irq=x");
-    strcat(s, u16toHEX_s(irq_status));
-    strcat(s, " ls=");
-    strcat(s, linkstate_str[link_state]);
-    strcat(s, " rx1s=");
-    strcat(s, rxstatus_str[link_rx1_status]);
-    strcat(s, " rx2s=");
-    strcat(s, rxstatus_str[link_rx2_status]);
-    fail(&dbg, led_pattern, s);
-}
-
-
-void FAIL_WPATTERN(uint8_t led_pattern, const char* const msg)
-{
-#ifdef FAIL_ENABLED
-    fail(&dbg, led_pattern, msg);
-#endif
-}
-
-
-void FAIL_WMSG(const char* const msg)
-{
-#ifdef FAIL_ENABLED
-    fail(&dbg, 0, msg);
-#endif
-}
-
-
-void FAIL_WSTATE(
-    uint8_t led_pattern,
-    const char* const msg,
-    uint16_t irq_status,
-    uint8_t link_state,
-    uint8_t link_rx1_status,
-    uint8_t link_rx2_status)
-{
-#ifdef FAIL_ENABLED
-    FAILALWAYS_WSTATE(led_pattern, msg, irq_status, link_state, link_rx1_status, link_rx2_status);
-#endif
-}
+#include "radios.h"
 
 
 //-------------------------------------------------------

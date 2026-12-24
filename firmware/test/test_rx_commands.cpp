@@ -39,10 +39,8 @@ uint16_t rx_link_data_up(void) { return 0; }
 uint16_t rx_link_data_max(void) { return 0; }
 tSetup Setup;
 tGlobalConfig Config;
-#include "../src/common/common_stats.cpp"
-#include "../src/common/lq_counter.cpp"
+#include "../src/common/link_stats.h"
 #include "../src/common/setup_types.cpp"
-#include "../src/common/libs/filters.cpp"
 tStats stats;
 static int bootloader_cnt;
 void BootLoaderInit(void) { bootloader_cnt++; }
@@ -96,7 +94,7 @@ static void run(bool tx_heard, uint32_t ms)
     is_connected = tx_heard;
     for (uint32_t i = 0; i < ms; i++) {
         now_ms++;
-        if (tx_heard && !in_bind && !(now_ms % cycle_ms)) { // a frame up, rx_main.cpp
+        if (tx_heard && !in_bind && !(now_ms % cycle_ms)) { // a frame up, rx_link.h
             if (!link_takes_data) sx_serial.discard();
             uint8_t payload[66];
             link_data.append((char*)payload, sx_serial.getbuf(payload, sizeof(payload)));

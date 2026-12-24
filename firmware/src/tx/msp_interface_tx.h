@@ -133,15 +133,6 @@ void tTxMsp::parse_link_in_serial_out(char c)
             ser->putmsg(_buf, len);
         }
 
-/*
-dbg.puts("\n");
-dbg.putc(msp_msg_link_in.type);
-char s[32]; msp_function_str_from_msg(s, &msp_msg_link_in); dbg.puts(s);
-dbg.puts(" ");
-dbg.puts(u16toBCD_s(msp_msg_link_in.len));
-if(msp_msg_link_in.len>64){
-dbg.puts(" ");for (uint16_t n=0;n<((msp_msg_link_in.len<100)?msp_msg_link_in.len:50); n++) dbg.putc(msp_msg_link_in.payload[n]);}
-*/
     }
 }
 

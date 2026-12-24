@@ -1,0 +1,323 @@
+//*******************************************************
+// Copyright (c) MLRS project
+// GPL3
+// https://www.gnu.org/licenses/gpl-3.0.de.html
+// OlliW @ www.olliw.eu
+// TetherLRS changes: Copyright (c) TetherLRS project
+//*******************************************************
+// The radios, one or two, as the link sees them
+//*******************************************************
+// The link says what to do and by which antenna, ANTENNA_1 is radio 1 and ANTENNA_2 radio 2. With one radio the second
+// one is a dummy and the calls for it cost nothing.
+// The radios' interrupts only mark, the loop reads the radio: two radios on one SPI bus must not talk over each other.
+// What a chip's flags say becomes an event, the same for every chip, which each end handles in its radio_event().
+#ifndef RADIOS_H
+#define RADIOS_H
+#pragma once
+
+
+#include "diversity.h"
+#ifdef DEVICE_HAS_ANTENNA_SWITCH
+#include "antenna_switch.h"
+#endif
+
+
+tTDiversity tdiversity; // the antenna to send with
+#ifdef DEVICE_HAS_ANTENNA_SWITCH
+tAntennaSwitch antsw;
+#endif
+
+uint8_t link_rx_status[2]; // RX_STATUS_ENUM, the best this cycle by antenna
+
+
+void rx_status_clear(void) { link_rx_status[ANTENNA_1] = link_rx_status[ANTENNA_2] = RX_STATUS_NONE; }
+
+
+//-------------------------------------------------------
+// Both radios
+//-------------------------------------------------------
+
+void radios_check(void)
+{
+    if (!sx.isOk()) fail_radio(ANTENNA_1);
+    if (!sx2.isOk()) fail_radio(ANTENNA_2);
+}
+
+
+// the ones the link uses; a no-op for one that has started
+void radios_start(void)
+{
+    IF_SX(sx.StartUp(&Config.Sx));
+    IF_SX2(sx2.StartUp(&Config.Sx2));
+}
+
+
+void radios_idle(void)
+{
+    sx.SetToIdle();
+    sx2.SetToIdle();
+}
+
+
+void radios_tune(void)
+{
+    sx.SetRfFrequency(fhss.GetCurrFreq());
+    sx2.SetRfFrequency(fhss.GetCurrFreq2());
+}
+
+
+void radios_listen(void)
+{
+    IF_ANTENNA1(sx.SetToRx());
+    IF_ANTENNA2(sx2.SetToRx());
+}
+
+
+int8_t radios_power_dbm(void) { return SX_OR_SX2(sx.RfPower_dbm(), sx2.RfPower_dbm()); }
+
+
+//-------------------------------------------------------
+// One radio
+//-------------------------------------------------------
+
+void radio_idle(uint8_t antenna) { if (antenna == ANTENNA_1) sx.SetToIdle(); else sx2.SetToIdle(); }
+
+void radio_listen(uint8_t antenna) { if (antenna == ANTENNA_1) sx.SetToRx(); else sx2.SetToRx(); }
+
+void radio_follow_frequency(uint8_t antenna) { if (antenna == ANTENNA_1) sx.HandleAFC(); else sx2.HandleAFC(); }
+
+int8_t radio_rssi(uint8_t antenna) { return (antenna == ANTENNA_1) ? stats.last_rssi1 : stats.last_rssi2; }
+
+int8_t radio_snr(uint8_t antenna) { return (antenna == ANTENNA_1) ? stats.last_snr1 : stats.last_snr2; }
+
+
+//-------------------------------------------------------
+// Frames
+//-------------------------------------------------------
+
+uint8_t radio_read_frame(uint8_t antenna, void* const data, uint8_t len_max) // returns the frame's length
+{
+    if (antenna == ANTENNA_1) return sx.ReadFrame((uint8_t*)data, len_max);
+    return sx2.ReadFrame((uint8_t*)data, len_max);
+}
+
+
+// the last frame's signal, into the stats
+void radio_read_signal(uint8_t antenna)
+{
+    if (antenna == ANTENNA_1) {
+        sx.GetPacketStatus(&stats.last_rssi1, &stats.last_snr1);
+    } else {
+        sx2.GetPacketStatus(&stats.last_rssi2, &stats.last_snr2);
+    }
+}
+
+
+// one frame, by the antenna or by both radios as the link is set up
+void radio_send_frame(uint8_t antenna, void* const data, uint8_t len)
+{
+    if (Config.TransmitBoth || antenna == ANTENNA_1) sx.SendFrame((uint8_t*)data, len, SEND_FRAME_TMO_MS);
+    if (Config.TransmitBoth || antenna == ANTENNA_2) sx2.SendFrame((uint8_t*)data, len, SEND_FRAME_TMO_MS);
+    if (Config.TransmitBoth) return;
+    if (antenna == ANTENNA_1) { IF_SX2(sx2.SetToIdle()); } else { IF_SX(sx.SetToIdle()); }
+}
+
+
+// what is in outFrame: one frame, or with lanes one out of each radio
+void radio_send_out_frames(uint8_t antenna, bool lanes)
+{
+#ifdef USE_SX2
+    if (lanes) {
+        sx.SendFrame(FRAME_AIR(&outFrame[LINK_LANE_A]), outFrame[LINK_LANE_A].len, SEND_FRAME_TMO_MS);
+        sx2.SendFrame(FRAME_AIR(&outFrame[LINK_LANE_B]), outFrame[LINK_LANE_B].len, SEND_FRAME_TMO_MS);
+        return;
+    }
+#endif
+    radio_send_frame(antenna, FRAME_AIR(&outFrame[LINK_LANE_A]), outFrame[LINK_LANE_A].len);
+}
+
+
+// the radios may not send now: the try of what is in outFrame did not count
+void out_frames_held(tLinkSender* const sender, bool lanes)
+{
+    for (uint8_t lane = 0; lane < ((lanes) ? LINK_LANE_NUM : 1); lane++) {
+        if (frame_has_payload(&outFrame[lane])) sender->arq[lane].NotSent();
+    }
+}
+
+
+tFrame* in_frame(uint8_t antenna) { return &inFrame[(antenna == ANTENNA_1) ? LINK_LANE_A : LINK_LANE_B]; }
+
+
+#include "regulatory.h"
+
+tRegulatory regulatory;
+
+
+// true: the radios that send may do so now, each on its own channel
+bool transmit_go(uint8_t antenna, uint8_t len1, uint8_t len2)
+{
+    uint32_t freq[2] = { fhss.GetCurrFreq(), fhss.GetCurrFreq2() };
+    uint8_t len[2] = { len1, (Config.TransmitBoth) ? len2 : len1 };
+    return regulatory.TxGo((Config.TransmitBoth) ? 0x03 : (1 << antenna), freq, len);
+}
+
+
+// true: transmit_go() will listen on the channel first
+bool transmit_listens_first(uint8_t antenna)
+{
+    if ((Config.TransmitBoth || antenna == ANTENNA_1) && regulatory.CcaNeeded(ANTENNA_1, fhss.GetCurrFreq())) return true;
+    return (Config.TransmitBoth || antenna == ANTENNA_2) && regulatory.CcaNeeded(ANTENNA_2, fhss.GetCurrFreq2());
+}
+
+
+//-------------------------------------------------------
+// Antennas
+//-------------------------------------------------------
+
+void antennas_init(void)
+{
+    rx_status_clear();
+    tdiversity.Init(Config.frame_rate_ms);
+#ifdef DEVICE_HAS_ANTENNA_SWITCH
+    antsw.Init();
+#endif
+}
+
+
+// the better copy of a frame both radios heard: a valid one before one that could not be read, then the stronger
+uint8_t receive_antenna(void)
+{
+    if (!USE_ANTENNA2) return ANTENNA_1;
+    if (!USE_ANTENNA1) return ANTENNA_2;
+    if (link_rx_status[ANTENNA_1] != link_rx_status[ANTENNA_2]) {
+        return (link_rx_status[ANTENNA_1] > link_rx_status[ANTENNA_2]) ? ANTENNA_1 : ANTENNA_2;
+    }
+    return (stats.last_rssi1 > stats.last_rssi2) ? ANTENNA_1 : ANTENNA_2;
+}
+
+
+// once a cycle, from what each antenna heard: the one to send with, and to hear with where a switch chooses it
+void antennas_update(bool valid)
+{
+#ifdef DEVICE_HAS_ANTENNA_SWITCH
+    antsw.Update(valid, stats.last_rssi1);
+#endif
+    if (TRANSMIT_USE_ANTENNA1 && TRANSMIT_USE_ANTENNA2) {
+        tdiversity.DoEstimate(link_rx_status[ANTENNA_1], link_rx_status[ANTENNA_2], stats.last_rssi1, stats.last_rssi2);
+    } else {
+        tdiversity.SetAntenna((TRANSMIT_USE_ANTENNA2) ? ANTENNA_2 : ANTENNA_1);
+    }
+}
+
+
+//-------------------------------------------------------
+// Interrupts and events
+//-------------------------------------------------------
+
+typedef enum {
+    RADIO_EVENT_SENT    = 0x01, // the frame is out
+    RADIO_EVENT_FRAME   = 0x02, // a frame of this link came
+    RADIO_EVENT_FOREIGN = 0x04, // one of another link: the radio stands by now
+    RADIO_EVENT_ERROR   = 0x08, // anything else, which should not happen
+} RADIO_EVENT_ENUM;
+
+volatile bool radio_pending[2]; // the interrupt came, the radio is not read yet
+uint8_t radio_events[2]; // read, not handled yet
+#ifdef STM32WL
+volatile uint32_t radio_isr_status;
+#endif
+
+
+IRQHANDLER(
+void SX_DIO_EXTI_IRQHandler(void)
+{
+    sx_dio_exti_isr_clearflag();
+#ifdef DEVICE_IS_RECEIVER
+    rxclock_mark();
+#endif
+#ifdef STM32WL // level triggered: it would fire again until the radio's flags are cleared; this radio has its own SPI
+    radio_isr_status = sx.GetAndClearIrqStatus(SX_IRQ_ALL);
+#endif
+    radio_pending[ANTENNA_1] = true;
+})
+#ifdef USE_SX2
+IRQHANDLER(
+void SX2_DIO_EXTI_IRQHandler(void)
+{
+    sx2_dio_exti_isr_clearflag();
+#ifdef DEVICE_IS_RECEIVER
+    rxclock_mark();
+#endif
+    radio_pending[ANTENNA_2] = true;
+})
+#endif
+
+
+bool radios_pending(void) { return radio_pending[ANTENNA_1] || radio_pending[ANTENNA_2]; }
+
+
+void radios_forget_events(void)
+{
+    radio_pending[ANTENNA_1] = radio_pending[ANTENNA_2] = false;
+    radio_events[ANTENNA_1] = radio_events[ANTENNA_2] = 0;
+}
+
+
+// a link's frame begins with its sync word, one of a bind with the other end's signature
+bool is_own_frame(const uint8_t* const head)
+{
+    if (bind.IsInBind()) return memcmp(head, bind.PeerSignature(), 8) == 0;
+    return memcmp(head, &Config.FrameSyncWord, 2) == 0;
+}
+
+
+// what the chip's flags say; for a frame its first bytes tell whose it is
+template <class tRadio>
+uint8_t radio_event_from(tRadio& radio, uint32_t status, uint32_t flag_sent, uint32_t flag_frame)
+{
+    if (!status) return 0;
+
+    uint8_t ev = 0;
+    if (status & flag_sent) ev |= RADIO_EVENT_SENT;
+    if (status & flag_frame) {
+        uint8_t head[8];
+        radio.ReadBuffer(0, head, (bind.IsInBind()) ? 8 : 2); // a frame is always at the buffer's start
+        if (!is_own_frame(head)) return RADIO_EVENT_FOREIGN;
+        ev |= RADIO_EVENT_FRAME;
+    }
+    return (ev) ? ev : RADIO_EVENT_ERROR;
+}
+
+
+// both radios, before the events of any are handled
+void radios_read(void)
+{
+    if (radio_pending[ANTENNA_1]) {
+        radio_pending[ANTENNA_1] = false; // before the read, so an interrupt during it is not lost
+#ifdef STM32WL
+        uint32_t status = radio_isr_status;
+#else
+        uint32_t status = sx.GetAndClearIrqStatus(SX_IRQ_ALL);
+#endif
+        radio_events[ANTENNA_1] = radio_event_from(sx, status, SX_IRQ_TX_DONE, SX_IRQ_RX_DONE);
+    }
+#ifdef USE_SX2
+    if (radio_pending[ANTENNA_2]) {
+        radio_pending[ANTENNA_2] = false;
+        uint32_t status = sx2.GetAndClearIrqStatus(SX2_IRQ_ALL);
+        radio_events[ANTENNA_2] = radio_event_from(sx2, status, SX2_IRQ_TX_DONE, SX2_IRQ_RX_DONE);
+    }
+#endif
+}
+
+
+uint8_t radio_event_take(uint8_t antenna)
+{
+    uint8_t ev = radio_events[antenna];
+    radio_events[antenna] = 0;
+    return ev;
+}
+
+
+#endif // RADIOS_H

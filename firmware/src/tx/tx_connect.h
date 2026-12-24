@@ -1,0 +1,280 @@
+//*******************************************************
+// Copyright (c) MLRS project
+// GPL3
+// https://www.gnu.org/licenses/gpl-3.0.de.html
+// OlliW @ www.olliw.eu
+// TetherLRS changes: Copyright (c) TetherLRS project
+//*******************************************************
+// The Tx's cycle: the answers of the last frame, the receivers' connections, and what the next frame needs
+//*******************************************************
+// The Tx sends in every cycle, whoever hears it. A receiver is
+// LISTEN     not there
+// SYNC       answering: enough answers, sealed with the session's keys, and it is
+// CONNECTED  until none came for CONNECT_TMO_MS
+#ifndef TX_CONNECT_H
+#define TX_CONNECT_H
+#pragma once
+
+
+#define CYCLE_PREPARE_US  750 // from the cycle's tick to its frame: the time to make it, always the same
+
+bool cycle_due; // the last cycle is over
+bool cycle_guard; // the tick is near: no work that could take long
+uint16_t cycle_tstamp_us;
+
+bool connected_once; // any receiver, ever
+uint16_t tick_1hz_cycles;
+
+
+//-------------------------------------------------------
+// The link starts
+//-------------------------------------------------------
+
+// with the controller, and when the link alone starts again
+void link_init(void)
+{
+    fhss.Init(&Config.Fhss, &Config.Fhss2);
+    fhss.Start();
+    rfpower.Init();
+    regulatory.Init();
+    radios_tune();
+    radios_forget_events();
+
+    link_state = LINK_STATE_IDLE;
+    link_sent = 0;
+    cycle_tick = 0;
+    cycle_due = false;
+    cycle_guard = false;
+    connected_once = false;
+    tick_1hz_cycles = 0;
+    status_slot = 0;
+    acked_slots = 0;
+
+    for (uint8_t s = 0; s < RX_SLOT_NUM; s++) {
+        slot_init(s);
+        rarq[s].Init();
+    }
+
+    stats.Init(Config.frame_rate_hz, Config.frame_rate_ms);
+    antennas_init();
+    crypto.Restart();
+    crypto.SetTransmitKey(Config.SessionRandom);
+    frame_layout_init();
+    share.Init(frame_share_conf());
+    sender.Init();
+    bond_init();
+
+    link_task_init();
+    link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, 0); // the receiver's setup is wanted first; it draws a key
+}
+
+
+// Mode = auto's steps, a transmit key worn out: the link alone starts again, in mode_auto_current and with fresh
+// session randoms; the sessions on the serial ports and the setup in RAM, stored or not, stay as they are
+void link_restart(void)
+{
+    radios_idle();
+    setup_configure_link();
+    Config.SessionRandom = setup_new_random();
+    Config.StartupRandom = setup_new_random();
+    radios_start(); // one the link needs now and not before
+    IF_SX(sx.Configure(&Config.Sx)); // from standby, as Configure begins
+    IF_SX2(sx2.Configure(&Config.Sx2));
+    link_init();
+
+    cli.LinkRestarted();
+    mavlink.LinkRestarted();
+    msp.FrameLost();
+    fan.SetPower(radios_power_dbm());
+}
+
+
+//-------------------------------------------------------
+// The cycle
+//-------------------------------------------------------
+
+// The frames have to leave at even times, better than the receivers' answers. So the last tick before a cycle is kept
+// free of long work, and what takes a varying time is done in the first CYCLE_PREPARE_US.
+void cycle_tick_do(void)
+{
+    for (uint8_t s = 0; s < Config.RxCount; s++) {
+        if (rxslot[s].connect_tmo_cnt) rxslot[s].connect_tmo_cnt--;
+    }
+
+    DECc(cycle_tick, SYSTICK_DELAY_MS(Config.frame_rate_ms));
+    if (cycle_tick == 1) cycle_guard = true;
+    if (cycle_tick == 0) {
+        cycle_due = true;
+        cycle_tstamp_us = micros16();
+    }
+}
+
+
+void slot_connect_heard(uint8_t slot)
+{
+    tRxSlot* rs = &rxslot[slot];
+    rs->connect_tmo_cnt = CONNECT_TMO_SYSTICKS;
+
+    if (rs->connect_state == CONNECT_STATE_LISTEN) {
+        rs->connect_state = CONNECT_STATE_SYNC;
+        rs->connect_sync_cnt = 0;
+        return;
+    }
+    if (rs->connect_state != CONNECT_STATE_SYNC) return;
+
+    uint8_t sync_cnt_max = (rs->connected_once) ? CONNECT_SYNC_CNT : Config.connect_sync_cnt_max;
+    if (rs->connect_sync_cnt < sync_cnt_max) rs->connect_sync_cnt++;
+    if (rs->connect_sync_cnt < sync_cnt_max) return;
+    if (!bind.IsInBind() && !crypto.ValidKeys(slot)) return;
+
+    if (!rs->connected_once && slot == rx_selected) stats.JustConnected();
+    rs->connect_state = CONNECT_STATE_CONNECTED;
+    rs->connected_once = true;
+    connected_once = true;
+    // its setup, when not known, is asked for by link_task_pick()
+}
+
+
+void slot_connect_update(uint8_t slot, bool heard)
+{
+    tRxSlot* rs = &rxslot[slot];
+
+    if (Config.Bonded && slot == BOND_LANE_B) { // the lanes share lane A's connection, which either of them keeps
+        if (heard && slot_connected(0)) rxslot[0].connect_tmo_cnt = CONNECT_TMO_SYSTICKS;
+        if (!slot_connected(0)) rarq[BOND_LANE_B] = rarq[BOND_LANE_A];
+        return;
+    }
+
+    if (heard) slot_connect_heard(slot);
+
+    if (rs->connect_state == CONNECT_STATE_CONNECTED && !rs->connect_tmo_cnt) {
+        rs->connect_state = CONNECT_STATE_LISTEN;
+        rs->key_fresh = false; // it may come back restarted
+        rs->setup_known = false;
+    }
+
+    if (rs->connect_state != CONNECT_STATE_CONNECTED) rarq[slot].Drop();
+}
+
+
+// what the slots brought this cycle: true when any receiver was heard
+bool cycle_receive(void)
+{
+    bool any_heard = false;
+    lq_valid_counted = false;
+    lq_serial_counted = 0;
+
+    for (uint8_t s = 0; s < link_frames(); s++) {
+#ifdef TLRS_TEST_LOSS // bench builds only: so many of 100 frames count as not received
+        if (rand() % 100 < TLRS_TEST_LOSS) rxslot[s].rx_status = RX_STATUS_NONE;
+#endif
+        bool heard = handle_receive(s);
+        rxslot[s].heard = heard;
+        if (heard) any_heard = true;
+        slot_connect_update(s, heard);
+    }
+
+    answers_update();
+    return any_heard;
+}
+
+
+// the configured power, or less with Dyn Power: it has to reach the weakest of the receivers
+void power_update(void)
+{
+    if (bind.IsInBind()) return; // binding keeps its lowest power
+
+    int8_t rssi = stats.received_rssi;
+    uint8_t lq = stats.received_LQ_serial;
+    if (Config.RxCount > 1) {
+        rssi = RSSI_INVALID;
+        lq = 100;
+        for (uint8_t s = 0; s < Config.RxCount; s++) {
+            if (!slot_connected(s)) continue;
+            if (rxslot[s].received_rssi < rssi) rssi = rxslot[s].received_rssi;
+            if (rxslot[s].received_LQ_serial < lq) lq = rxslot[s].received_LQ_serial;
+        }
+    }
+    rfpower.Set(Setup.Tx[Config.ConfigId].Power);
+    rfpower.Dynamic(Setup.Common[Config.ConfigId].DynPower, connected(), rssi, lq, sx.ReceiverSensitivity_dbm());
+}
+
+
+void link_update_1hz(void)
+{
+    stats.Update1Hz();
+    for (uint8_t s = 0; s < link_frames(); s++) { rxslot[s].lq.Update1Hz(); rxslot[s].lq_serial.Update1Hz(); }
+    bond_update_1hz();
+    mode_auto_update_1hz();
+
+    // before the 3 byte nonce wraps: a restart draws a new key, which the receivers take at their STARTUP; theirs
+    // change then too, and count no more frames than the Tx
+    if (crypto.NonceRunsOut()) doLinkRestart = true;
+
+    if (Setup.Tx[Config.ConfigId].Buzzer == BUZZER_RX_LQ && connected_once) buzzer.BeepLQ(stats.GetReceivedLQ_link());
+}
+
+
+void bind_update(void)
+{
+    bind.Do();
+    switch (bind.Task()) {
+    case BIND_TASK_CHANGED_TO_BIND:
+        mode_auto_current = MODE_AUTO; // after the bind both ends start at the meeting point
+        mode_auto_lost_mode = MODE_AUTO;
+        band_auto_current = SETUP_FREQUENCY_BAND_NUM;
+        bind.ConfigForBind();
+        fhss.SetToBind();
+        leds.SetToBind();
+        for (uint8_t s = 0; s < RX_SLOT_NUM; s++) rxslot[s].connect_state = CONNECT_STATE_LISTEN;
+        break;
+    case BIND_TASK_TX_RESTART_CONTROLLER:
+        doParamsStore = true;
+        break;
+    }
+}
+
+
+// a link change whose answer was acked, or a new key: whether the link restarts now
+bool link_restart_due(void)
+{
+    if (link_restart_cnt) {
+        link_restart_cnt--;
+        if (!link_restart_cnt) { doLinkRestart = true; link_restart_acked = true; }
+    }
+    if (!doLinkRestart || bind.IsInBind()) return false;
+
+    // a command to a receiver takes its course first, dropped or answered within cycles; a change of the link too until
+    // its answer is acked (a new key must not take a mode the receiver never took). Not the STARTUP, which goes out all
+    // the time without a link: the restart deals it anew
+    return (link_task == LINK_TASK_NONE || link_task == LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP ||
+            (link_task == LINK_TASK_TX_SET_LINK && link_restart_acked));
+}
+
+
+// once every cycle, before the next frame is made
+void link_cycle(void)
+{
+    radios_idle();
+
+    bool any_heard = cycle_receive();
+    antennas_update(any_heard);
+
+    link_state = LINK_STATE_TRANSMIT;
+    rx_status_clear();
+    for (uint8_t s = 0; s < link_frames(); s++) rxslot[s].rx_status = RX_STATUS_NONE;
+
+    link_task_update();
+    power_update();
+
+    DECc(tick_1hz_cycles, Config.frame_rate_hz);
+    if (!tick_1hz_cycles) link_update_1hz();
+    if (!connected()) stats.Clear();
+
+    if (Setup.Tx[Config.ConfigId].Buzzer == BUZZER_LOST_PACKETS && connected_once && !bind.IsInBind() && !any_heard) buzzer.BeepLP();
+
+    bind_update();
+}
+
+
+#endif // TX_CONNECT_H

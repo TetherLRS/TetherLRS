@@ -564,7 +564,6 @@ typedef struct
     tFhssGlobalConfig Fhss;
     tFhssGlobalConfig Fhss2;
 
-    uint16_t LQAveragingPeriod;
 
     uint32_t SerialBaudrate;
     uint32_t SerialBaudrate2;
