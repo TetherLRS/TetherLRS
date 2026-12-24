@@ -8,9 +8,8 @@
     { page: 'params', label: 'Parameters', icon: 'params', needsDevice: true },
     { page: 'link', label: 'Link', icon: 'link', needsDevice: true },
     { page: 'history', label: 'History', icon: 'history', needsDevice: true },
-    { page: 'terminal', label: 'Terminal', icon: 'terminal', needsDevice: true },
+    { page: 'terminal', label: 'Terminal', icon: 'terminal', needsDevice: false },
     { page: 'firmware', label: 'Firmware', icon: 'firmware', needsDevice: false },
-    { page: 'report', label: 'Report a problem', icon: 'report', needsDevice: false },
   ];
 
   // the page changes first: stopping the stats while the Device page still showed made it start them again, and the

@@ -14,10 +14,9 @@
     close: 'M5.5 5.5l9 9 M14.5 5.5l-9 9',
     check: 'M4.5 10.5l3.5 3.5 7.5-8',
     terminal: 'M4.5 6.5l3.5 3.5-3.5 3.5 M10 14h5.5',
-    report: 'M5.5 17V3.5 M5.5 4h9.5l-2.2 3.3L15 10.5H5.5',
     save: 'M10 3.5v8 M6.8 8.4l3.2 3.2 3.2-3.2 M4 12.5v3h12v-3',
     edit: 'M4 16l.8-3.4L13.2 4.2a1.6 1.6 0 0 1 2.3 0l.3.3a1.6 1.6 0 0 1 0 2.3L7.4 15.2z M11.8 5.6l2.6 2.6',
-    copy: 'M7.5 7.5h8v8.5h-8z M12.5 7.5V4h-8v8.5h3',
+    chevron: 'M5 7.5l5 5 5-5',
     usb: 'M10 3v11 M7.5 6.5h5 M6 9.5v2h8v-2 M10 14a1.5 1.5 0 1 0 0.01 0',
   };
   const circles: Record<string, [number, number, number][]> = {

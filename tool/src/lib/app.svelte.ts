@@ -16,7 +16,7 @@ import { journal, note } from './journal';
 import { buildReport, systemOf, type ReportParts } from './report';
 import { version as TOOL_VERSION } from '../../package.json';
 
-export type Page = 'device' | 'params' | 'link' | 'history' | 'terminal' | 'firmware' | 'report';
+export type Page = 'device' | 'params' | 'link' | 'history' | 'terminal' | 'firmware';
 // the pages that show the link live: between them the stats stream goes on, so the graphs keep their minute
 export const statsPage = (p: Page) => p === 'device' || p === 'link';
 export type ConnState = 'idle' | 'connecting' | 'connected' | 'busy';
@@ -87,6 +87,7 @@ class App {
   streaming = $state(false);
   binding = $state(false); // the Tx is binding a receiver: no stats stream, the CLI is waited on
   linkMetric = $state('lq'); // the measure the Link page shows large
+  advancedOpen = $state(false); // the Parameters page's Advanced section, until the app closes
   terminal = $state<string[]>([]); // the CLI conversation on the Terminal page
   linkKeySet = $state<boolean | undefined>(); // the connected radio holds a link key; undefined before 2.0 firmware answers
   customPlan = $state<CustomPlan | undefined>(); // Tx only

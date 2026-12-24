@@ -38,13 +38,24 @@
   {#each SECTIONS as s}
     {#if bySection[s.id]?.length}
       <section class="card section">
-        <div class="head">
-          <h2>{s.id === 'air' && shownRx ? `${shownRx.title} (Rx)` : s.title}{#if 'help' in s}<Hint text={s.help} />{/if}</h2>
-        </div>
-        {#each bySection[s.id] as p (p.name)}
-          <ParamRow param={p} />
-        {/each}
-        {#if s.id === 'advanced'}<AdvancedTools />{/if}
+        {#if s.id === 'advanced'}
+          <h2>
+            <button class="head fold" aria-expanded={app.advancedOpen} onclick={() => (app.advancedOpen = !app.advancedOpen)}>
+              <span class="fold-text">{s.title}<span class="caption">{s.help}</span></span>
+              <span class="chevron" class:open={app.advancedOpen}><Icon name="chevron" size={16} /></span>
+            </button>
+          </h2>
+        {:else}
+          <div class="head">
+            <h2>{s.id === 'air' && shownRx ? `${shownRx.title} (Rx)` : s.title}{#if 'help' in s}<Hint text={s.help} />{/if}</h2>
+          </div>
+        {/if}
+        {#if s.id !== 'advanced' || app.advancedOpen}
+          {#each bySection[s.id] as p (p.name)}
+            <ParamRow param={p} />
+          {/each}
+          {#if s.id === 'advanced'}<AdvancedTools />{/if}
+        {/if}
       </section>
     {/if}
   {/each}
@@ -73,6 +84,39 @@
   }
   .head {
     padding: var(--space-3) var(--space-4) var(--space-2);
+  }
+  .fold {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    width: 100%;
+    border: none;
+    border-radius: var(--r-card);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    padding-bottom: var(--space-3);
+  }
+  .fold:hover {
+    background: var(--hover);
+  }
+  .fold-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .fold-text .caption {
+    font-weight: 400;
+  }
+  .chevron {
+    display: inline-flex;
+    color: var(--text-2);
+    transition: transform 0.15s;
+  }
+  .chevron.open {
+    transform: rotate(180deg);
   }
   .savebar {
     position: sticky;

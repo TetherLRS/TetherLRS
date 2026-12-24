@@ -8,10 +8,9 @@
   import FirmwarePage from '$lib/components/FirmwarePage.svelte';
   import HistoryPage from '$lib/components/HistoryPage.svelte';
   import TerminalPage from '$lib/components/TerminalPage.svelte';
-  import ReportPage from '$lib/components/ReportPage.svelte';
   import { note } from '$lib/journal';
 
-  const titles = { device: 'Device', params: 'Parameters', link: 'Link', history: 'History', terminal: 'Terminal', firmware: 'Firmware', report: 'Report a problem' };
+  const titles = { device: 'Device', params: 'Parameters', link: 'Link', history: 'History', terminal: 'Terminal', firmware: 'Firmware' };
 </script>
 
 <svelte:window
@@ -37,10 +36,8 @@
         <HistoryPage />
       {:else if app.page === 'terminal'}
         <TerminalPage />
-      {:else if app.page === 'firmware'}
-        <FirmwarePage />
       {:else}
-        <ReportPage />
+        <FirmwarePage />
       {/if}
     </div>
   </main>
