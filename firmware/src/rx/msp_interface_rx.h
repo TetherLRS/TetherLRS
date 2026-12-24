@@ -395,7 +395,7 @@ void tRxMsp::send_rc_info(void)
 tMspCommonSetMspRcInfo payload;
 
     uint32_t tnow_ms = millis32();
-    int8_t power_dbm = sx.RfPower_dbm();
+    int8_t power_dbm = radios_power_dbm();
     if ((tnow_ms - rc_info_tlast_ms < 2500) && (power_dbm == rc_info_power_dbm_last)) return; // not yet time nor no need to send
 
     rc_info_tlast_ms = tnow_ms;

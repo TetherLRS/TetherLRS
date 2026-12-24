@@ -871,7 +871,7 @@ void tRxMavlink::send_mlrs_radio_link_information(void)
 uint16_t tx_ser_data_rate, rx_ser_data_rate;
 
     uint32_t tnow_ms = millis32();
-    int8_t power_dbm = sx.RfPower_dbm();
+    int8_t power_dbm = radios_power_dbm();
     if ((tnow_ms - mlrs_radio_link_information_tlast_ms < 2500) &&
         (power_dbm == mlrs_radio_link_information_power_dbm_last)) return; // not yet time nor a need to send
     mlrs_radio_link_information_tlast_ms = tnow_ms;

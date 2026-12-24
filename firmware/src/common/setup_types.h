@@ -264,58 +264,6 @@ typedef enum {
 
 
 //-------------------------------------------------------
-// Config Enums
-// ATTENTION: numbers must match config arrays in sx drivers !!
-//-------------------------------------------------------
-
-typedef enum {
-    SX128x_LORA_CONFIG_BW800_SF5_CRLI4_5 = 0,
-    SX128x_LORA_CONFIG_BW800_SF6_CRLI4_5,
-    SX128x_LORA_CONFIG_BW800_SF7_CRLI4_5,
-    SX128x_LORA_CONFIG_NUM,
-} SX128x_LORA_CONFIG_ENUM;
-
-
-typedef enum {
-    SX127x_LORA_CONFIG_BW500_SF6_CR4_5 = 0,
-    SX127x_LORA_CONFIG_NUM,
-} SX127x_LORA_CONFIG_ENUM;
-
-
-typedef enum {
-    SX126x_LORA_CONFIG_BW500_SF5_CR4_5 = 0,
-    SX126x_LORA_CONFIG_BW500_SF6_CR4_5,
-    SX126x_LORA_CONFIG_BW250_SF5_CR4_5, // 17 Hz
-    SX126x_LORA_CONFIG_BW125_SF5_CR4_5, // 8 Hz
-    SX126x_LORA_CONFIG_NUM,
-} SX126x_LORA_CONFIG_ENUM;
-
-
-typedef enum {
-    LR11xx_LORA_CONFIG_BW500_SF5_CR4_5 = 0, // 900 MHz
-    LR11xx_LORA_CONFIG_BW500_SF6_CR4_5,
-    LR11xx_LORA_CONFIG_BW800_SF5_CR4_5, // 2.4 GHz
-    LR11xx_LORA_CONFIG_BW800_SF6_CR4_5,
-    LR11xx_LORA_CONFIG_BW800_SF7_CR4_5,
-    LR11xx_LORA_CONFIG_BW125_SF5_CR4_5, // 900 MHz LR, 8 Hz
-    LR11xx_LORA_CONFIG_BW250_SF5_CR4_5, // 900 MHz 17 Hz
-    LR11xx_LORA_CONFIG_NUM,
-} LR11xx_LORA_CONFIG_ENUM;
-
-
-typedef enum {
-    LR20xx_LORA_CONFIG_BW500_SF5_CR4_5 = 0, // 900 MHz
-    LR20xx_LORA_CONFIG_BW500_SF6_CR4_5,
-    LR20xx_LORA_CONFIG_BW800_SF5_CR4_5, // 2.4 GHz
-    LR20xx_LORA_CONFIG_BW800_SF6_CR4_5,
-    LR20xx_LORA_CONFIG_BW800_SF7_CR4_5,
-    LR20xx_LORA_CONFIG_BW250_SF5_CR4_5, // 900 MHz 17 Hz
-    LR20xx_LORA_CONFIG_BW125_SF5_CR4_5, // 900 MHz 8 Hz
-    LR20xx_LORA_CONFIG_NUM,
-} LR20xx_LORA_CONFIG_ENUM;
-
-
-//-------------------------------------------------------
 // Setup Types
 // ATTENTION: only extend/append, never change sequence
 //-------------------------------------------------------
@@ -477,16 +425,15 @@ typedef struct
 // can be/are derived from setup parameters, from defines, or otherwise
 typedef struct
 {
-    uint8_t LoraConfigIndex;
+    bool is_lora; // or FLRC on 2.4 GHz, FSK below 1 GHz
+    uint8_t LoraSf;
+    uint16_t LoraBw_khz; // 800 is 812.5
     uint16_t FskSyncWord;
     uint32_t FlrcSyncWord;
     int8_t Power_dbm;
     SETUP_FREQUENCY_BAND_ENUM FrequencyBand;
     uint8_t FrameLenMax; // the longest frame of the link
     bool FrameLenFixed; // all are that long, and go without a header that tells it
-    // helper
-    bool is_lora;
-    bool modeIsLora(void) { return is_lora; }
 } tSxGlobalConfig;
 
 

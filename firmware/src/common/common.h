@@ -362,8 +362,8 @@ tDebugPort dbg;
 tFrame outFrame[LINK_LANE_NUM]; // what goes out, one on both radios or a lane out of each
 tFrame inFrame[LINK_LANE_NUM]; // what the radios brought
 
-SX_DRIVER sx;
-SX2_DRIVER sx2;
+tRadio1 sx;
+tRadio2 sx2;
 
 tStats stats;
 tFhss fhss;

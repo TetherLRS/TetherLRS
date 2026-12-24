@@ -26,46 +26,14 @@
 // Mode, antennas: also called by bind
 //-------------------------------------------------------
 
-// where the driver has the mode's LoRa setting in its table
-uint8_t lora_config_index(const tModeRadio* const r)
-{
-#if defined DEVICE_HAS_SX127x
-    return SX127x_LORA_CONFIG_BW500_SF6_CR4_5; // the only one
-#else
-    if (r->sf < 5) return 0; // not LoRa, or a mode this radio has not
-    switch (r->bw_khz) {
-#if defined DEVICE_HAS_SX128x || defined DEVICE_HAS_DUAL_SX126x_SX128x
-    case 800: return SX128x_LORA_CONFIG_BW800_SF5_CRLI4_5 + (r->sf - 5);
-#elif defined DEVICE_HAS_LR11xx
-    case 800: return LR11xx_LORA_CONFIG_BW800_SF5_CR4_5 + (r->sf - 5);
-#elif defined DEVICE_HAS_LR20xx
-    case 800: return LR20xx_LORA_CONFIG_BW800_SF5_CR4_5 + (r->sf - 5);
-#endif
-#if defined DEVICE_HAS_SX126x || defined DEVICE_HAS_RADIO_PER_BAND
-    case 500: return SX126x_LORA_CONFIG_BW500_SF5_CR4_5 + (r->sf - 5);
-    case 250: return SX126x_LORA_CONFIG_BW250_SF5_CR4_5;
-    case 125: return SX126x_LORA_CONFIG_BW125_SF5_CR4_5;
-#elif defined DEVICE_HAS_LR11xx
-    case 500: return LR11xx_LORA_CONFIG_BW500_SF5_CR4_5 + (r->sf - 5);
-    case 250: return LR11xx_LORA_CONFIG_BW250_SF5_CR4_5;
-    case 125: return LR11xx_LORA_CONFIG_BW125_SF5_CR4_5;
-#elif defined DEVICE_HAS_LR20xx
-    case 500: return LR20xx_LORA_CONFIG_BW500_SF5_CR4_5 + (r->sf - 5);
-    case 250: return LR20xx_LORA_CONFIG_BW250_SF5_CR4_5;
-    case 125: return LR20xx_LORA_CONFIG_BW125_SF5_CR4_5;
-#endif
-    }
-    return 0;
-#endif
-}
-
-
 void configure_radio_mode(tSxGlobalConfig* const sx, uint8_t mode, SETUP_FREQUENCY_BAND_ENUM band)
 {
     const tModeRadio* r = mode_radio(mode, band == SETUP_FREQUENCY_BAND_2P4_GHZ);
     sx->FrequencyBand = band;
-    sx->is_lora = (r->sf != 0 || r->bw_khz == 0); // zeros: the link does not use this radio, it waits in LoRa
-    sx->LoraConfigIndex = lora_config_index(r);
+    bool unused = (r->bw_khz == 0); // the link does not use this radio in this mode: it waits in LoRa
+    sx->is_lora = (r->sf != 0 || unused);
+    sx->LoraSf = (unused) ? 5 : r->sf;
+    sx->LoraBw_khz = (!unused) ? r->bw_khz : (band == SETUP_FREQUENCY_BAND_2P4_GHZ) ? 800 : 500;
 }
 
 

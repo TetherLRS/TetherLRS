@@ -23,9 +23,8 @@ extern volatile uint32_t millis32(void);
 extern tSetupMetaData SetupMetaData;
 extern tSetup Setup;
 extern tGlobalConfig Config;
-extern SX_DRIVER sx;
-extern SX2_DRIVER sx2;
 extern tCrypto crypto;
+int8_t radios_power_dbm(void);
 
 
 //-------------------------------------------------------
@@ -326,7 +325,7 @@ tRxCmdFrameRxSetupData rx_setupdata = {};
     rx_setupdata.firmware_version_u16 = version_to_u16(VERSION);
     rx_setupdata.setup_layout_u16 = version_to_u16(SETUPLAYOUT);
     strbufstrcpy(rx_setupdata.device_name_20, DEVICE_NAME, 20);
-    rx_setupdata.actual_power_dbm = SX_OR_SX2(sx.RfPower_dbm(),sx2.RfPower_dbm());
+    rx_setupdata.actual_power_dbm = radios_power_dbm();
     rx_setupdata.actual_diversity = Config.Diversity;
 
     _copy_rxsetup_to_cmdframerxparameters(&(rx_setupdata.RxParams));

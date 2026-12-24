@@ -5,121 +5,38 @@
 // OlliW @ www.olliw.eu
 // TetherLRS changes: Copyright (c) TetherLRS project
 //*******************************************************
-// SX126X Driver
+// SX126x Driver
 //*******************************************************
 // contributed by jinchuuriki
 //*******************************************************
 // Configuration defines:
 // #define POWER_USE_DEFAULT_RFPOWER_CALC
-// #define SX_HAS_NO_RESET
 // #define SX_USE_PA_CONFIG_10_DBM
-// #define SX_USE_CRYSTALOSCILLATOR
-// #define SX_USE_REGULATOR_MODE_DCDC
-// #define SX2_USE_CRYSTALOSCILLATOR
-// #define SX2_USE_REGULATOR_MODE_DCDC
 //*******************************************************
 #ifndef SX126X_DRIVER_H
 #define SX126X_DRIVER_H
 #pragma once
 
 
-//-------------------------------------------------------
-// SX Driver
-//-------------------------------------------------------
-
-const tSxLoraConfiguration Sx126xLoraConfiguration[] = {
-    { .SpreadingFactor = SX126X_LORA_SF5, // 900 MHz, 31 Hz
-      .Bandwidth = SX126X_LORA_BW_500,
-      .CodingRate = SX126X_LORA_CR_4_5,
-      .PreambleLength = 12,
-      .CrcEnabled = SX126X_LORA_CRC_DISABLE,
-      .InvertIQ = SX126X_LORA_IQ_NORMAL,
-      .ReceiverSensitivity = -111,
-    },
-    { .SpreadingFactor = SX126X_LORA_SF6, // 900 MHz, 19 Hz
-      .Bandwidth = SX126X_LORA_BW_500,
-      .CodingRate = SX126X_LORA_CR_4_5,
-      .PreambleLength = 12,
-      .CrcEnabled = SX126X_LORA_CRC_DISABLE,
-      .InvertIQ = SX126X_LORA_IQ_NORMAL,
-      .ReceiverSensitivity = -112, // Q: SF5 with CR4/8 would be -111 dBm, 20.1 ms, better option??
-    },
-    { .SpreadingFactor = SX126X_LORA_SF5, // 900 MHz, 17 Hz
-      .Bandwidth = SX126X_LORA_BW_250,
-      .CodingRate = SX126X_LORA_CR_4_5,
-      .PreambleLength = 12,
-      .CrcEnabled = SX126X_LORA_CRC_DISABLE,
-      .InvertIQ = SX126X_LORA_IQ_NORMAL,
-      .ReceiverSensitivity = -114,
-    },
-    { .SpreadingFactor = SX126X_LORA_SF5, // 900 MHz, 8 Hz
-      .Bandwidth = SX126X_LORA_BW_125,
-      .CodingRate = SX126X_LORA_CR_4_5,
-      .PreambleLength = 12,
-      .CrcEnabled = SX126X_LORA_CRC_DISABLE,
-      .InvertIQ = SX126X_LORA_IQ_NORMAL,
-      .ReceiverSensitivity = -117,
-    }
-};
-
-const tSxGfskConfiguration Sx126xGfskConfiguration[] = { // 900 MHz, 50 Hz FSK
-    { .BitRate_bps = 100000,
-      .PulseShape = SX126X_GFSK_PULSESHAPE_BT_1,
-      .Bandwidth = SX126X_GFSK_BW_312000,
-      .Fdev_hz = 50000,
-      .PreambleLength = 16,
-      .PreambleDetectorLength = SX126X_GFSK_PREAMBLE_DETECTOR_LENGTH_8BITS,
-      .SyncWordLength = 16,
-      .AddrComp = SX126X_GFSK_ADDRESS_FILTERING_DISABLE,
-      .PacketType = SX126X_GFSK_PKT_VAR_LEN,
-      .CRCType = SX126X_GFSK_CRC_OFF,
-      .Whitening = SX126X_GFSK_WHITENING_ENABLE,
-      .ReceiverSensitivity = -106, // this is a guess, data sheet is vague here
-    }
-};
-
-
-#ifdef POWER_USE_DEFAULT_RFPOWER_CALC
-void sx126x_rfpower_calc_default(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm, const int8_t gain_dbm, const int8_t sx_power_max)
-{
-    int16_t power_sx = (int16_t)power_dbm - gain_dbm;
-
-    if (power_sx < SX126X_POWER_MIN) power_sx = SX126X_POWER_MIN;
-    if (power_sx > SX126X_POWER_MAX) power_sx = SX126X_POWER_MAX;
-    if (power_sx > sx_power_max) power_sx = sx_power_max;
-
-    *sx_power = power_sx;
-    *actual_power_dbm = power_sx + gain_dbm;
-}
-#endif
-
-
-typedef enum {
-    SX12xx_OSCILLATOR_CONFIG_TCXO_1P6_V = SX126X_DIO3_OUTPUT_1_6,
-    SX12xx_OSCILLATOR_CONFIG_TCXO_1P7_V = SX126X_DIO3_OUTPUT_1_7,
-    SX12xx_OSCILLATOR_CONFIG_TCXO_1P8_V = SX126X_DIO3_OUTPUT_1_8,
-    SX12xx_OSCILLATOR_CONFIG_TCXO_2P2_V = SX126X_DIO3_OUTPUT_2_2,
-    SX12xx_OSCILLATOR_CONFIG_TCXO_2P4_V = SX126X_DIO3_OUTPUT_2_4,
-    SX12xx_OSCILLATOR_CONFIG_TCXO_2P7_V = SX126X_DIO3_OUTPUT_2_7,
-    SX12xx_OSCILLATOR_CONFIG_TCXO_3P0_V = SX126X_DIO3_OUTPUT_3_0,
-    SX12xx_OSCILLATOR_CONFIG_TCXO_3P3_V = SX126X_DIO3_OUTPUT_3_3,
-    SX12xx_OSCILLATOR_CONFIG_CRYSTAL = UINT8_MAX,
-} SX12xx_OSCILLATOR_CONFIG_ENUM;
-
-
-class Sx126xDriverCommon : public Sx126xDriverBase
+class Sx126xDriver : public tRadioChip<Sx126xDriverBase>
 {
   public:
 
-    void Init(void)
-    {
-        gconfig = nullptr;
-        osc_configuration = SX12xx_OSCILLATOR_CONFIG_TCXO_1P8_V;
-        lora_configuration = nullptr;
-        gfsk_configuration = nullptr;
-    }
+    //-- for tRadio
 
-    //-- high level API functions
+    enum { IRQ_SENT = SX126X_IRQ_TX_DONE, IRQ_FRAME = SX126X_IRQ_RX_DONE, IRQ_EVERY = SX126X_IRQ_ALL };
+
+    // datasheet: t6 = 15 ns, NSS falling to MISO, t1 = 32 ns, NSS falling to SCK, t8 = 31.25 ns, SCK to NSS rising
+    enum { DESELECTED_NS = 0, SELECT_NS = 50, DESELECT_NS = 50 };
+
+    // no idea how long the SX126x takes to boot up, so give it some good time; the datasheet has > 100 us for a reset
+    enum { POWER_UP_MS = 300, RESET_MS = 5, RESET_WAIT_MS = 50 };
+
+    void AfterReset(void)
+    {
+        SetStandby(SX126X_STDBY_CONFIG_STDBY_RC); // should be in STDBY_RC after reset
+        delay_us(1000); // is this needed ????
+    }
 
     bool isOk(void)
     {
@@ -127,127 +44,37 @@ class Sx126xDriverCommon : public Sx126xDriverBase
         return ((firmwareRev != 0) && (firmwareRev != 65535));
     }
 
-    void SetLoraConfiguration(const tSxLoraConfiguration* const config)
+    void UseDcdc(void) { SetRegulatorMode(SX126X_REGULATOR_MODE_DCDC); }
+
+    void UseCrystal(bool on) { has_crystal = on; }
+
+    void Configure(void)
     {
-        SetModulationParams(config->SpreadingFactor,
-                            config->Bandwidth,
-                            config->CodingRate);
-
-        SetPacketParams(config->PreambleLength,
-                        header_type(),
-                        frame_len,
-                        config->CrcEnabled,
-                        config->InvertIQ);
-
-        // set LoRaSymbNumTimeout for false detection of preamble
-        // must come in this order, datasheet 14.5 Issuing Commands in the Right Order, p.103
-        // fails with corrected reg byte! SetSymbNumTimeout((config->PreambleLength * 3) >> 2);
-    }
-
-    void SetLoraConfigurationByIndex(uint8_t index)
-    {
-        if (index >= sizeof(Sx126xLoraConfiguration)/sizeof(Sx126xLoraConfiguration[0])) while(1){} // must not happen
-
-        lora_configuration = &(Sx126xLoraConfiguration[index]);
-        SetLoraConfiguration(lora_configuration);
-    }
-
-    void ResetToLoraConfiguration(tSxGlobalConfig* const _gconfig)
-    {
-        if (!gconfig) while(1){} // must not happen
-
-        gconfig->LoraConfigIndex = _gconfig->LoraConfigIndex;
-
-        SetStandby(SX126X_STDBY_CONFIG_STDBY_RC);
-        delay_us(1000); // seems ok without, but do it
-        SetPacketType(SX126X_PACKET_TYPE_LORA);
-        SetLoraConfigurationByIndex(gconfig->LoraConfigIndex);
-    }
-
-    void SetGfskConfiguration(const tSxGfskConfiguration* const config, uint16_t sync_word)
-    {
-        SetModulationParamsGFSK(config->BitRate_bps,
-                                config->PulseShape,
-                                config->Bandwidth,
-                                config->Fdev_hz);
-
-        SetPacketParamsGFSK(config->PreambleLength,
-                            config->PreambleDetectorLength,
-                            config->SyncWordLength,
-                            config->AddrComp,
-                            config->PacketType,
-                            frame_len,
-                            config->CRCType,
-                            config->Whitening);
-
-        SetSyncWordGFSK(sync_word);
-    }
-
-    void SetGfskConfigurationByIndex(uint8_t index, uint16_t sync_word)
-    {
-        if (index >= sizeof(Sx126xGfskConfiguration)/sizeof(Sx126xGfskConfiguration[0])) while(1){} // must not happen
-
-        gfsk_configuration = &(Sx126xGfskConfiguration[index]);
-        SetGfskConfiguration(gfsk_configuration, sync_word);
-    }
-
-    void SetRfPower_dbm(int8_t power_dbm)
-    {
-        if (!gconfig) return;
-
-        _rfpower_calc(power_dbm, &sx_power, &actual_power_dbm);
-        SetTxParams(sx_power, SX126X_RAMPTIME_40_US); // 7.9.24: was SX126X_RAMPTIME_10_US
-    }
-
-    void UpdateRfPower(tSxGlobalConfig* const global_config)
-    {
-        if (!gconfig) return;
-
-        gconfig->Power_dbm = global_config->Power_dbm;
-        SetRfPower_dbm(gconfig->Power_dbm);
-    }
-
-    void Configure(tSxGlobalConfig* const global_config)
-    {
-        gconfig = global_config;
-
         // after a reset the chip is here already; a restart of the link comes from FS, and the packet type and the
         // image calibration want STDBY_RC
         SetStandby(SX126X_STDBY_CONFIG_STDBY_RC);
         delay_us(1000);
 
-        if (gconfig->modeIsLora()) {
-            SetPacketType(SX126X_PACKET_TYPE_LORA);
-        } else {
-            SetPacketType(SX126X_PACKET_TYPE_GFSK);
-        }
+        SetPacketType((gconfig->is_lora) ? SX126X_PACKET_TYPE_LORA : SX126X_PACKET_TYPE_GFSK);
 
         SetTxClampConfig(); // workaround 15.2.2, datasheet p.105
 
         ClearDeviceError(); // XOSC_START_ERR is raised, datasheet 13.3.6 SetDIO3AsTCXOCtrl, p.84
 
-        // set DIO3 as TCXO control
-        if (osc_configuration != SX12xx_OSCILLATOR_CONFIG_CRYSTAL) {
-            SetDio3AsTcxoControl(osc_configuration, 250); // set output to 1.6V-3.3V, ask specification of TCXO to maker board
-        }
+        if (!has_crystal) SetDio3AsTcxoControl(SX126X_DIO3_OUTPUT_1_8, 250);
 
-        // Image calibration per datasheet 9.2.1
+        // image calibration per datasheet 9.2.1
         // default for SX1261/2 (E22/E77-900) is 902 to 928 MHz
         // default for SX1268 (E22/E77-400) is 470 to 510 MHz
         switch (gconfig->FrequencyBand) {
-            case SETUP_FREQUENCY_BAND_915_MHZ_FCC: CalibrateImage(SX126X_CAL_IMG_902_MHZ_1, SX126X_CAL_IMG_902_MHZ_2); break;
-            case SETUP_FREQUENCY_BAND_868_MHZ: CalibrateImage(SX126X_CAL_IMG_863_MHZ_1, SX126X_CAL_IMG_863_MHZ_2); break;
-            case SETUP_FREQUENCY_BAND_866_MHZ_IN: CalibrateImage(SX126X_CAL_IMG_863_MHZ_1, SX126X_CAL_IMG_863_MHZ_2); break;
-            case SETUP_FREQUENCY_BAND_433_MHZ: CalibrateImage(SX126X_CAL_IMG_430_MHZ_1, SX126X_CAL_IMG_430_MHZ_2); break;
-            case SETUP_FREQUENCY_BAND_70_CM_HAM: CalibrateImage(SX126X_CAL_IMG_430_MHZ_1, SX126X_CAL_IMG_430_MHZ_2); break;
-            default:
-                while(1){} // protection
+        case SETUP_FREQUENCY_BAND_868_MHZ:
+        case SETUP_FREQUENCY_BAND_866_MHZ_IN: CalibrateImage(SX126X_CAL_IMG_863_MHZ_1, SX126X_CAL_IMG_863_MHZ_2); break;
+        case SETUP_FREQUENCY_BAND_433_MHZ:
+        case SETUP_FREQUENCY_BAND_70_CM_HAM: CalibrateImage(SX126X_CAL_IMG_430_MHZ_1, SX126X_CAL_IMG_430_MHZ_2); break;
+        default: CalibrateImage(SX126X_CAL_IMG_902_MHZ_1, SX126X_CAL_IMG_902_MHZ_2);
         }
 
-        // set DIO2 as RF control switching
-        // check the RF module if antenna switching is internally connected to DIO2
-        // E22-900M rf switching controlled by IO pin of MCU
-        // SetDio2AsRfSwitchControl(SX126X_DIO2_AS_RF_SWITCH);
+        // DIO2 as RF switch control is not used: the boards' switches are controlled by the MCU
 
         SetAutoFs(true); // SetRxTxFallbackMode to FS
 
@@ -260,12 +87,17 @@ class Sx126xDriverCommon : public Sx126xDriverBase
         SetPaConfig_22dbm();
 #endif
 
-        SetRfPower_dbm(gconfig->Power_dbm);
+        UpdateRfPower();
 
-        if (gconfig->modeIsLora()) {
-            SetLoraConfigurationByIndex(gconfig->LoraConfigIndex);
-        } else {
-            SetGfskConfigurationByIndex(0, gconfig->FskSyncWord);
+        if (gconfig->is_lora) {
+            uint8_t bw = (gconfig->LoraBw_khz == 125) ? SX126X_LORA_BW_125 : (gconfig->LoraBw_khz == 250) ? SX126X_LORA_BW_250 : SX126X_LORA_BW_500;
+            SetModulationParams(gconfig->LoraSf, bw, SX126X_LORA_CR_4_5);
+            set_packet_params();
+            // SetSymbNumTimeout() against false detection of a preamble (datasheet 14.5, p.103) fails with the corrected register byte
+        } else { // 100 kb/s
+            SetModulationParamsGFSK(100000, SX126X_GFSK_PULSESHAPE_BT_1, SX126X_GFSK_BW_312000, 50000);
+            set_packet_params();
+            SetSyncWordGFSK(gconfig->FskSyncWord);
         }
 
         SetBufferBaseAddress(0, 0);
@@ -279,7 +111,15 @@ class Sx126xDriverCommon : public Sx126xDriverBase
         SetFs();
     }
 
-    //-- these are the API functions used in the loop
+    void UpdateRfPower(void)
+    {
+        if (!gconfig) return;
+
+        power_calc(gconfig->Power_dbm);
+        SetTxParams(sx_power, SX126X_RAMPTIME_40_US); // 7.9.24: was SX126X_RAMPTIME_10_US
+    }
+
+    //-- in the loop
 
     // returns how long it is, at most len_max
     uint8_t ReadFrame(uint8_t* const data, uint8_t len_max)
@@ -303,9 +143,8 @@ class Sx126xDriverCommon : public Sx126xDriverBase
     void SetToRx(void)
     {
         set_frame_len(gconfig->FrameLenMax);
-        uint16_t tmo_ms = 0;
         ClearIrqStatus(SX126X_IRQ_ALL);
-        SetRx(tmo_ms * 64); // 0 = no timeout
+        SetRx(0); // 0 = no timeout
     }
 
     void SetToIdle(void)
@@ -316,23 +155,17 @@ class Sx126xDriverCommon : public Sx126xDriverBase
 
     void GetPacketStatus(int8_t* const RssiSync, int8_t* const Snr)
     {
-        if (!gconfig) { *RssiSync = -127; *Snr = 0; return; } // should not happen in practice
-
         int16_t rssi;
-        if (gconfig->modeIsLora()) {
+        if (gconfig->is_lora) {
             Sx126xDriverBase::GetPacketStatus(&rssi, Snr);
             // mimic behavior of sx128x, sx1276
             // not in the datasheet, but suggested by data
             if (*Snr < 0) rssi += *Snr;
         } else {
-            Sx126xDriverBase::GetPacketStatusGFSK(&rssi);
+            GetPacketStatusGFSK(&rssi);
             *Snr = 0;
         }
-
-        if (rssi > -1) rssi = -1; // we do not support values larger than this
-        if (rssi < -127) rssi = -127; // we do not support values lower than this
-
-        *RssiSync = rssi;
+        *RssiSync = rssi_limited(rssi);
     }
 
     // channel energy for listen before talk, valid only in RX
@@ -343,52 +176,24 @@ class Sx126xDriverCommon : public Sx126xDriverBase
         return -(int8_t)(rssi / 2);
     }
 
-    void HandleAFC(void) {}
-
-    //-- RF power interface
-
-    virtual void _rfpower_calc(int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm) = 0;
-
-    //-- helper
-
-    void _config_calc(void)
-    {
-        int8_t power_dbm = gconfig->Power_dbm;
-        _rfpower_calc(power_dbm, &sx_power, &actual_power_dbm);
-
-        if (gconfig->modeIsLora()) {
-            uint8_t index = gconfig->LoraConfigIndex;
-            if (index >= sizeof(Sx126xLoraConfiguration)/sizeof(Sx126xLoraConfiguration[0])) while(1){} // must not happen
-            lora_configuration = &(Sx126xLoraConfiguration[index]);
-        } else {
-            gfsk_configuration = &(Sx126xGfskConfiguration[0]);
-        }
-    }
-
-    int16_t ReceiverSensitivity_dbm(void)
-    {
-        if (!gconfig) return 0; // should not happen in practice
-
-        if (lora_configuration == nullptr && gfsk_configuration == nullptr) _config_calc(); // ensure it is set
-
-        return (gconfig->modeIsLora()) ? lora_configuration->ReceiverSensitivity : gfsk_configuration->ReceiverSensitivity;
-    }
-
-    int8_t RfPower_dbm(void)
-    {
-        if (!gconfig) return 0; // should not happen in practice
-
-        if (lora_configuration == nullptr && gfsk_configuration == nullptr) _config_calc(); // ensure it is set
-
-        return actual_power_dbm;
-    }
-
-  protected:
-    tSxGlobalConfig* gconfig;
-    uint8_t osc_configuration; // "hidden" variable, TXCO 1.8 V per default, allow child access
-
   private:
-    uint8_t header_type(void) { return (gconfig->FrameLenFixed) ? SX126X_LORA_HEADER_DISABLE : SX126X_LORA_HEADER_ENABLE; }
+    bool has_crystal; // or a TCXO, which the chip supplies out of DIO3 with 1.8 V
+
+    void power_calc(int8_t power_dbm)
+    {
+#ifdef POWER_USE_DEFAULT_RFPOWER_CALC
+        int16_t power_sx = (int16_t)power_dbm - POWER_GAIN_DBM;
+
+        if (power_sx < SX126X_POWER_MIN) power_sx = SX126X_POWER_MIN;
+        if (power_sx > SX126X_POWER_MAX) power_sx = SX126X_POWER_MAX;
+        if (power_sx > POWER_SX126X_MAX) power_sx = POWER_SX126X_MAX;
+
+        sx_power = power_sx;
+        actual_power_dbm = power_sx + POWER_GAIN_DBM;
+#else
+        sx126x_rfpower_calc(power_dbm, &sx_power, &actual_power_dbm, gconfig->FrequencyBand);
+#endif
+    }
 
     // every frame tells its own length, in the packet's header; only the 19 Hz 7x mode has none, all its frames are
     // equally long. For receiving it is the longest one
@@ -396,290 +201,20 @@ class Sx126xDriverCommon : public Sx126xDriverBase
     {
         if (len == frame_len) return;
         frame_len = len;
-        if (gconfig->modeIsLora()) {
-            if (lora_configuration) SetPacketParams(lora_configuration->PreambleLength, header_type(), frame_len, lora_configuration->CrcEnabled, lora_configuration->InvertIQ);
+        set_packet_params();
+    }
+
+    void set_packet_params(void)
+    {
+        if (gconfig->is_lora) {
+            SetPacketParams(LORA_PREAMBLE, (gconfig->FrameLenFixed) ? SX126X_LORA_HEADER_DISABLE : SX126X_LORA_HEADER_ENABLE,
+                            frame_len, SX126X_LORA_CRC_DISABLE, SX126X_LORA_IQ_NORMAL);
         } else {
-            if (gfsk_configuration) SetPacketParamsGFSK(gfsk_configuration->PreambleLength, gfsk_configuration->PreambleDetectorLength, gfsk_configuration->SyncWordLength, gfsk_configuration->AddrComp, gfsk_configuration->PacketType, frame_len, gfsk_configuration->CRCType, gfsk_configuration->Whitening);
+            SetPacketParamsGFSK(16, SX126X_GFSK_PREAMBLE_DETECTOR_LENGTH_8BITS, 16, SX126X_GFSK_ADDRESS_FILTERING_DISABLE,
+                                SX126X_GFSK_PKT_VAR_LEN, frame_len, SX126X_GFSK_CRC_OFF, SX126X_GFSK_WHITENING_ENABLE);
         }
     }
-
-    const tSxLoraConfiguration* lora_configuration;
-    uint8_t frame_len = FRAME_TX_RX_LEN; // what the packet params hold
-    const tSxGfskConfiguration* gfsk_configuration;
-    int8_t sx_power;
-    int8_t actual_power_dbm;
 };
-
-
-//-------------------------------------------------------
-// Driver for SX1
-//-------------------------------------------------------
-
-#ifndef SX_BUSY
-  #error SX must have a BUSY pin!
-#endif
-#if !defined SX_RESET && !defined SX_HAS_NO_RESET
-  #error SX must have a RESET pin!
-#endif
-
-// map the irq bits
-typedef enum {
-    SX_IRQ_TX_DONE = SX126X_IRQ_TX_DONE,
-    SX_IRQ_RX_DONE = SX126X_IRQ_RX_DONE,
-    SX_IRQ_TIMEOUT = SX126X_IRQ_RX_TX_TIMEOUT,
-    SX_IRQ_ALL     = SX126X_IRQ_ALL,
-} SX_IRQ_ENUM;
-
-
-class Sx126xDriver : public Sx126xDriverCommon
-{
-  public:
-
-    //-- interface to SPI peripheral
-
-    void WaitOnBusy(void) override
-    {
-        while (sx_busy_read()) { __NOP(); };
-    }
-
-    void SpiSelect(void) override
-    {
-        spi_select();
-        delay_ns(50); // datasheet says t6 = 15 ns, NSS falling to MISO delay, t1 = 32 ns, NSS falling edge to SCK setup time
-    }
-
-    void SpiDeselect(void) override
-    {
-        delay_ns(50); // datasheet says t8 = 31.25 ns, SCK to NSS rising edge hold time
-        spi_deselect();
-    }
-
-    void SpiTransfer(uint8_t* dataout, uint8_t* datain, uint8_t len) override
-    {
-        spi_transfer(dataout, datain, len);
-    }
-
-    void SpiRead(uint8_t* datain, uint8_t len) override
-    {
-        spi_read(datain, len);
-    }
-
-    void SpiWrite(uint8_t* dataout, uint8_t len) override
-    {
-        spi_write(dataout, len);
-    }
-
-    //-- RF power interface
-
-    void _rfpower_calc(int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm) override
-    {
-#ifdef POWER_USE_DEFAULT_RFPOWER_CALC
-        sx126x_rfpower_calc_default(power_dbm, sx_power, actual_power_dbm, POWER_GAIN_DBM, POWER_SX126X_MAX);
-#else
-        sx126x_rfpower_calc(power_dbm, sx_power, actual_power_dbm, gconfig->FrequencyBand);
-#endif
-    }
-
-    //-- init API functions
-
-    void _reset(void)
-    {
-#ifndef SX_HAS_NO_RESET
-        gpio_low(SX_RESET);
-        delay_ms(5); // datasheet says > 100 us
-        gpio_high(SX_RESET);
-        delay_ms(50);
-        WaitOnBusy();
-#endif
-    }
-
-    void Init(void)
-    {
-        Sx126xDriverCommon::Init();
-#ifdef SX_USE_CRYSTALOSCILLATOR
-        osc_configuration = SX12xx_OSCILLATOR_CONFIG_CRYSTAL;
-#endif
-
-        spi_init();
-        spi_setnop(0x00); // 0x00 = NOP
-        sx_init_gpio();
-        sx_dio_exti_isr_clearflag();
-        sx_dio_init_exti_isroff();
-
-        // no idea how long the SX126x takes to boot up, so give it some good time
-        // we could probably speed up by using WaitOnBusy()
-        delay_ms(300);
-        _reset(); // this is super crucial ! was so for SX1280, is it also for the SX1262 ??
-
-        SetStandby(SX126X_STDBY_CONFIG_STDBY_RC); // should be in STDBY_RC after reset
-        delay_us(1000); // is this needed ????
-    }
-
-    //-- high level API functions
-
-    void StartUp(tSxGlobalConfig* const global_config)
-    {
-        if (gconfig) return; // has been started up already
-
-#ifdef SX_USE_REGULATOR_MODE_DCDC // here ??? ELRS does it as last !!!
-        SetRegulatorMode(SX126X_REGULATOR_MODE_DCDC);
-#endif
-
-        Configure(global_config);
-        delay_us(125); // may not be needed
-        sx_dio_enable_exti_isr();
-    }
-
-    //-- these are the API functions used in the loop
-
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
-    {
-        sx_amp_transmit();
-        Sx126xDriverCommon::SendFrame(data, len, tmo_ms);
-    }
-
-    void SetToRx(void)
-    {
-        sx_amp_receive();
-        Sx126xDriverCommon::SetToRx();
-    }
-};
-
-
-//-------------------------------------------------------
-// Driver for SX2
-//-------------------------------------------------------
-#if defined DEVICE_HAS_DIVERSITY || defined DEVICE_HAS_DUAL_SX126x_SX126x
-
-#ifndef SX2_BUSY
-  #error SX2 must have a BUSY pin!
-#endif
-#ifndef SX2_RESET
-  #error SX2 must have a RESET pin!
-#endif
-
-// map the irq bits
-typedef enum {
-    SX2_IRQ_TX_DONE = SX126X_IRQ_TX_DONE,
-    SX2_IRQ_RX_DONE = SX126X_IRQ_RX_DONE,
-    SX2_IRQ_TIMEOUT = SX126X_IRQ_RX_TX_TIMEOUT,
-    SX2_IRQ_ALL     = SX126X_IRQ_ALL,
-} SX2_IRQ_ENUM;
-
-
-class Sx126xDriver2 : public Sx126xDriverCommon
-{
-  public:
-
-    //-- interface to SPI peripheral
-
-    void WaitOnBusy(void) override
-    {
-        while (sx2_busy_read()) { __NOP(); };
-    }
-
-    void SpiSelect(void) override
-    {
-        spib_select();
-        delay_ns(50); // datasheet says t6 = 15 ns, NSS falling to MISO delay, t1 = 32 ns, NSS falling edge to SCK setup time
-    }
-
-    void SpiDeselect(void) override
-    {
-        delay_ns(50); // datasheet says t8 = 31.25 ns, SCK to NSS rising edge hold time
-        spib_deselect();
-    }
-
-    void SpiTransfer(uint8_t* dataout, uint8_t* datain, uint8_t len) override
-    {
-        spib_transfer(dataout, datain, len);
-    }
-
-    void SpiRead(uint8_t* datain, uint8_t len) override
-    {
-        spib_read(datain, len);
-    }
-
-    void SpiWrite(uint8_t* dataout, uint8_t len) override
-    {
-        spib_write(dataout, len);
-    }
-
-    //-- RF power interface
-
-    void _rfpower_calc(int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm) override
-    {
-#ifdef POWER_USE_DEFAULT_RFPOWER_CALC
-        sx126x_rfpower_calc_default(power_dbm, sx_power, actual_power_dbm, POWER_GAIN_DBM, POWER_SX126X_MAX);
-#else
-        sx126x_rfpower_calc(power_dbm, sx_power, actual_power_dbm, gconfig->FrequencyBand);
-#endif
-    }
-
-    //-- init API functions
-
-    void _reset(void)
-    {
-        gpio_low(SX2_RESET);
-        delay_ms(5); // datasheet says > 100 us
-        gpio_high(SX2_RESET);
-        delay_ms(50);
-        WaitOnBusy();
-    }
-
-    void Init(void)
-    {
-        Sx126xDriverCommon::Init();
-#ifdef SX2_USE_CRYSTALOSCILLATOR
-        osc_configuration = SX12xx_OSCILLATOR_CONFIG_CRYSTAL;
-#endif
-
-        spib_init();
-        spib_setnop(0x00); // 0x00 = NOP
-        sx2_init_gpio();
-        sx2_dio_exti_isr_clearflag();
-        sx2_dio_init_exti_isroff();
-
-        // no idea how long the SX126x takes to boot up, so give it some good time
-        // we could probably speed up by using WaitOnBusy()
-        delay_ms(300);
-        _reset(); // this is super crucial ! was so for SX1280, is it also for the SX1262 ??
-
-        SetStandby(SX126X_STDBY_CONFIG_STDBY_RC); // should be in STDBY_RC after reset
-        delay_us(1000); // is this needed ????
-    }
-
-    //-- high level API functions
-
-    void StartUp(tSxGlobalConfig* const global_config)
-    {
-        if (gconfig) return; // has been started up already
-
-#ifdef SX2_USE_REGULATOR_MODE_DCDC // here ??? ELRS does it as last !!!
-        SetRegulatorMode(SX126X_REGULATOR_MODE_DCDC);
-#endif
-
-        Configure(global_config);
-        delay_us(125); // may not be needed
-        sx2_dio_enable_exti_isr();
-    }
-
-    //-- these are the API functions used in the loop
-
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
-    {
-        sx2_amp_transmit();
-        Sx126xDriverCommon::SendFrame(data, len, tmo_ms);
-    }
-
-    void SetToRx(void)
-    {
-        sx2_amp_receive();
-        Sx126xDriverCommon::SetToRx();
-    }
-};
-
-#endif
 
 
 #endif // SX126X_DRIVER_H

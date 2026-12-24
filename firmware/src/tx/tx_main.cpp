@@ -118,8 +118,6 @@
 #include "../common/bond.h"
 #include "../common/crypto.h"
 #include "../common/tlrs_marker.h"
-//#include "../common/time_stats.h" // un-comment if you want to use
-//#include "../common/test.h" // un-comment if you want to compile for board test
 
 #include "tasks.h"
 #include "config_id.h"
@@ -341,9 +339,6 @@ void enter_system_bootloader(void)
 
 void main_loop(void)
 {
-#ifdef BOARD_TEST_H
-    main_test();
-#endif
 INITCONTROLLER_ONCE
     safe_start_init();
     stack_check_init();

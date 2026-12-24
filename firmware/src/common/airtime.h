@@ -16,9 +16,6 @@
 #include "modes.h"
 
 
-#define AIRTIME_LORA_PREAMBLE  12 // symbols, in every LoRa mode
-
-
 // LoRa with the explicit header, without the chip's CRC, coding rate 4/5; long interleaving (LI) is the 2.4 GHz modes'
 static uint32_t lora_toa_us(const tModeRadio* const r, bool li, uint8_t len)
 {
@@ -30,7 +27,7 @@ static uint32_t lora_toa_us(const tModeRadio* const r, bool li, uint8_t len)
     } else {
         sym = 5 * ((bits + 20 + ((r->sf >= 7) ? 8 : 0) - 1) / sym_bits); // rounded up, four times SF bits are in the header's symbols
     }
-    uint32_t sym_quarters = 4 * (AIRTIME_LORA_PREAMBLE + 8 + sym) + ((r->sf <= 6) ? 25 : 17); // 6.25 or 4.25 more: sync word, SFD
+    uint32_t sym_quarters = 4 * (LORA_PREAMBLE + 8 + sym) + ((r->sf <= 6) ? 25 : 17); // 6.25 or 4.25 more: sync word, SFD
     uint32_t bw_100hz = (r->bw_khz == 800) ? 8125 : r->bw_khz * 10;
     uint32_t sym_ns = (10000000UL << r->sf) / bw_100hz;
     return (sym_quarters * sym_ns) / 4000;

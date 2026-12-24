@@ -72,8 +72,8 @@ void tRfPower::Update(void)
     Config.Sx.Power_dbm = rfpower_list[rfpower_current_idx].dbm;
     Config.Sx2.Power_dbm = Config.Sx.Power_dbm;
 
-    sx.UpdateRfPower(&Config.Sx);
-    sx2.UpdateRfPower(&Config.Sx2);
+    sx.UpdateRfPower();
+    sx2.UpdateRfPower();
 }
 
 

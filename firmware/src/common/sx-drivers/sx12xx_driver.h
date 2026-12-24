@@ -5,7 +5,7 @@
 // OlliW @ www.olliw.eu
 // TetherLRS changes: Copyright (c) TetherLRS project
 //*******************************************************
-// SX12XX driver shim
+// The board's radios, sx and sx2: which chips they are
 //*******************************************************
 #ifndef SX12XX_DRIVER_H
 #define SX12XX_DRIVER_H
@@ -13,6 +13,7 @@
 
 
 #include "../hal/hal.h"
+#include "../modes.h"
 
 
 #ifdef DEVICE_HAS_I2C_DAC
@@ -66,90 +67,44 @@ tInternalDac dac;
 #endif
 
 
-typedef struct
-{
-    uint8_t SpreadingFactor;
-    uint8_t Bandwidth;
-    uint8_t CodingRate;
-    uint8_t PreambleLength;
-    uint8_t CrcEnabled;
-    uint8_t InvertIQ;
-    int16_t ReceiverSensitivity;
-} tSxLoraConfiguration;
-
-
-typedef struct
-{
-    uint8_t Bandwidth;
-    uint8_t CodingRate;
-    uint8_t Bt;
-    uint8_t AGCPreambleLength;
-    uint8_t SyncWordLength;
-    uint8_t SyncWordMatch;
-    uint8_t PacketType;
-    uint8_t CrcLength;
-    int16_t ReceiverSensitivity;
-} tSxFlrcConfiguration;
-
-
-typedef struct
-{
-    uint32_t BitRate_bps;
-    uint8_t PulseShape;
-    uint8_t Bandwidth;
-    uint32_t Fdev_hz;
-    uint16_t PreambleLength;
-    uint8_t PreambleDetectorLength;
-    uint8_t SyncWordLength;
-    uint8_t AddrComp;
-    uint8_t PacketType;
-    uint8_t CRCType;
-    uint8_t Whitening;
-    int16_t ReceiverSensitivity;
-} tSxGfskConfiguration;
-
-
-class SxDriverDummy
-{
-  public:
-    void Init(void) {}
-    bool isOk(void) { return true; }
-    void StartUp(tSxGlobalConfig* const global_config) {}
-    void SetPacketType(uint8_t PacketType) {}
-    void SetRfFrequency(uint32_t RfFrequency) {}
-    void GetPacketStatus(int8_t* const RssiSync, int8_t* const Snr) {}
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms) {}
-    uint8_t ReadFrame(uint8_t* const data, uint8_t len_max) { return 0; }
-    void SetToRx(void) {}
-    void SetToIdle(void) {}
-
-    void ResetToLoraConfiguration(tSxGlobalConfig* const _gconfig) {}
-    void SetRfPower_dbm(int8_t power_dbm) {}
-    void UpdateRfPower(tSxGlobalConfig* const global_config) {}
-    void ClearIrqStatus(uint32_t IrqMask) {}
-
-    int16_t ReceiverSensitivity_dbm(void) { return 0; }
-    int8_t RfPower_dbm(void) { return INT8_MIN; }
-    int8_t GetRssiInst_dbm(void) { return -127; }
-
-    void HandleAFC(void) {}
-};
-
+#include "radio_board.h"
 
 #if defined DEVICE_HAS_SX126x || defined DEVICE_HAS_DUAL_SX126x_SX126x
   #include "sx126x_driver.h"
-#elif defined DEVICE_HAS_SX127x
-  #include "sx127x_driver.h"
+  typedef Sx126xDriver tChip1;
+  typedef Sx126xDriver tChip2;
 #elif defined DEVICE_HAS_DUAL_SX126x_SX128x
   #include "sx126x_driver.h"
   #include "sx128x_driver.h"
+  typedef Sx126xDriver tChip1;
+  typedef Sx128xDriver tChip2;
+#elif defined DEVICE_HAS_SX127x
+  #include "sx127x_driver.h"
+  typedef Sx127xDriver tChip1;
+  typedef Sx127xDriver tChip2;
 #elif defined DEVICE_HAS_LR11xx
   #include "lr11xx_driver.h"
-#elif defined DEVICE_HAS_LR20xx || defined DEVICE_HAS_DUAL_LR20xx_LR20xx
+  typedef Lr11xxDriver tChip1;
+  typedef Lr11xxDriver tChip2;
+#elif defined DEVICE_HAS_LR20xx
   #include "lr20xx_driver.h"
+  typedef Lr20xxDriver tChip1;
+  typedef Lr20xxDriver tChip2;
 #else
   #include "sx128x_driver.h"
+  typedef Sx128xDriver tChip1;
+  typedef Sx128xDriver tChip2;
 #endif
+
+typedef tRadio<tChip1, tSocket1> tRadio1;
+#ifdef USE_SX2
+typedef tRadio<tChip2, tSocket2> tRadio2;
+#else
+typedef tRadioNone tRadio2;
+#endif
+
+extern tRadio1 sx;
+extern tRadio2 sx2;
 
 
 #endif // SX12XX_DRIVER_H

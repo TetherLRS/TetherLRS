@@ -14,6 +14,9 @@
 #include "setup_types.h"
 
 
+#define LORA_PREAMBLE  12 // symbols, in every LoRa mode
+
+
 typedef struct
 {
     uint8_t sf; // LoRa's spreading factor, 0: FLRC, FSK

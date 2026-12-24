@@ -22,6 +22,7 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `tx/tx_mode_auto.h`, `common/auto_ladder.h` | Mode = auto: when to go faster or slower |
 | `tx/tx_bond.h`, `common/bond.h` | two radios as two lanes |
 | `common/radios.h` | the one or two radios: send, receive, choose the antenna, events |
+| `common/sx-drivers/` | the chips: `radio_board.h` is what all of them do the same way, with the pins of radio 1 and 2 |
 | `common/frames.h`, `common/frame_types.h` | what is in a frame, and where |
 | `common/link_sender.h`, `common/arq.h` | what goes next, and until when it is sent again |
 | `common/share.h` | who gets how much of a cycle |
@@ -121,7 +122,7 @@ The bind phrase draws the hop sequence from it: no channel twice in a round, non
 one channel in three, and the last character of the phrase a WiFi channel to leave out. A region's plan or a custom one
 takes the place of the band's channels, and all of its own are in every round.
 
-## A new mode, a new band
+## A new mode, band or chip
 
 A mode is a value of `MODE_ENUM` and a row of `mode_table[]`, in the masks of `common/hardware.h` for the chips that run
 it, with a name in `common/setup_list.h` and a place in `mode_auto_base()`. Its airtime comes from the same row;
@@ -129,6 +130,10 @@ it, with a name in `common/setup_list.h` and a place in `mode_auto_base()`. Its 
 
 A band is a value of `SETUP_FREQUENCY_BAND_ENUM` and a row of `fhss_band[]`, with its number of hops in `fhss_num()`, its
 frequency in `band_mhz()`, and a name.
+
+A chip is a class on the library with its commands, as `Sx128xDriver`: what to do after a reset, its whole configuration
+from a `tSxGlobalConfig`, a frame in and out. SPI, pins, reset and start are `tRadio`'s, in `common/sx-drivers/radio_board.h`.
+Then it needs its frequency register in `common/fhss.h` and its modes and bands in `common/hardware.h`.
 
 ## Two radios
 

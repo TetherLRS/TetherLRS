@@ -55,8 +55,6 @@
 #define SETUP_TX_SERIAL_PORT2           0 // 0: none, 1: serial port, 2: wbridge (BT/ESP) port, 3: serial2
 
 
-
-
 #define SETUP_TX_SERIAL_BAUDRATE        1 // 0: 57600, 1: 115200, 2: 230400
 
 #define SETUP_TX_POWER                  CPOWER
@@ -67,9 +65,6 @@
 #define SETUP_TX_MAV_COMPONENT          1 // 0: off, 1: enabled
 
 #define SETUP_TX_BUZZER                 0 // 0: off, 1: LP, 2: rxLQ
-
-
-
 
 
 #define SETUP_RX_SERIAL_PORT            0 // 0: serial, 1: can, 2: canfd
@@ -86,21 +81,16 @@
 #define SETUP_RX_SEND_RADIO_STATUS      1 // 0: off, 1: ardu_1, 2: px4 aka "brad"
 
 
-
 #define BIND_PHRASE                     "tlrs.0" // string of 6 characters, allowed are 'a'-'z','0'-'9','_','-','#','.'
 
-#define SETUP_MODE                      MODE_50HZ
-//#define SETUP_MODE                      MODE_31HZ
-//#define SETUP_MODE                      MODE_19HZ
+#define SETUP_MODE                      MODE_50HZ // where the board has it, or HW_MODE_DEFAULT
 
-//#define SETUP_RF_BAND                   SETUP_FREQUENCY_BAND_915_MHZ_FCC
-#define SETUP_RF_BAND                   SETUP_FREQUENCY_BAND_868_MHZ // that's my privilege :)
+#define SETUP_RF_BAND                   SETUP_FREQUENCY_BAND_868_MHZ // where the board has it, or the first it has
 
 #define SETUP_RF_ORTHO                  0 // 0: off, 1: 1/3, 2: 2/3, 3: 3/3
 #define SETUP_PRIVACY                   0 // 0: off, 1: lvl1, 2: lvl2, 3: lvl3
 #define SETUP_REGION                    0 // 0: free, 1: EU
 #define SETUP_DYN_POWER                 1 // 0: off, 1: on, the power setting is then the ceiling
-
 
 
 //-------------------------------------------------------
@@ -153,7 +143,6 @@
 
 #define ONE_WAY_TRIES                   3 // Downlink off: the last data goes out so often while there is no newer data
 #define ONE_WAY_STARTUP_CYCLES          16 // and with a privacy level the keys, for a receiver that has just been switched on
-
 
 
 #define TX_SERIAL_BAUDRATE              115200 // will be overwritten by setup

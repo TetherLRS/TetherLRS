@@ -237,7 +237,7 @@ void SX_DIO_EXTI_IRQHandler(void)
     rxclock_mark();
 #endif
 #ifdef STM32WL // level triggered: it would fire again until the radio's flags are cleared; this radio has its own SPI
-    radio_isr_status = sx.GetAndClearIrqStatus(SX_IRQ_ALL);
+    radio_isr_status = sx.GetAndClearIrqStatus(tRadio1::IRQ_EVERY);
 #endif
     radio_pending[ANTENNA_1] = true;
 })
@@ -273,14 +273,14 @@ bool is_own_frame(const uint8_t* const head)
 
 
 // what the chip's flags say; for a frame its first bytes tell whose it is
-template <class tRadio>
-uint8_t radio_event_from(tRadio& radio, uint32_t status, uint32_t flag_sent, uint32_t flag_frame)
+template <class tAny>
+uint8_t radio_event_from(tAny& radio, uint32_t status)
 {
     if (!status) return 0;
 
     uint8_t ev = 0;
-    if (status & flag_sent) ev |= RADIO_EVENT_SENT;
-    if (status & flag_frame) {
+    if (status & tAny::IRQ_SENT) ev |= RADIO_EVENT_SENT;
+    if (status & tAny::IRQ_FRAME) {
         uint8_t head[8];
         radio.ReadBuffer(0, head, (bind.IsInBind()) ? 8 : 2); // a frame is always at the buffer's start
         if (!is_own_frame(head)) return RADIO_EVENT_FOREIGN;
@@ -298,15 +298,15 @@ void radios_read(void)
 #ifdef STM32WL
         uint32_t status = radio_isr_status;
 #else
-        uint32_t status = sx.GetAndClearIrqStatus(SX_IRQ_ALL);
+        uint32_t status = sx.GetAndClearIrqStatus(tRadio1::IRQ_EVERY);
 #endif
-        radio_events[ANTENNA_1] = radio_event_from(sx, status, SX_IRQ_TX_DONE, SX_IRQ_RX_DONE);
+        radio_events[ANTENNA_1] = radio_event_from(sx, status);
     }
 #ifdef USE_SX2
     if (radio_pending[ANTENNA_2]) {
         radio_pending[ANTENNA_2] = false;
-        uint32_t status = sx2.GetAndClearIrqStatus(SX2_IRQ_ALL);
-        radio_events[ANTENNA_2] = radio_event_from(sx2, status, SX2_IRQ_TX_DONE, SX2_IRQ_RX_DONE);
+        uint32_t status = sx2.GetAndClearIrqStatus(tRadio2::IRQ_EVERY);
+        radio_events[ANTENNA_2] = radio_event_from(sx2, status);
     }
 #endif
 }

@@ -365,39 +365,6 @@ extern "C" { void delay_ms(uint16_t ms); }
 #endif
 
 
-#if defined DEVICE_HAS_SX126x || defined DEVICE_HAS_DUAL_SX126x_SX128x || defined DEVICE_HAS_DUAL_SX126x_SX126x
-  #define SX_DRIVER Sx126xDriver
-#elif defined DEVICE_HAS_SX127x
-  #define SX_DRIVER Sx127xDriver
-#elif defined DEVICE_HAS_LR11xx
-  #define SX_DRIVER Lr11xxDriver
-#elif defined DEVICE_HAS_LR20xx
-  #define SX_DRIVER Lr20xxDriver
-#else
-  #define SX_DRIVER Sx128xDriver
-#endif
-
-#if defined DEVICE_HAS_DIVERSITY || defined DEVICE_HAS_DIVERSITY_SINGLE_SPI
-  #if defined DEVICE_HAS_SX126x
-    #define SX2_DRIVER Sx126xDriver2
-  #elif defined DEVICE_HAS_SX127x
-    #define SX2_DRIVER Sx127xDriver2
-  #elif defined DEVICE_HAS_LR11xx
-    #define SX2_DRIVER Lr11xxDriver2
-  #elif defined DEVICE_HAS_LR20xx
-    #define SX2_DRIVER Lr20xxDriver2
-  #else
-    #define SX2_DRIVER Sx128xDriver2
-  #endif
-#elif defined DEVICE_HAS_DUAL_SX126x_SX128x
-  #define SX2_DRIVER Sx128xDriver2
-#elif defined DEVICE_HAS_DUAL_SX126x_SX126x
-  #define SX2_DRIVER Sx126xDriver2
-#else
-  #define SX2_DRIVER SxDriverDummy
-#endif
-
-
 #if defined DEVICE_HAS_DIVERSITY || defined DEVICE_HAS_DIVERSITY_SINGLE_SPI || \
     defined DEVICE_HAS_DUAL_SX126x_SX128x || defined DEVICE_HAS_DUAL_SX126x_SX126x
   #define USE_SX2

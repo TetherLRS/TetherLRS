@@ -739,7 +739,7 @@ int8_t power;
     }
     gdisp_puts(s);
     gdisp_setcurX(85);
-    power = SX_OR_SX2( sx.RfPower_dbm() , sx2.RfPower_dbm() );
+    power = radios_power_dbm();
     if (power >= -9) { stoBCDstr(power, s); gdisp_puts(s); } else { gdisp_puts("-\x7F"); }
     gdisp_setcurX(100);
     if (connected_and_rx_setup_available()) {
@@ -803,7 +803,7 @@ char s[32];
     gdisp_setcurXY(0, 1 * 10 + DISP_CONTENT_Y_BASE);
     gdisp_puts("Power");
     gdisp_setcurX(40);
-    stoBCDstr(SX_OR_SX2(sx.RfPower_dbm(),sx2.RfPower_dbm()), s);
+    stoBCDstr(radios_power_dbm(), s);
     gdisp_puts(s);
     gdisp_setcurX(80);
     stoBCDstr(SetupMetaData.rx_actual_power_dbm, s);

@@ -9,87 +9,33 @@
 //*******************************************************
 // Configuration defines:
 // #define POWER_USE_DEFAULT_RFPOWER_CALC
-// #define SX_USE_REGULATOR_MODE_DCDC
-// #define POWER2_USE_DEFAULT_RFPOWER_CALC
-// #define SX2_USE_REGULATOR_MODE_DCDC
+// #define POWER2_USE_DEFAULT_RFPOWER_CALC // beside an SX126x
 //*******************************************************
 #ifndef SX128X_DRIVER_H
 #define SX128X_DRIVER_H
 #pragma once
 
 
-//-------------------------------------------------------
-// SX Driver
-//-------------------------------------------------------
-
-const tSxLoraConfiguration Sx128xLoraConfiguration[] = {
-    { .SpreadingFactor = SX1280_LORA_SF5, // 2.4 GHz, 50 Hz
-      .Bandwidth = SX1280_LORA_BW_800,
-      .CodingRate = SX1280_LORA_CR_LI_4_5,
-      .PreambleLength = 12,
-      .CrcEnabled = SX1280_LORA_CRC_DISABLE,
-      .InvertIQ = SX1280_LORA_IQ_NORMAL,
-      .ReceiverSensitivity = -105,
-    },
-    { .SpreadingFactor = SX1280_LORA_SF6, // 2.4 GHz, 50 Hz
-      .Bandwidth = SX1280_LORA_BW_800,
-      .CodingRate = SX1280_LORA_CR_LI_4_5,
-      .PreambleLength = 12,
-      .CrcEnabled = SX1280_LORA_CRC_DISABLE,
-      .InvertIQ = SX1280_LORA_IQ_NORMAL,
-      .ReceiverSensitivity = -108,
-    },
-    { .SpreadingFactor = SX1280_LORA_SF7, // 2.4 GHz, 50 Hz
-      .Bandwidth = SX1280_LORA_BW_800,
-      .CodingRate = SX1280_LORA_CR_LI_4_5,
-      .PreambleLength = 12,
-      .CrcEnabled = SX1280_LORA_CRC_DISABLE,
-      .InvertIQ = SX1280_LORA_IQ_NORMAL,
-      .ReceiverSensitivity = -112,
-    }
-};
-
-const tSxFlrcConfiguration Sx128xFlrcConfiguration[] = { // 2.4 GHz, 111 Hz FLRC
-    { .Bandwidth = SX1280_FLRC_BR_0_650_BW_0_6,
-      .CodingRate = SX1280_FLRC_CR_1_2,
-      .Bt = SX1280_FLRC_BT_1,
-      .AGCPreambleLength = SX1280_FLRC_PREAMBLE_LENGTH_32_BITS,
-      .SyncWordLength = SX1280_FLRC_SYNCWORD_LEN_P32S,
-      .SyncWordMatch = SX1280_FLRC_SYNCWORD_MATCH_1,
-      .PacketType = SX1280_FLRC_PACKET_TYPE_VARIABLE_LENGTH,
-      .CrcLength = SX1280_FLRC_CRC_DISABLE,
-      .ReceiverSensitivity = -104,
-    }
-};
-
-
-#if defined POWER_USE_DEFAULT_RFPOWER_CALC || defined POWER2_USE_DEFAULT_RFPOWER_CALC
-void sx128x_rfpower_calc_default(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm, const int8_t gain_dbm, const int8_t sx_power_max)
-{
-    int16_t power_sx = (int16_t)power_dbm - gain_dbm + 18;
-
-    if (power_sx < SX1280_POWER_MIN) power_sx = SX1280_POWER_MIN;
-    if (power_sx > SX1280_POWER_MAX) power_sx = SX1280_POWER_MAX;
-    if (power_sx > sx_power_max) power_sx = sx_power_max;
-
-    *sx_power = power_sx;
-    *actual_power_dbm = power_sx + gain_dbm - 18;
-}
-#endif
-
-
-class Sx128xDriverCommon : public Sx128xDriverBase
+class Sx128xDriver : public tRadioChip<Sx128xDriverBase>
 {
   public:
 
-    void Init(void)
-    {
-        gconfig = nullptr;
-        lora_configuration = nullptr;
-        flrc_configuration = nullptr;
-    }
+    //-- for tRadio
 
-    //-- high level API functions
+    enum { IRQ_SENT = SX1280_IRQ_TX_DONE, IRQ_FRAME = SX1280_IRQ_RX_DONE, IRQ_EVERY = SX1280_IRQ_ALL };
+
+    // datasheet: t1, t8 = 25 ns, semtech's driver doesn't do it, helps so do it
+    enum { DESELECTED_NS = 0, SELECT_NS = 50, DESELECT_NS = 50 };
+
+    // no idea how long the SX1280 takes to boot up, so give it some good time. A reset of 10 us seems to be sufficient,
+    // play it safe, semtech's driver uses 50 ms and says "typically 2ms observed" for the time after it
+    enum { POWER_UP_MS = 300, RESET_MS = 5, RESET_WAIT_MS = 50 };
+
+    void AfterReset(void)
+    {
+        SetStandby(SX1280_STDBY_CONFIG_STDBY_RC); // should be in STDBY_RC after reset
+        delay_us(1000); // this is important, 500 us ok
+    }
 
     bool isOk(void)
     {
@@ -97,99 +43,26 @@ class Sx128xDriverCommon : public Sx128xDriverBase
         return ((firmwareRev != 0) && (firmwareRev != 65535));
     }
 
-    void SetLoraConfiguration(const tSxLoraConfiguration* const config)
+    void UseDcdc(void) { SetRegulatorMode(SX1280_REGULATOR_MODE_DCDC); }
+
+    void Configure(void)
     {
-        SetModulationParams(config->SpreadingFactor,
-                            config->Bandwidth,
-                            config->CodingRate);
-
-        SetPacketParams(config->PreambleLength,
-                        header_type(),
-                        frame_len,
-                        config->CrcEnabled,
-                        config->InvertIQ);
-    }
-
-    void SetLoraConfigurationByIndex(uint8_t index)
-    {
-        if (index >= sizeof(Sx128xLoraConfiguration)/sizeof(Sx128xLoraConfiguration[0])) while(1){} // must not happen
-
-        lora_configuration = &(Sx128xLoraConfiguration[index]);
-        SetLoraConfiguration(lora_configuration);
-    }
-
-    void ResetToLoraConfiguration(tSxGlobalConfig* const _gconfig)
-    {
-        if (!gconfig) while(1){} // must not happen
-
-        gconfig->LoraConfigIndex = _gconfig->LoraConfigIndex;
-
-        SetStandby(SX1280_STDBY_CONFIG_STDBY_RC);
-        delay_us(1000); // seems ok without, but do it
-        SetPacketType(SX1280_PACKET_TYPE_LORA);
-        SetLoraConfigurationByIndex(gconfig->LoraConfigIndex);
-    }
-
-    void SetFlrcConfiguration(const tSxFlrcConfiguration* const config, uint32_t sync_word)
-    {
-        SetModulationParamsFLRC(config->Bandwidth,
-                                config->CodingRate,
-                                config->Bt);
-
-        SetPacketParamsFLRC(config->AGCPreambleLength,
-                            config->SyncWordLength,
-                            config->SyncWordMatch,
-                            config->PacketType,
-                            frame_len,
-                            config->CrcLength);
-
-        SetSyncWordFLRC(sync_word, config->CodingRate);
-    }
-
-    void SetFlrcConfigurationByIndex(uint8_t index, uint32_t sync_word)
-    {
-        if (index >= sizeof(Sx128xFlrcConfiguration)/sizeof(Sx128xFlrcConfiguration[0])) while(1){} // must not happen
-
-        flrc_configuration = &(Sx128xFlrcConfiguration[index]);
-        SetFlrcConfiguration(flrc_configuration, sync_word);
-    }
-
-    void SetRfPower_dbm(int8_t power_dbm)
-    {
-        if (!gconfig) return;
-
-        _rfpower_calc(power_dbm, &sx_power, &actual_power_dbm);
-        SetTxParams(sx_power, SX1280_RAMPTIME_04_US);
-    }
-
-    void UpdateRfPower(tSxGlobalConfig* const global_config)
-    {
-        if (!gconfig) return;
-
-        gconfig->Power_dbm = global_config->Power_dbm;
-        SetRfPower_dbm(gconfig->Power_dbm);
-    }
-
-    void Configure(tSxGlobalConfig* const global_config)
-    {
-        gconfig = global_config;
-
         // after a reset the chip is here already; a restart of the link comes from FS, the packet type wants STDBY_RC
         SetStandby(SX1280_STDBY_CONFIG_STDBY_RC);
         delay_us(1000);
 
-        if (gconfig->modeIsLora()) {
-            SetPacketType(SX1280_PACKET_TYPE_LORA);
-            SetAutoFs(true);
-            SetLnaGainMode(SX1280_LNAGAIN_MODE_HIGH_SENSITIVITY);
-            SetRfPower_dbm(gconfig->Power_dbm);
-            SetLoraConfigurationByIndex(gconfig->LoraConfigIndex);
-        } else {
-            SetPacketType(SX1280_PACKET_TYPE_FLRC);
-            SetAutoFs(true);
-            SetLnaGainMode(SX1280_LNAGAIN_MODE_HIGH_SENSITIVITY);
-            SetRfPower_dbm(gconfig->Power_dbm);
-            SetFlrcConfigurationByIndex(0, gconfig->FlrcSyncWord);
+        SetPacketType((gconfig->is_lora) ? SX1280_PACKET_TYPE_LORA : SX1280_PACKET_TYPE_FLRC);
+        SetAutoFs(true);
+        SetLnaGainMode(SX1280_LNAGAIN_MODE_HIGH_SENSITIVITY);
+        UpdateRfPower();
+
+        if (gconfig->is_lora) {
+            SetModulationParams(gconfig->LoraSf << 4, SX1280_LORA_BW_800, SX1280_LORA_CR_LI_4_5); // the only bandwidth in use
+            set_packet_params();
+        } else { // 650 kb/s
+            SetModulationParamsFLRC(SX1280_FLRC_BR_0_650_BW_0_6, SX1280_FLRC_CR_1_2, SX1280_FLRC_BT_1);
+            set_packet_params();
+            SetSyncWordFLRC(gconfig->FlrcSyncWord, SX1280_FLRC_CR_1_2);
         }
 
         SetBufferBaseAddress(0, 0);
@@ -203,7 +76,15 @@ class Sx128xDriverCommon : public Sx128xDriverBase
         SetFs();
     }
 
-    //-- these are the API functions used in the loop
+    void UpdateRfPower(void)
+    {
+        if (!gconfig) return;
+
+        power_calc(gconfig->Power_dbm);
+        SetTxParams(sx_power, SX1280_RAMPTIME_04_US);
+    }
+
+    //-- in the loop
 
     // returns how long it is, at most len_max
     uint8_t ReadFrame(uint8_t* const data, uint8_t len_max)
@@ -221,15 +102,14 @@ class Sx128xDriverCommon : public Sx128xDriverBase
         set_frame_len(len);
         WriteBuffer(0, data, len);
         ClearIrqStatus(SX1280_IRQ_ALL);
-        SetTx(SX1280_PERIODBASE_62p5_US, tmo_ms*16); // 0 = no timeout, if a Tx timeout occurs we have a serious problem
+        SetTx(SX1280_PERIODBASE_62p5_US, tmo_ms * 16); // 0 = no timeout, if a Tx timeout occurs we have a serious problem
     }
 
     void SetToRx(void)
     {
         set_frame_len(gconfig->FrameLenMax);
-        uint16_t tmo_ms = 0;
         ClearIrqStatus(SX1280_IRQ_ALL);
-        SetRx(SX1280_PERIODBASE_62p5_US, tmo_ms*16); // 0 = no timeout
+        SetRx(SX1280_PERIODBASE_62p5_US, 0); // 0 = no timeout
     }
 
     void SetToIdle(void)
@@ -240,21 +120,14 @@ class Sx128xDriverCommon : public Sx128xDriverBase
 
     void GetPacketStatus(int8_t* const RssiSync, int8_t* const Snr)
     {
-        if (!gconfig) { *RssiSync = -127; *Snr = 0; return; } // should not happen in practice
-
         int16_t rssi;
-        if (gconfig->modeIsLora()) {
+        if (gconfig->is_lora) {
             Sx128xDriverBase::GetPacketStatus(&rssi, Snr);
-        } else {
-            // FLRC has no SNR
-            Sx128xDriverBase::GetPacketStatusFLRC(&rssi);
+        } else { // FLRC has no SNR
+            GetPacketStatusFLRC(&rssi);
             *Snr = 0;
         }
-
-        if (rssi > -1) rssi = -1; // we do not support values larger than this
-        if (rssi < -127) rssi = -127; // we do not support values lower than this
-
-        *RssiSync = rssi;
+        *RssiSync = rssi_limited(rssi);
     }
 
     // channel energy for listen before talk, valid only in RX
@@ -265,51 +138,30 @@ class Sx128xDriverCommon : public Sx128xDriverBase
         return -(int8_t)(rssi / 2);
     }
 
-    void HandleAFC(void) {}
-
-    //-- RF power interface
-
-    virtual void _rfpower_calc(int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm) = 0;
-
-    //-- helper
-
-    void _config_calc(void)
-    {
-        int8_t power_dbm = gconfig->Power_dbm;
-        _rfpower_calc(power_dbm, &sx_power, &actual_power_dbm);
-
-        if (gconfig->modeIsLora()) {
-            uint8_t index = gconfig->LoraConfigIndex;
-            if (index >= sizeof(Sx128xLoraConfiguration)/sizeof(Sx128xLoraConfiguration[0])) while(1){} // must not happen
-            lora_configuration = &(Sx128xLoraConfiguration[index]);
-        } else {
-            flrc_configuration = &(Sx128xFlrcConfiguration[0]);
-        }
-    }
-
-    int16_t ReceiverSensitivity_dbm(void)
-    {
-        if (!gconfig) return 0; // should not happen in practice
-
-        if (lora_configuration == nullptr && flrc_configuration == nullptr) _config_calc(); // ensure it is set
-
-        return (gconfig->modeIsLora()) ? lora_configuration->ReceiverSensitivity : flrc_configuration->ReceiverSensitivity;
-    }
-
-    int8_t RfPower_dbm(void)
-    {
-        if (!gconfig) return 0; // should not happen in practice
-
-        if (lora_configuration == nullptr && flrc_configuration == nullptr) _config_calc(); // ensure it is set
-
-        return actual_power_dbm;
-    }
-
-  protected:
-    tSxGlobalConfig* gconfig;
-
   private:
-    uint8_t header_type(void) { return (gconfig->FrameLenFixed) ? SX1280_LORA_HEADER_DISABLE : SX1280_LORA_HEADER_ENABLE; }
+
+    void power_calc(int8_t power_dbm)
+    {
+#if defined DEVICE_HAS_DUAL_SX126x_SX128x && defined POWER2_USE_DEFAULT_RFPOWER_CALC
+        power_calc_default(power_dbm, POWER2_GAIN_DBM, POWER2_SX1280_MAX);
+#elif !defined DEVICE_HAS_DUAL_SX126x_SX128x && defined POWER_USE_DEFAULT_RFPOWER_CALC
+        power_calc_default(power_dbm, POWER_GAIN_DBM, POWER_SX1280_MAX);
+#else
+        sx128x_rfpower_calc(power_dbm, &sx_power, &actual_power_dbm);
+#endif
+    }
+
+    void power_calc_default(int8_t power_dbm, int8_t gain_dbm, int8_t sx_power_max)
+    {
+        int16_t power_sx = (int16_t)power_dbm - gain_dbm + 18;
+
+        if (power_sx < SX1280_POWER_MIN) power_sx = SX1280_POWER_MIN;
+        if (power_sx > SX1280_POWER_MAX) power_sx = SX1280_POWER_MAX;
+        if (power_sx > sx_power_max) power_sx = sx_power_max;
+
+        sx_power = power_sx;
+        actual_power_dbm = power_sx + gain_dbm - 18;
+    }
 
     // every frame tells its own length, in the packet's header; only the 19 Hz 7x mode has none, all its frames are
     // equally long. For receiving it is the longest one
@@ -317,316 +169,20 @@ class Sx128xDriverCommon : public Sx128xDriverBase
     {
         if (len == frame_len) return;
         frame_len = len;
-        if (gconfig->modeIsLora()) {
-            if (lora_configuration) SetPacketParams(lora_configuration->PreambleLength, header_type(), frame_len, lora_configuration->CrcEnabled, lora_configuration->InvertIQ);
+        set_packet_params();
+    }
+
+    void set_packet_params(void)
+    {
+        if (gconfig->is_lora) {
+            SetPacketParams(LORA_PREAMBLE, (gconfig->FrameLenFixed) ? SX1280_LORA_HEADER_DISABLE : SX1280_LORA_HEADER_ENABLE,
+                            frame_len, SX1280_LORA_CRC_DISABLE, SX1280_LORA_IQ_NORMAL);
         } else {
-            if (flrc_configuration) SetPacketParamsFLRC(flrc_configuration->AGCPreambleLength, flrc_configuration->SyncWordLength, flrc_configuration->SyncWordMatch, flrc_configuration->PacketType, frame_len, flrc_configuration->CrcLength);
+            SetPacketParamsFLRC(SX1280_FLRC_PREAMBLE_LENGTH_32_BITS, SX1280_FLRC_SYNCWORD_LEN_P32S, SX1280_FLRC_SYNCWORD_MATCH_1,
+                                SX1280_FLRC_PACKET_TYPE_VARIABLE_LENGTH, frame_len, SX1280_FLRC_CRC_DISABLE);
         }
     }
-
-    const tSxLoraConfiguration* lora_configuration;
-    uint8_t frame_len = FRAME_TX_RX_LEN; // what the packet params hold
-    const tSxFlrcConfiguration* flrc_configuration;
-    int8_t sx_power;
-    int8_t actual_power_dbm;
 };
-
-
-//-------------------------------------------------------
-// Driver for SX1
-//-------------------------------------------------------
-#if !defined DEVICE_HAS_DUAL_SX126x_SX128x
-
-#ifndef SX_BUSY
-  #error SX must have a BUSY pin!
-#endif
-#ifndef SX_RESET
-  #error SX must have a RESET pin!
-#endif
-
-// map the irq bits
-typedef enum {
-    SX_IRQ_TX_DONE = SX1280_IRQ_TX_DONE,
-    SX_IRQ_RX_DONE = SX1280_IRQ_RX_DONE,
-    SX_IRQ_TIMEOUT = SX1280_IRQ_RX_TX_TIMEOUT,
-    SX_IRQ_ALL     = SX1280_IRQ_ALL,
-} SX_IRQ_ENUM;
-
-
-class Sx128xDriver : public Sx128xDriverCommon
-{
-  public:
-
-    //-- interface to SPI peripheral
-
-    void WaitOnBusy(void) override
-    {
-        while (sx_busy_read()) { __NOP(); };
-    }
-
-    void SpiSelect(void) override
-    {
-        spi_select();
-        delay_ns(50); // datasheet says t1 = 25 ns, semtech driver doesn't do it, helps so do it
-    }
-
-    void SpiDeselect(void) override
-    {
-        delay_ns(50); // datasheet says t8 = 25 ns, semtech driver doesn't do it, helps so do it
-        spi_deselect();
-    }
-
-    void SpiTransfer(uint8_t* dataout, uint8_t* datain, uint8_t len) override
-    {
-        spi_transfer(dataout, datain, len);
-    }
-
-    void SpiRead(uint8_t* datain, uint8_t len) override
-    {
-        spi_read(datain, len);
-    }
-
-    void SpiWrite(uint8_t* dataout, uint8_t len) override
-    {
-        spi_write(dataout, len);
-    }
-
-    //-- RF power interface
-
-    void _rfpower_calc(int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm) override
-    {
-#ifdef POWER_USE_DEFAULT_RFPOWER_CALC
-        sx128x_rfpower_calc_default(power_dbm, sx_power, actual_power_dbm, POWER_GAIN_DBM, POWER_SX1280_MAX);
-#else
-        sx128x_rfpower_calc(power_dbm, sx_power, actual_power_dbm);
-#endif
-    }
-
-    //-- init API functions
-
-    void _reset(void)
-    {
-        gpio_low(SX_RESET);
-        delay_ms(5); // 10 us seems to be sufficient, play it safe, semtech driver uses 50 ms
-        gpio_high(SX_RESET);
-        delay_ms(50); // semtech driver says "typically 2ms observed"
-        WaitOnBusy();
-    }
-
-    void Init(void)
-    {
-        Sx128xDriverCommon::Init();
-
-        spi_init();
-        spi_setnop(0x00); // 0x00 = NOP
-        sx_init_gpio();
-        sx_dio_exti_isr_clearflag();
-        sx_dio_init_exti_isroff();
-
-        // no idea how long the SX1280 takes to boot up, so give it some good time
-        // we could probably speed up by using WaitOnBusy()
-        delay_ms(300);
-        _reset(); // this is super crucial !
-
-        SetStandby(SX1280_STDBY_CONFIG_STDBY_RC); // should be in STDBY_RC after reset
-        delay_us(1000); // this is important, 500 us ok
-    }
-
-    //-- high level API functions
-
-    void StartUp(tSxGlobalConfig* const global_config)
-    {
-        if (gconfig) return; // has been started up already
-
-#ifdef SX_USE_REGULATOR_MODE_DCDC // here ??? ELRS does it as last !!!
-        SetRegulatorMode(SX1280_REGULATOR_MODE_DCDC);
-#endif
-
-        Configure(global_config);
-        delay_us(125); // may not be needed
-        sx_dio_enable_exti_isr();
-    }
-
-    //-- these are the API functions used in the loop
-
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
-    {
-        sx_amp_transmit();
-        Sx128xDriverCommon::SendFrame(data, len, tmo_ms);
-    }
-
-    void SetToRx(void)
-    {
-        sx_amp_receive();
-        Sx128xDriverCommon::SetToRx();
-    }
-};
-
-#endif
-
-
-//-------------------------------------------------------
-// Driver for SX2
-//-------------------------------------------------------
-#if defined DEVICE_HAS_DIVERSITY || defined DEVICE_HAS_DIVERSITY_SINGLE_SPI || \
-    defined DEVICE_HAS_DUAL_SX126x_SX128x
-
-#ifndef SX2_BUSY
-  #error SX2 must have a BUSY pin!
-#endif
-#ifndef SX2_RESET
-  #error SX2 must have a RESET pin!
-#endif
-
-// map the irq bits
-typedef enum {
-    SX2_IRQ_TX_DONE = SX1280_IRQ_TX_DONE,
-    SX2_IRQ_RX_DONE = SX1280_IRQ_RX_DONE,
-    SX2_IRQ_TIMEOUT = SX1280_IRQ_RX_TX_TIMEOUT,
-    SX2_IRQ_ALL     = SX1280_IRQ_ALL,
-} SX2_IRQ_ENUM;
-
-
-class Sx128xDriver2 : public Sx128xDriverCommon
-{
-  public:
-
-    //-- interface to SPI peripheral
-
-    void WaitOnBusy(void) override
-    {
-        while (sx2_busy_read()) { __NOP(); };
-    }
-
-    void SpiSelect(void) override
-    {
-        spib_select();
-        delay_ns(50); // datasheet says t1 = 25 ns, semtech driver doesn't do it, helps so do it
-    }
-
-    void SpiDeselect(void) override
-    {
-        delay_ns(50); // datasheet says t8 = 25 ns, semtech driver doesn't do it, helps so do it
-        spib_deselect();
-    }
-
-#ifndef DEVICE_HAS_DIVERSITY_SINGLE_SPI
-    void SpiTransfer(uint8_t* dataout, uint8_t* datain, uint8_t len) override
-    {
-        spib_transfer(dataout, datain, len);
-    }
-
-    void SpiRead(uint8_t* datain, uint8_t len) override
-    {
-        spib_read(datain, len);
-    }
-
-    void SpiWrite(uint8_t* dataout, uint8_t len) override
-    {
-        spib_write(dataout, len);
-    }
-#else
-    void SpiTransfer(uint8_t* dataout, uint8_t* datain, uint8_t len) override
-    {
-        spi_transfer(dataout, datain, len);
-    }
-
-    void SpiRead(uint8_t* datain, uint8_t len) override
-    {
-        spi_read(datain, len);
-    }
-
-    void SpiWrite(uint8_t* dataout, uint8_t len) override
-    {
-        spi_write(dataout, len);
-    }
-#endif
-
-    //-- RF power interface
-
-    void _rfpower_calc(int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm) override
-    {
-#if defined DEVICE_HAS_DUAL_SX126x_SX128x
-  #ifdef POWER2_USE_DEFAULT_RFPOWER_CALC
-        sx128x_rfpower_calc_default(power_dbm, sx_power, actual_power_dbm, POWER2_GAIN_DBM, POWER2_SX1280_MAX);
-  #else
-        sx128x_rfpower_calc(power_dbm, sx_power, actual_power_dbm);
-  #endif
-#elif defined POWER_USE_DEFAULT_RFPOWER_CALC
-        sx128x_rfpower_calc_default(power_dbm, sx_power, actual_power_dbm, POWER_GAIN_DBM, POWER_SX1280_MAX);
-#else
-        sx128x_rfpower_calc(power_dbm, sx_power, actual_power_dbm);
-#endif
-    }
-
-    //-- init API functions
-
-    void _reset(void)
-    {
-        gpio_low(SX2_RESET);
-        delay_ms(5); // 10 us seems to be sufficient, play it safe, semtech driver uses 50 ms
-        gpio_high(SX2_RESET);
-        delay_ms(50); // semtech driver says "typically 2ms observed"
-        WaitOnBusy();
-    }
-
-    void Init(void)
-    {
-        Sx128xDriverCommon::Init();
-
-#ifndef DEVICE_HAS_DIVERSITY_SINGLE_SPI
-        spib_init();
-        spib_setnop(0x00); // 0x00 = NOP
-#else
-        // spi init done already by driver1
-#endif
-        sx2_init_gpio();
-        sx2_dio_exti_isr_clearflag();
-        sx2_dio_init_exti_isroff();
-
-        // no idea how long the SX1280 takes to boot up, so give it some good time
-        // we could probably speed up by using WaitOnBusy()
-        delay_ms(300);
-        _reset(); // this is super crucial !
-
-        SetStandby(SX1280_STDBY_CONFIG_STDBY_RC); // should be in STDBY_RC after reset
-        delay_us(1000); // this is important, 500 us ok
-    }
-
-    //-- high level API functions
-
-    void StartUp(tSxGlobalConfig* const global_config)
-    {
-        if (gconfig) return; // has been started up already
-
-//XX        SetStandby(SX1280_STDBY_CONFIG_STDBY_RC); // should be in STDBY_RC after reset
-//XX        delay_us(1000); // this is important, 500 us ok
-
-#ifdef SX2_USE_REGULATOR_MODE_DCDC // here ??? ELRS does it as last !!!
-        SetRegulatorMode(SX1280_REGULATOR_MODE_DCDC);
-#endif
-
-        Configure(global_config);
-        delay_us(125); // may not be needed
-        sx2_dio_enable_exti_isr();
-    }
-
-    //-- these are the API functions used in the loop
-
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
-    {
-        sx2_amp_transmit();
-        Sx128xDriverCommon::SendFrame(data, len, tmo_ms);
-    }
-
-    void SetToRx(void)
-    {
-        sx2_amp_receive();
-        Sx128xDriverCommon::SetToRx();
-    }
-};
-
-#endif
 
 
 #endif // SX128X_DRIVER_H

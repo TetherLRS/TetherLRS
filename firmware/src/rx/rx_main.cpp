@@ -102,8 +102,6 @@
 #include "../common/crypto.h"
 #include "../common/libs/fifo.h"
 #include "../common/tlrs_marker.h"
-//#include "../common/time_stats.h" // un-comment if you want to use
-//#include "../common/test.h" // un-comment if you want to compile for board test
 
 
 // what this image is, for the tool to read from a flash it reached through the ROM bootloader
@@ -257,9 +255,6 @@ void link_state_do(void)
 
 void main_loop(void)
 {
-#ifdef BOARD_TEST_H
-    main_test();
-#endif
 INITCONTROLLER_ONCE
     safe_start_init();
     usb_port.InitOnce();

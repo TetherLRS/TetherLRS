@@ -24,9 +24,6 @@ extern bool connected(void);
 extern void clock_reset(void);
 #endif
 
-extern SX_DRIVER sx;
-extern SX2_DRIVER sx2;
-
 uint8_t radio_read_frame(uint8_t antenna, void* const data, uint8_t len_max);
 void radio_send_frame(uint8_t antenna, void* const data, uint8_t len);
 void radio_read_signal(uint8_t antenna);
@@ -135,15 +132,12 @@ void tBindBase::ConfigForBind(void)
     Config.LinkHeader = false;
     Config.Bonded = false;
     Config.ReplyNominal = false;
+    Config.PowerIdxMax = 0;
+    Config.Sx.Power_dbm = Config.Sx2.Power_dbm = rfpower_list[0].dbm;
 
-    // we may need them both, so ensure they are both started up
+    // the bands may need them both, also one the link does not use
     sx.StartUp(&Config.Sx);
     sx2.StartUp(&Config.Sx2);
-
-    sx.SetToIdle();
-    sx2.SetToIdle();
-    sx.SetRfPower_dbm(rfpower_list[0].dbm);
-    sx2.SetRfPower_dbm(rfpower_list[0].dbm);
 
     config_rf();
 }
@@ -169,14 +163,12 @@ void tBindBase::HopToNextBind(uint8_t band)
 }
 
 
-// StartUp() is called only for one SX/LR for single band operation, but on dual band hardware
-// the unused SX/LR is not a dummy. So, guard operations with IF_SX/IF_SX2 to avoid calling
-// functions on the unconfigured chip which use gconfig (which is nullptr).
+// the whole radio, not only its modulation: a chip for both sides of 1 GHz has an amplifier and a receiver path for each
 void tBindBase::config_rf(void)
 {
     configure_frame_len(FRAME_TX_RX_LEN, FRAME_TX_RX_LEN, true); // without a header, as every chip can: an SX127x binds with the others
-    IF_SX(sx.ResetToLoraConfiguration(&Config.Sx));
-    IF_SX2(sx2.ResetToLoraConfiguration(&Config.Sx2));
+    IF_SX(sx.Configure(&Config.Sx));
+    IF_SX2(sx2.Configure(&Config.Sx2));
     sx.SetToIdle();
     sx2.SetToIdle();
 }

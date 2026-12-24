@@ -44,7 +44,7 @@ tStats stats;
 static int bootloader_cnt;
 void BootLoaderInit(void) { bootloader_cnt++; }
 struct { int cnt; void StartBind(void) { cnt++; } } bind;
-struct { int8_t RfPower_dbm(void) { return 0; } } sx;
+int8_t radios_power_dbm(void) { return 0; }
 struct { uint32_t CurrKHz(uint8_t) { return 0; } } fhss;
 int8_t link_sensitivity_dbm(void) { return -100; }
 
