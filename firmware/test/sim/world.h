@@ -157,6 +157,8 @@ static const tSimFrame* air_locked(int node, int radio, int64_t now, const tSimL
 
 //-- the callbacks
 
+static void (*air_spy)(const tSimFrame* f); // sees every frame of the radios, and may send some of its own
+
 static void w_yield(tSimHost* h) { swapcontext(&W.node[h->node].ctx, &W.ctx); }
 
 static void w_air_send(tSimHost* h, const tSimFrame* f)
@@ -170,6 +172,7 @@ static void w_air_send(tSimHost* h, const tSimFrame* f)
     while (W.air.front().t1 < W.now - 1000 * MS) W.air.pop_front();
     W.air_num++;
     for (int i = 0; i < W.num; i++) W.node[i].host.air_num = W.air_num;
+    if (air_spy) air_spy(f);
 }
 
 static int64_t w_air_next(tSimHost* h, int radio, const tSimListen* l)

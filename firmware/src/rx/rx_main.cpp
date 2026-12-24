@@ -114,7 +114,7 @@ tCrypto crypto;
 
 
 // is required in bind.h
-void clock_reset(void) { rxclock.Heard(RX_LATE_US); }
+void clock_reset(uint8_t antenna) { rxclock.Heard(antenna, RX_LATE_US); }
 
 
 // what no one can tell beforehand, even if not every chip has true random numbers
@@ -229,11 +229,12 @@ void link_state_do(void)
 {
     switch (link_state) {
     case LINK_STATE_RECEIVE:
-        if (connect_state != CONNECT_STATE_LISTEN) { fhss.HopToNext(); hopped = true; }
+        fhss.HopToNext();
+        hopped = true;
         radios_tune();
         radios_listen();
         link_state = LINK_STATE_RECEIVE_WAIT;
-        rx_status_clear();
+        cycle_clear();
         radios_forget_events();
         break;
 
@@ -275,7 +276,7 @@ RESTARTCONTROLLER
     radios_check();
     radios_start();
     bind.Init();
-    crypto.Init(tCrypto::RX, Setup.Common[0].BindPhrase, Setup.peer_uid[0], Setup.tx_random[0], Setup.Common[0].Privacy, Setup.LinkKey);
+    crypto.Init(tCrypto::RX, Setup.Common[0].BindPhrase, Setup.bind_key[0], Setup.LinkKey, Setup.Common[0].Privacy);
     link_init();
 
     loop_fifo.Init();

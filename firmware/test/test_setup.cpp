@@ -49,6 +49,7 @@ bool safe_start_active(void) { return false; }
 void mcu_uid(uint8_t uid[]) { memset(uid, 1, 12); }
 uint16_t fmav_crc_calculate(const uint8_t* buf, uint16_t len) { uint16_t crc = 0xFFFF; while (len--) crc = crc * 31 + *buf++; return crc; }
 extern "C" void crypto_blake2b(uint8_t* hash, size_t len, const uint8_t*, size_t) { memset(hash, 1, len); }
+extern "C" uint32_t crypto_chacha20_ietf(uint8_t*, const uint8_t*, size_t, const uint8_t*, const uint8_t*, uint32_t) { return 0; }
 uint32_t trng_get32(void) { return 1; }
 #include "config.h"
 

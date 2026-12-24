@@ -146,7 +146,7 @@ struct tCase { const char* name; tShareConf conf; int down, up; int min_down, mi
 int main(void)
 {
     char s[160];
-    const tShareConf LORA = { 182, 91, 173, 9 }, LVL3 = { 182, 91, 173, 21 }, FLRC = { 220, 110, 127, 9 }, HALF = { 182, 91, 91, 9 };
+    const tShareConf LORA = { 182, 91, 173, 9 }, MAX = { 182, 91, 173, 25 }, FLRC = { 220, 110, 127, 9 }, HALF = { 182, 91, 91, 9 };
 
     // how much gets through on a clean link, and with losses that nothing is lost, doubled or overlapping
     const tCase cases[] = {
@@ -155,7 +155,7 @@ int main(void)
         { "up only", LORA, 0, 500, 0, 163 },
         { "down full, a little up", LORA, 500, 20, 130, 19 },
         { "up full, a little down", LORA, 20, 500, 19, 130 },
-        { "privacy lvl 3, up only", LVL3, 0, 500, 0, 139 },
+        { "privacy max, up only", MAX, 0, 500, 0, 131 },
         { "FLRC, both ways full", FLRC, 500, 500, 100, 100 },
         { "FLRC, up only", FLRC, 0, 500, 0, 117 },
         { "half and half links, up only", HALF, 0, 500, 0, 81 },

@@ -54,7 +54,7 @@ static bool text_is(uint8_t i, const char* t)
 
 int main(void)
 {
-    check("an event is as long on every chip and in the air", sizeof(tEvent) == 6 && sizeof(tEventCounts) == 28 && sizeof(tRxCmdFrameRxLog) == 63);
+    check("an event is as long on every chip and in the air", sizeof(tEvent) == 6 && sizeof(tEventCounts) == 28 && sizeof(tRxCmdFrameRxLog) == 57);
 
     memset(rtc, 0xA5, sizeof(rtc));
     start(REASON_DEFAULT_RST);

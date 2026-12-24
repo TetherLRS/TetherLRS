@@ -92,7 +92,7 @@ typedef struct
 
 
 // the receiver's log over the air, a page a time: 0 is the counts, the others the events, the oldest first
-#define EVENT_LOG_PAGE_NUM      10
+#define EVENT_LOG_PAGE_NUM      9
 
 PACKED(
 typedef struct
@@ -104,7 +104,7 @@ typedef struct
         tEventCounts counts;
         tEvent event[EVENT_LOG_PAGE_NUM];
     };
-}) tRxCmdFrameRxLog; // 63 bytes
+}) tRxCmdFrameRxLog; // 57 bytes
 
 
 #if defined ESP32

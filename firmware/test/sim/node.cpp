@@ -692,6 +692,7 @@ static bool node_set(const char* name, const char* value)
 static int node_get(const char* what, int i)
 {
     if (!strcmp(what, "connected")) return connected();
+    if (!strcmp(what, "next_khz")) { tFhss f = fhss; f.HopToNext(); return f.CurrKHz(i); } // no radio outside knows it, an attacker of the tests does
     if (!strcmp(what, "bind")) return bind.IsInBind();
     if (!strcmp(what, "mode")) return Config.Mode;
     if (!strcmp(what, "band")) return Config.FrequencyBand;

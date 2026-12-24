@@ -7,7 +7,8 @@
 //*******************************************************
 // The receiver's cycle: what the Tx's frame, or its absence, does to the link
 //*******************************************************
-// LISTEN     on a frequency for some cycles, then on the next one, until a frame of the Tx comes
+// LISTEN     until a frame of the Tx comes: on one channel for some cycles, then on the next one. After a loss of the
+//            link it goes along with the Tx by turns: there every cycle is a chance, as long as the Tx did not start again
 // SYNC       in step with the Tx: hops and answers, and counts its frames; with enough of them and the session's keys
 // CONNECTED  the data flows, until nothing came for CONNECT_TMO_MS
 #ifndef RX_CONNECT_H
@@ -18,8 +19,8 @@
 uint8_t connect_state;
 uint16_t connect_tmo_cnt; // counts down in sys ticks
 uint8_t connect_sync_cnt;
-uint8_t connect_bands_seen; // dual band: a bit for each band whose hop index is known to be right
-uint8_t connect_listen_cnt;
+uint16_t connect_listen_cnt;
+uint8_t connect_along_turns; // so many times more it goes along with the Tx it lost
 bool connected_once;
 
 uint16_t tick_1hz_cycles;
@@ -65,8 +66,9 @@ void rxclock_restart(void)
 // with the controller, and when the link alone starts again
 void link_init(void)
 {
-    fhss.Init(&Config.Fhss, &Config.Fhss2);
-    fhss.Start();
+    crypto.Restart();
+    fhss.Init(&Config.Fhss, &Config.Fhss2, crypto.HopKey());
+    fhss.Wait();
     rfpower.Init();
     regulatory.Init();
     radios_tune();
@@ -77,8 +79,8 @@ void link_init(void)
     connect_state = CONNECT_STATE_LISTEN;
     connect_tmo_cnt = 0;
     connect_sync_cnt = 0;
-    connect_bands_seen = 0;
     connect_listen_cnt = 0;
+    connect_along_turns = 0;
     connected_once = false;
     tick_1hz_cycles = 0;
     mode_auto_lost_s = 0;
@@ -99,7 +101,9 @@ void link_init(void)
     rx_silent = false;
     rx_keys = RX_KEYS_UNPROVEN;
     bond.Init(rx_output);
-    crypto.Restart();
+    cycle_clear();
+    cycles_unheard = 0;
+    hopped = false;
 }
 
 
@@ -126,71 +130,17 @@ void link_restart(void)
 // The cycle
 //-------------------------------------------------------
 
-typedef struct {
-    bool any; // something came
-    bool valid; // and it was from the Tx
-} tReceived;
-
-
-// what the radios brought this cycle, to the ARQ of its lane and on to where it goes
-tReceived cycle_receive(void)
+// the cycle is over: what it brought was taken as it came. True: something of the Tx did
+bool cycle_receive(void)
 {
-    tReceived received;
-    received.any = (link_rx_status[ANTENNA_1] > RX_STATUS_NONE || link_rx_status[ANTENNA_2] > RX_STATUS_NONE);
-    received.valid = false;
-
-    lq_valid_counted = lq_serial_counted = false;
-    heard_len = 0;
-
-    // bonded radios: each antenna is a lane, unless the Tx's frames say one went out on both: the better copy then
-    bool lanes = false;
-    if (Config.Bonded) {
-        bool single = bond_single_rx;
-        for (uint8_t antenna = ANTENNA_1; antenna <= ANTENNA_2; antenna++) {
-            if (link_rx_status[antenna] != RX_STATUS_VALID) continue;
-            tFrame* frame = in_frame(antenna);
-            single = (frame->status.kind == FRAME_KIND_PLAIN) || (frame_link_header(frame) & LINK_HDR_BOND_SINGLE);
-            break;
-        }
-        lanes = !single;
+    for (uint8_t lane = 0; lane < ((rx_lanes()) ? LINK_LANE_NUM : 1); lane++) {
+        if (!(lanes_heard & (1 << lane)) && !bind.IsInBind()) receive_none(lane);
     }
 
-    if (lanes) {
-        for (uint8_t lane = 0; lane < LINK_LANE_NUM; lane++) {
-            uint8_t antenna = (lane == LINK_LANE_A) ? ANTENNA_1 : ANTENNA_2;
-            if (link_rx_status[antenna] == RX_STATUS_NONE) {
-                handle_receive_none(lane);
-            } else if (handle_receive(antenna, lane)) {
-                received.valid = true;
-            }
-        }
-    } else if (received.any) {
-        received.valid = handle_receive(receive_antenna(), LINK_LANE_A);
-    } else {
-        handle_receive_none(LINK_LANE_A);
-    }
-
+    if (link_rx_status[ANTENNA_1] > RX_STATUS_NONE || link_rx_status[ANTENNA_2] > RX_STATUS_NONE) stats.last_antenna = receive_antenna();
     if (heard_len) share.Heard(heard_len); else share.Missed();
-    return received;
+    return lanes_heard;
 }
-
-
-// The frame tells the hop index the Tx sent it on, of one band at a time. A strong frame is heard on the channel beside
-// it too, and in dual band the other band's sequence may be out of step: such a frame does not count, its index does.
-// While listening it is taken as it comes: with two radios the frame heard next is always of the other half of the hops
-bool hop_index_right(void)
-{
-    uint8_t antenna = (stats.received_fhss_index_band == 0) ? ANTENNA_1 : ANTENNA_2;
-    if (fhss.CurrI(antenna) != stats.received_fhss_index) {
-        fhss.SetCurrI(antenna, stats.received_fhss_index);
-        return (connect_state == CONNECT_STATE_LISTEN);
-    }
-    connect_bands_seen |= (1 << antenna);
-    return true;
-}
-
-
-bool hopped; // since the last cycle
 
 
 // a loop that stood still, or could not get its answer out, did not hop; the Tx did. True: it stood still
@@ -200,7 +150,6 @@ bool hops_catch_up(void)
     uint16_t cycles = missed + ((hopped) ? 0 : 1);
     cycles_missed = 0;
     hopped = false;
-    if (connect_state == CONNECT_STATE_LISTEN) return false; // it does not hop with the Tx yet
     while (cycles--) fhss.HopToNext();
     return (missed > 0);
 }
@@ -213,7 +162,6 @@ void connect_heard(void)
     if (connect_state == CONNECT_STATE_LISTEN) {
         connect_state = CONNECT_STATE_SYNC;
         connect_sync_cnt = 0;
-        connect_bands_seen = 0;
         return;
     }
     if (connect_state != CONNECT_STATE_SYNC) return;
@@ -222,8 +170,6 @@ void connect_heard(void)
     if (connect_sync_cnt < sync_cnt_max) connect_sync_cnt++;
     if (connect_sync_cnt < sync_cnt_max) return;
     if (!bind.IsInBind()) { // a bind has one channel and no keys
-        uint8_t bands_needed = (Config.IsDualBand) ? 0x03 : 0x01; // on one band the Tx always tells band 0
-        if ((connect_bands_seen & bands_needed) != bands_needed) return;
         if (!crypto.ValidKeys() || rx_keys != RX_KEYS_GOOD) return; // the keys come with a STARTUP
     }
     connect_state = CONNECT_STATE_CONNECTED;
@@ -233,14 +179,42 @@ void connect_heard(void)
 }
 
 
-void connect_update(tReceived received)
+#define CONNECT_ALONG_TURNS  30 // about a minute at Normal
+
+// LISTEN: where to listen now
+void listen_update(void)
 {
-    if (received.valid) {
+    if (!fhss.Waiting()) link_state = LINK_STATE_RECEIVE; // with the Tx, wherever it is
+    // after a loss the turns are short, so that a Tx that started again is found soon too
+    uint16_t turn = (!fhss.Waiting()) ? CONNECT_LISTEN_HOP_CNT / 2 : (connect_along_turns) ? CONNECT_LISTEN_HOP_CNT * 3 / 4 : CONNECT_LISTEN_HOP_CNT;
+    if (++connect_listen_cnt >= turn) {
+        connect_listen_cnt = 0;
+        link_state = LINK_STATE_RECEIVE;
+        if (fhss.Waiting() && connect_along_turns) {
+            connect_along_turns--;
+            fhss.GoAlong();
+        } else {
+            fhss.Wait();
+        }
+    }
+    if (fhss.HopToNextBind()) {
+        bind.HopToNextBind(fhss.BindBand());
+        link_state = LINK_STATE_RECEIVE;
+    }
+}
+
+
+void connect_update(bool received)
+{
+    if (received) {
+        cycles_unheard = 0;
         connect_heard();
         link_restart_silent = 0;
     } else if (link_restart_after_ack && ++link_restart_silent >= LINK_RESTART_SILENT_CYCLES) { // its last frame was lost
         doLinkRestart = true;
     }
+
+    if (!received && cycles_unheard < UINT8_MAX) cycles_unheard++;
 
     if (connect_state != CONNECT_STATE_LISTEN && connect_tmo_cnt) {
         link_state = LINK_STATE_TRANSMIT; // also when nothing came: the Tx may still hear this end
@@ -249,21 +223,14 @@ void connect_update(tReceived received)
 
     if (connect_state != CONNECT_STATE_LISTEN) { // the link is gone
         if (connected() && !bind.IsInBind()) event_log.LinkLost(stats.GetLastRssi());
-        connect_state = CONNECT_STATE_LISTEN;
         connect_listen_cnt = 0;
+        if (connected()) connect_along_turns = CONNECT_ALONG_TURNS;
+        if (connect_along_turns) fhss.GoAlong(); else fhss.Wait();
+        connect_state = CONNECT_STATE_LISTEN;
         rx_keys = RX_KEYS_UNPROVEN;
         link_state = LINK_STATE_RECEIVE;
     } else {
-        if (received.any) link_state = LINK_STATE_RECEIVE; // the radio stands by after a frame
-        if (++connect_listen_cnt >= CONNECT_LISTEN_HOP_CNT) {
-            connect_listen_cnt = 0;
-            fhss.HopToNext();
-            link_state = LINK_STATE_RECEIVE;
-        }
-        if (fhss.HopToNextBind()) {
-            bind.HopToNextBind(fhss.BindBand());
-            link_state = LINK_STATE_RECEIVE;
-        }
+        listen_update();
     }
 
     // the first thing the Tx is told is the setup; any other link change is given up with the link, as the Tx gives it up
@@ -278,10 +245,6 @@ void connect_update(tReceived received)
 void link_update_1hz(void)
 {
     stats.Update1Hz();
-
-    // a key resumed after a replay counts on from where it was: before its 3 byte nonce wraps the keys go, the Tx deals
-    // new ones at the reconnect
-    if (crypto.NonceRunsOut()) crypto.Restart();
 
     // Mode = auto: without a link both ends take turns at the meeting point and where the link went
     if (!Config.ModeAuto || bind.IsInBind()) return;
@@ -325,14 +288,12 @@ void bind_update(void)
 // RX_ANSWER_US after a frame's end, or RX_LATE_US later when none came
 void link_cycle(void)
 {
-#ifdef TLRS_TEST_LOSS // bench builds only: so many of 100 cycles count as not received
-    if (rand() % 100 < TLRS_TEST_LOSS) rx_status_clear();
-#endif
-
-    tReceived received = cycle_receive();
-    antennas_update(received.valid);
-    if (received.valid && !bind.IsInBind() && !hop_index_right() && connect_state != CONNECT_STATE_CONNECTED) received.valid = false;
-    rx_status_clear(); // a frame counts once, also when the next cycle comes before the radio listens again
+    bool received = cycle_receive();
+    antennas_update(received);
+    // without a key a strong frame heard on the channel beside its own may be another link's: until there is a link only
+    // those in step count
+    if (connect_state == CONNECT_STATE_SYNC && !in_step && !crypto.PrivacyLevel()) received = false;
+    cycle_clear(); // a frame counts once, also when the next cycle comes before the radio listens again
     bool late = hops_catch_up();
     connect_update(received);
     if (late && link_state == LINK_STATE_TRANSMIT) link_state = LINK_STATE_RECEIVE; // the moment for an answer is gone

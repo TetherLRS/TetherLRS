@@ -88,7 +88,7 @@
 #define SETUP_RF_BAND                   SETUP_FREQUENCY_BAND_868_MHZ // where the board has it, or the first it has
 
 #define SETUP_RF_ORTHO                  0 // 0: off, 1: 1/3, 2: 2/3, 3: 3/3
-#define SETUP_PRIVACY                   0 // 0: off, 1: lvl1, 2: lvl2, 3: lvl3
+#define SETUP_PRIVACY                   0 // PRIVACY_ENUM
 #define SETUP_REGION                    0 // 0: free, 1: EU
 #define SETUP_DYN_POWER                 1 // 0: off, 1: on, the power setting is then the ceiling
 
@@ -118,6 +118,7 @@
 #define BIND_SLOT_KEEP                  0xFF // a bind that leaves the receiver its own slot
 #define RX_ANSWER_US                    300 // from the end of a frame until the receiver takes it up and answers: the Tx listens by then
 #define RX_LATE_US                      700 // with those, how late a frame may end before the receiver takes it for missed
+#define TX_JITTER_US                    2000 // the Tx may send so much late, else it holds the frame back
 #define RX_SLOT_GUARD_US                2000 // between one reply and the next: the Tx re-arms, the Rx listens before talk
 #define BOND_LANE_LQ_MIN                70 // bonded radios: a lane under this for BOND_SINGLE_AFTER_S puts one frame on both
 #define BOND_SINGLE_AFTER_S             2

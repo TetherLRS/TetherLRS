@@ -39,13 +39,14 @@ typedef enum {
 //-------------------------------------------------------
 
 // a frame on air: 2 bytes sync word, 5 bytes status, the length byte in the one mode whose frames all have the same
-// length, the link header where there is one, MAC and nonce with a privacy level, the data, 2 bytes CRC
+// length, the upper 3 bytes of the cycle's number for several receivers with a privacy level, the link header where
+// there is one, the MAC with a privacy level, the data, 2 bytes CRC
 #define FRAME_STATUS_LEN        5
 #define FRAME_HEADER_LEN        (2 + FRAME_STATUS_LEN)
 #define FRAME_CRC_LEN           2
 #define FRAME_BODY_MAX          (FRAME_LEN_MAX - FRAME_HEADER_LEN)
 #define FRAME_DATA_MAX          (FRAME_BODY_MAX - FRAME_CRC_LEN)
-#define FRAME_CMD_PAYLOAD_LEN   63 // commands are at most this long: they fit half a cycle, whatever comes before them
+#define FRAME_CMD_PAYLOAD_LEN   61 // commands are at most this long: they fit half a cycle, whatever comes before them
 
 // the link header: when more than one receiver answers or the radios are bonded, in plain text but under the MAC
 #define LINK_HDR_TX_ACK_3_MASK  0x07 // Tx: the ack for slot 3, the others are in the status
@@ -84,12 +85,10 @@ typedef struct
     uint32_t transmit_antenna : 1;
     uint32_t rssi_u7 : 7;
     uint32_t LQ_serial : 7;
-    uint32_t fhss_index_band : 1; // fhss index is for band 0 or 1
-    uint32_t fhss_index : 6;
+    uint32_t cycle : 8; // what the frame says of its cycle's number, see tFhss
     uint32_t rx_silent : 1; // the receiver does not transmit (Tx Downlink off)
     uint32_t ack_1 : 3; // several receivers: the acks for slots 1 and 2; one frame on both radios: ack_1 is lane B's
     uint32_t ack_2 : 3;
-    uint32_t spare : 1;
 }) tTxFrameStatus; // 5 bytes
 
 
@@ -167,10 +166,10 @@ typedef struct
     uint8_t bind_slot; // the slot the receiver binding now gets, BIND_SLOT_KEEP: it keeps its own
     uint8_t Band2;
 
-    uint8_t spare3[34];
+    uint8_t key_kind; // BIND_KEY_ENUM, what is in key
+    uint8_t key[32];
 
-    uint8_t tx_uid[12]; // 12 bytes = 96 bits
-    uint64_t tx_random; //  8 bytes = 64 bits
+    uint8_t spare3[21];
 
     uint16_t crc; // 2 bytes
 }) tTxBindFrame; // 91 bytes
@@ -194,9 +193,11 @@ typedef struct
     uint8_t radio_count; // radios this receiver has, 1 or 2
     uint8_t radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
     uint8_t only_7x; // 1: an SX127x
-    uint8_t spare3[40];
 
-    uint8_t rx_uid[12]; // 12 bytes = 96 bits
+    uint8_t key_kind; // BIND_KEY_PUBLIC once it has heard the Tx's
+    uint8_t key[32];
+
+    uint8_t spare3[19];
 
     uint16_t crc; // 2 bytes
 }) tRxBindFrame; // 91 bytes
@@ -217,7 +218,7 @@ typedef struct
 // CMD_UPDATE_RX                  1 cmd byte + bytes of the tool's frames, update_frames.h -> RX_UPDATE for each whole one
 // Rx -> Tx
 // CMD_RX_SETUPDATA               tRxCmdFrameRxSetupData
-// CMD_RX_HELLO                   1 cmd byte + the 8 byte random the next STARTUP has to name
+// CMD_RX_HELLO                   1 cmd byte + the 8 byte random the next STARTUP has to name + its 8 byte MAC
 // CMD_RX_LOG                     tRxCmdFrameRxLog
 // CMD_RX_UPDATE                  1 cmd byte + tUpdateStatus
 
@@ -260,8 +261,7 @@ typedef struct
     uint8_t Test : 4;
     uint8_t Slot : 4;
     uint8_t spare1 : 4;
-    uint8_t spare;
-}) tCmdFrameRxParameters; // 8 bytes
+}) tCmdFrameRxParameters; // 7 bytes
 
 
 // send from Rx as response to commands GET_RX_SETUPDATA, SET_RX_PARAMS, GET_RX_SETUPDATA_WRELOAD, GET_RX_SETUPDATA_STARTUP
@@ -275,10 +275,11 @@ typedef struct
     uint16_t setup_layout_u16; // 16.64.64
     char device_name_20[20];
     int8_t actual_power_dbm;
-    uint8_t actual_diversity;
+    uint8_t actual_diversity : 4;
+    uint8_t radio_count : 4; // radios the receiver has, 1 or 2
     // rx parameter values
     // BindPhrase, FrequencyBand, Mode must be equal to Tx, otherwise Rx wouldn't connect, so don't have to be send
-    tCmdFrameRxParameters RxParams; // 8 bytes
+    tCmdFrameRxParameters RxParams; // 7 bytes
     // rx setup meta data 2, parameter metadata
     uint16_t FrequencyBand_allowed_mask;
     uint16_t Mode_allowed_mask; // MODE_ENUM goes past 8
@@ -286,10 +287,9 @@ typedef struct
     uint8_t Diversity_allowed_mask;
     uint8_t SerialPort_allowed_mask;
     uint8_t SerialOut2_allowed_mask;
-    uint8_t radio_count; // radios the receiver has, 1 or 2
     uint8_t radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
     uint16_t Mode_allowed_mask_band2; // the modes it can run on RF Band 2
-}) tRxCmdFrameRxSetupData; // 63 bytes
+}) tRxCmdFrameRxSetupData; // 61 bytes
 
 
 // send from Tx to do SET_RX_PARAMS
@@ -308,7 +308,7 @@ typedef struct
     uint8_t DynPower;
     uint8_t spare4;
     uint8_t RadioScheme;
-    tCmdFrameRxParameters RxParams; // 8 bytes
+    tCmdFrameRxParameters RxParams; // 7 bytes
     uint32_t CustomFreqKHz;
     uint16_t CustomSpanKHz;
     uint8_t CustomLbt;
@@ -318,7 +318,7 @@ typedef struct
     uint8_t RxCount;
     uint8_t Band2;
     uint8_t spare3[15];
-}) tTxCmdFrameRxParams; // 51 bytes
+}) tTxCmdFrameRxParams; // 50 bytes
 
 
 // for type casting to get the header

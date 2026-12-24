@@ -27,6 +27,8 @@ void resetSysTask()
 }
 
 
+uint32_t sysTasksWaiting(void) { return uwTick - doSysTask_done; } // more than 0: the loop is behind
+
 volatile bool doSysTask()
 {
     if (uwTick != doSysTask_done) {

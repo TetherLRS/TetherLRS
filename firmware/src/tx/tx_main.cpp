@@ -301,7 +301,7 @@ void link_state_do(void)
     switch (link_state) {
     case LINK_STATE_TRANSMIT:
         fhss.HopToNext();
-        if (bind.IsInBind()) bind.do_transmit(tdiversity.Antenna()); else prepare_frame(tdiversity.Antenna());
+        if (bind.IsInBind()) bind.do_transmit(tdiversity.Antenna()); else frame_ready = prepare_frame(tdiversity.Antenna());
         link_state = LINK_STATE_TRANSMIT_SEND;
         break;
 
@@ -381,8 +381,8 @@ RESTARTCONTROLLER
     radios_start();
     bind.Init();
     rx_selected = 0;
-    crypto.Init(tCrypto::TX, Setup.Common[Config.ConfigId].BindPhrase, Config.Uid, Setup.tx_random[Config.ConfigId],
-                Setup.Common[Config.ConfigId].Privacy, Setup.LinkKey);
+    crypto.Init(tCrypto::TX, Setup.Common[Config.ConfigId].BindPhrase, Setup.bind_key[Config.ConfigId], Setup.LinkKey,
+                Setup.Common[Config.ConfigId].Privacy);
     link_init();
 
     mavlink.Init();

@@ -4,8 +4,8 @@
 // https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
 // Host test of the channels and the hop sequences (src/common/fhss.h): the channels inside their bands and further apart
-// than the signal is wide, the sequences for every band, plan, ortho and WiFi channel, and the register value of each
-// chip. Run with test/run_tests.sh.
+// than the signal is wide, the sequences for every band, plan, ortho and WiFi channel, with a key and without, and the
+// register value of each chip. Run with test/run_tests.sh.
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -15,6 +15,9 @@
 #include "common_types.h"
 #include "modes.h"
 #include "fhss.h"
+extern "C" {
+#include "thirdparty/monocypher/src/monocypher.c"
+}
 
 static int fails = 0;
 static void check(const char* name, bool ok)
@@ -144,6 +147,64 @@ int main(void)
         int differ = 0;
         for (int i = 0; i < a.Cnt(); i++) differ += (a.KHz(i) != b.KHz(i));
         check("the same seed gives the same sequence, the next seed another", same && differ > a.Cnt() / 2);
+    }
+
+    //-- with a key: the channels and their order are its own, and every round has another order
+
+    uint8_t key[32], key2[32];
+    for (int i = 0; i < 32; i++) { key[i] = 7 * i + 1; key2[i] = key[i]; }
+    key2[31] ^= 1;
+    for (auto& b : bands) {
+        tFhssGlobalConfig c = config(b.band, FHSS_PLAN_DEFAULT, MODE_50HZ, 0xBEEF);
+        tFhssSequence q, same, other;
+        q.Init(&c, key); same.Init(&c, key); other.Init(&c, key2);
+        int n = q.Cnt();
+        bool all = true, alike = true, bind = false;
+        int moved = 0, differ = 0;
+        std::vector<std::vector<int>> at(n, std::vector<int>(n, 0)); // place, channel
+        const int ROUNDS = 20000;
+        std::vector<int> last(n, -1);
+        for (uint32_t r = 0; r < ROUNDS; r++) {
+            uint32_t round = r + 0xFFFFFF00u; // through the wrap of the number
+            std::set<int> once;
+            for (int i = 0; i < n; i++) {
+                int k = q.At(round, i);
+                once.insert(k);
+                at[i][k]++;
+                if (same.At(round, i) != k) alike = false;
+                if (other.At(round, i) != k) differ++;
+                if (last[i] >= 0 && last[i] != k) moved++;
+                last[i] = k;
+                if (q.Channel(k) == fhss_band[b.band].bind_channel) bind = true;
+            }
+            if ((int)once.size() != n) all = false;
+        }
+        int least = ROUNDS, most = 0;
+        for (auto& row : at) for (int v : row) { if (v < least) least = v; if (v > most) most = v; }
+        double mean = (double)ROUNDS / n;
+        snprintf(s, sizeof(s), "%s, a key: all %d channels in every round, at each place as often as any other (%d-%d)", b.name, n, least, most);
+        check(s, all && !bind && least > mean - 5 * sqrt(mean) && most < mean + 5 * sqrt(mean));
+        check("    another order each round, both ends the same, another key another order", alike && moved > 0.9 * (ROUNDS - 1) * (n - 1) && differ > 0.7 * ROUNDS * (n - 1));
+    }
+    for (uint8_t plan : { FHSS_PLAN_868_EU_LORA, FHSS_PLAN_868_EU_FSK }) { // 100 ms of pause on a channel, whatever the order
+        tFhssGlobalConfig c = config(SETUP_FREQUENCY_BAND_868_MHZ, plan, MODE_18HZ, 1);
+        tFhssSequence q;
+        q.Init(&c, key);
+        int n = q.Cnt(), least = 1000;
+        std::vector<int> last(n, -1000);
+        std::set<std::vector<int>> orders;
+        for (int r = 0; r < 5000; r++) {
+            std::vector<int> o;
+            for (int i = 0; i < n; i++) {
+                int k = q.At(r, i);
+                o.push_back(k);
+                if (r * n + i - last[k] < least) least = r * n + i - last[k];
+                last[k] = r * n + i;
+            }
+            orders.insert(o);
+        }
+        snprintf(s, sizeof(s), "EU plan %u, a key: %d hops at least before a channel comes again, %d orders in 5000 rounds", plan, least, (int)orders.size());
+        check(s, least > n * 2 / 3 - 1 && orders.size() > 30);
     }
 
     //-- ortho, a WiFi channel left out

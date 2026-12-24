@@ -16,12 +16,14 @@
 #include "common_conf.h"
 #include "hal/device_conf.h"
 #include "setup_types.h"
+#include "bind_key.h"
 
 
 extern volatile uint32_t millis32(void);
 extern bool connected(void);
 #ifdef DEVICE_IS_RECEIVER
-extern void clock_reset(void);
+extern void clock_reset(uint8_t antenna);
+extern uint32_t device_random(void);
 #endif
 
 uint8_t radio_read_frame(uint8_t antenna, void* const data, uint8_t len_max);
@@ -92,6 +94,17 @@ class tBindBase
     int8_t pressed_cnt;
 
   private:
+    void key_start(void);
+
+    tBindKey key;
+    bool key_done; // Rx: the link's key is here, or there is none
+    bool key_turn; // Tx: the public half and the sealed key go by turns
+#ifdef DEVICE_IS_RECEIVER
+    #define BIND_KEY_STIR_FRAMES  8
+    void key_stir(void);
+    uint8_t stir_pool[32];
+    uint8_t stirred;
+#endif
     uint16_t next_7x_mask; // bit per band: its next turn is the 7x form of 19 Hz
 };
 
@@ -134,15 +147,62 @@ void tBindBase::ConfigForBind(void)
     Config.Bonded = false;
     Config.ReplyNominal = false;
     Config.PowerIdxMax = 0;
-    while (Config.PowerIdxMax + 1 < RFPOWER_LIST_NUM && rfpower_list[Config.PowerIdxMax].dbm < POWER_0_DBM) Config.PowerIdxMax++;
+    while (Config.PowerIdxMax + 1u < RFPOWER_LIST_NUM && rfpower_list[Config.PowerIdxMax].dbm < POWER_0_DBM) Config.PowerIdxMax++;
     Config.Sx.Power_dbm = Config.Sx2.Power_dbm = rfpower_list[Config.PowerIdxMax].dbm;
 
     // the bands may need them both, also one the link does not use
     sx.StartUp(&Config.Sx);
     sx2.StartUp(&Config.Sx2);
 
+    key_start();
     config_rf();
 }
+
+
+void tBindBase::key_start(void)
+{
+    key_done = false;
+    key_turn = false;
+#ifdef DEVICE_IS_TRANSMITTER
+    uint8_t random[32] = {};
+    if (!HW_PRIVACY) return;
+    for (uint8_t i = 0; i < 4; i++) {
+        uint64_t r = setup_new_random();
+        memcpy(random + 8 * i, &r, 8);
+    }
+    // several receivers have one key: that of the first bind stays for the others
+    uint8_t* bind_key = Setup.bind_key[Config.ConfigId];
+    if (Setup.Common[Config.ConfigId].RxCount == 0 || !crypto_key_there(bind_key, CRYPTO_BIND_KEY_LEN)) {
+        for (uint8_t i = 0; i < CRYPTO_BIND_KEY_LEN; i += 8) {
+            uint64_t r = setup_new_random();
+            memcpy(bind_key + i, &r, 8);
+        }
+    }
+    key.Start(random);
+#else
+    // not every receiver has true random numbers: the first frames of the bind stir what it has
+    key.Forget();
+    stirred = 0;
+    memset(stir_pool, 0, sizeof(stir_pool));
+    memcpy(stir_pool, Config.Uid, 12);
+    key_stir();
+#endif
+}
+
+
+#ifdef DEVICE_IS_RECEIVER
+// nobody else knows to the clock's tick when a frame came in here
+void tBindBase::key_stir(void)
+{
+    struct { uint8_t pool[32]; uint32_t noise[4]; } source;
+    memcpy(source.pool, stir_pool, 32);
+    source.noise[0] = device_random();
+    source.noise[1] = micros16() | ((uint32_t)(uint8_t)stats.GetLastRssi() << 16) | ((uint32_t)(uint8_t)stats.GetLastSnr() << 24);
+    source.noise[2] = millis32();
+    source.noise[3] = device_random();
+    crypto_blake2b(stir_pool, 32, (uint8_t*)&source, sizeof(source));
+}
+#endif
 
 
 // receiver, on to the next of its bands. Where it runs both forms of 19 Hz they take turns on each: a Tx with an SX127x
@@ -267,7 +327,7 @@ void tBindBase::handle_receive(uint8_t antenna, uint8_t rx_status)
 
     // do stuff
 
-    memcpy(Setup.peer_uid[Config.ConfigId], rxBindFrame.rx_uid, 12); // store receiver uid // must both be 12 bytes
+    if (HW_PRIVACY && rxBindFrame.key_kind == BIND_KEY_PUBLIC) key.Peer(rxBindFrame.key, true);
     Setup.Common[Config.ConfigId].PeerRadioCount = rxBindFrame.radio_count;
     Setup.Common[Config.ConfigId].PeerRadioBands = rxBindFrame.radio_bands;
     if (rxBindFrame.only_7x) Setup.Common[Config.ConfigId].Mode = MODE_19HZ_7X; // the one mode it has, where this Tx has it
@@ -299,12 +359,16 @@ void tBindBase::do_transmit(uint8_t antenna)
     txBindFrame.CustomPowerMaxDbm = Setup.Common[Config.ConfigId].CustomPowerMaxDbm;
     txBindFrame.radio_count = HW_RADIO_COUNT;
     txBindFrame.radio_bands = HW_RADIO_BANDS;
-    memcpy(txBindFrame.tx_uid, Config.Uid, 12); // send own uid to receiver // must both be 12 bytes
-    // several receivers share the static key: the random of the first bind stays for the others
-    uint64_t tx_random = Config.BindRandom;
-    if (Setup.Common[Config.ConfigId].RxCount > 0 && Setup.tx_random[Config.ConfigId] != UINT64_MAX) tx_random = Setup.tx_random[Config.ConfigId];
-    txBindFrame.tx_random = tx_random;  // send own random to receiver
-    Setup.tx_random[Config.ConfigId] = tx_random; // store the used random
+    if (HW_PRIVACY) {
+        key_turn = !key_turn; // the public half goes on, the receiver may have started again
+        if (key.Agreed() && key_turn) {
+            txBindFrame.key_kind = BIND_KEY_SEALED;
+            key.Seal(txBindFrame.key, Setup.bind_key[Config.ConfigId]);
+        } else {
+            txBindFrame.key_kind = BIND_KEY_PUBLIC;
+            memcpy(txBindFrame.key, key.Public(), 32);
+        }
+    }
 
     txBindFrame.crc = fmav_crc_calculate((uint8_t*)&txBindFrame, FRAME_TX_RX_LEN - 2);
 }
@@ -357,10 +421,26 @@ void tBindBase::handle_receive(uint8_t antenna, uint8_t rx_status)
 
     Setup.Common[0].PeerRadioCount = txBindFrame.radio_count;
     Setup.Common[0].PeerRadioBands = txBindFrame.radio_bands;
-    memcpy(Setup.peer_uid[0], txBindFrame.tx_uid, 12); // store transmitter uid // must both be 12 bytes
-    Setup.tx_random[0] = txBindFrame.tx_random; // store transmitter random
 
-    if (txBindFrame.connected) {
+    switch (txBindFrame.key_kind) {
+    case BIND_KEY_NONE:
+        memset(Setup.bind_key[0], 0, CRYPTO_BIND_KEY_LEN);
+        key_done = true;
+        break;
+    case BIND_KEY_PUBLIC:
+        if (stirred < BIND_KEY_STIR_FRAMES) {
+            key_stir();
+            if (++stirred == BIND_KEY_STIR_FRAMES) key.Start(stir_pool);
+            break;
+        }
+        key.Peer(txBindFrame.key, false);
+        break;
+    case BIND_KEY_SEALED: // for another receiver, or for the half this one had before it started again: it does not open
+        if (key.Open(Setup.bind_key[0], txBindFrame.key)) key_done = true;
+        break;
+    }
+
+    if (txBindFrame.connected && key_done) {
         task = BIND_TASK_RX_STORE_PARAMS;
     }
 }
@@ -379,7 +459,10 @@ void tBindBase::do_transmit(uint8_t antenna)
     rxBindFrame.radio_count = HW_RADIO_COUNT;
     rxBindFrame.radio_bands = HW_RADIO_BANDS;
     rxBindFrame.only_7x = HW_ONLY_7X;
-    memcpy(rxBindFrame.rx_uid, Config.Uid, 12); // send own uid to transmitter // must both be 12 bytes
+    if (key.Agreed()) {
+        rxBindFrame.key_kind = BIND_KEY_PUBLIC;
+        memcpy(rxBindFrame.key, key.Public(), 32);
+    }
 
     rxBindFrame.crc = fmav_crc_calculate((uint8_t*)&rxBindFrame, FRAME_TX_RX_LEN - 2);
     radio_send_frame(antenna, &rxBindFrame, FRAME_TX_RX_LEN);
@@ -396,7 +479,7 @@ uint8_t tBindBase::do_receive(uint8_t antenna, bool do_clock_reset)
         ok = (crc == txBindFrame.crc);
     }
 
-    if (ok && do_clock_reset) clock_reset();
+    if (ok && do_clock_reset) clock_reset(antenna);
 
     radio_read_signal(antenna);
 

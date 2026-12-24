@@ -317,9 +317,9 @@ void configure_connect(void)
     if (tmo_ms < 5 * Config.frame_rate_ms) tmo_ms = 5 * Config.frame_rate_ms; // LR needs a few frames
     Config.connect_tmo_systicks = SYSTICK_DELAY_MS(tmo_ms);
 
-    // a listening receiver stays on a channel for one and a half rounds of the Tx
+    // a listening receiver stays on a channel for two rounds of the Tx: with a privacy level each has another order
     uint8_t num = (Config.Fhss.Num > Config.Fhss2.Num) ? Config.Fhss.Num : Config.Fhss2.Num;
-    Config.connect_listen_hop_cnt = (num * 3) / 2;
+    Config.connect_listen_hop_cnt = 2 * num;
     Config.connect_sync_cnt_max = (num / 2 > CONNECT_SYNC_CNT) ? num / 2 : CONNECT_SYNC_CNT;
 }
 
@@ -454,7 +454,6 @@ void setup_configure_config_crypto(void)
     memset(Config.Uid, 0xFF, 12);
     mcu_uid(Config.Uid);
 
-    Config.BindRandom = setup_new_random();
     Config.SessionRandom = setup_new_random();
     Config.StartupRandom = setup_new_random();
 }

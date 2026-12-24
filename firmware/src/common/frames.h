@@ -16,6 +16,7 @@
 #include "share.h"
 #include "link_sender.h"
 #include "crypto.h"
+#include "fhss.h"
 #include "hal/hal.h"
 
 
@@ -24,6 +25,7 @@ extern tSetupMetaData SetupMetaData;
 extern tSetup Setup;
 extern tGlobalConfig Config;
 extern tCrypto crypto;
+extern tFhss fhss;
 int8_t radios_power_dbm(void);
 
 
@@ -41,19 +43,25 @@ typedef enum {
 // where the parts of a frame are: the same in every frame of a link
 typedef struct
 {
-    uint8_t plain; // bytes of the body the MAC covers with the status: the fixed frames' data length, the link header
-    uint8_t data_at; // the data comes after them, MAC and nonce
+    uint8_t plain; // bytes of the body the MAC covers with the status: the fixed frames' data length, the cycle, the link header
+    uint8_t cycle_at; // the upper bytes of the cycle's number,
+    bool has_cycle; // where the frames have them
+    uint8_t data_at; // the data comes after the plain bytes and the MAC
     uint8_t empty; // the length on air of a frame without data
 } tFrameLayout;
 
 tFrameLayout frame_layout;
 
 
-// needs the link's configuration and the privacy level
+// needs the link's configuration and the privacy level. A STARTUP tells the cycle's number whole, and one receiver that
+// has no link gets nothing else. Beside others that have one it hears their frames, and with the number it finds the
+// Tx's channels at once
 void frame_layout_init(void)
 {
-    frame_layout.plain = ((Config.FrameLenFixed) ? 1 : 0) + ((Config.LinkHeader) ? 1 : 0);
-    frame_layout.data_at = frame_layout.plain + crypto.NonceLen();
+    frame_layout.cycle_at = (Config.FrameLenFixed) ? 1 : 0;
+    frame_layout.has_cycle = (Config.RxCount > 1) && crypto.PrivacyLevel();
+    frame_layout.plain = frame_layout.cycle_at + ((frame_layout.has_cycle) ? 3 : 0) + ((Config.LinkHeader) ? 1 : 0);
+    frame_layout.data_at = frame_layout.plain + crypto.MacLen();
     frame_layout.empty = FRAME_HEADER_LEN + frame_layout.data_at + FRAME_CRC_LEN;
 }
 
@@ -98,8 +106,22 @@ uint8_t frame_ack(tFrame* const frame, uint8_t slot)
 }
 
 
-// the status, the link header and the data are in place: seals them and closes the frame
-void frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
+// the cycle a frame says it is of
+uint32_t frame_cycle(tFrame* const frame)
+{
+#ifdef DEVICE_IS_RECEIVER
+    if (!frame_layout.has_cycle) return fhss.Near(frame->tx.cycle);
+    const uint8_t* up = frame->body + frame_layout.cycle_at;
+    return frame->tx.cycle | ((uint32_t)up[0] << 8) | ((uint32_t)up[1] << 16) | ((uint32_t)up[2] << 24);
+#else
+    return fhss.Cycle(); // the answer is this cycle's
+#endif
+}
+
+
+// the status, the link header and the data are in place: seals them and closes the frame. False: nothing can go out in
+// this cycle, one has already
+bool frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
 {
     frame->data_len = data_len;
     frame->len = frame_layout.empty + data_len;
@@ -108,7 +130,12 @@ void frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
     frame->status.from_rx = 1;
 #else
     frame->status.from_rx = 0;
+    frame->tx.cycle = fhss.Told();
 #endif
+    if (frame_layout.has_cycle) {
+        uint32_t cycle = fhss.Cycle();
+        for (uint8_t i = 0; i < 3; i++) frame->body[frame_layout.cycle_at + i] = cycle >> (8 * (i + 1));
+    }
 
     if (Config.FrameLenFixed) {
         frame->body[0] = data_len;
@@ -117,19 +144,20 @@ void frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
     }
 
     uint8_t header_len = FRAME_STATUS_LEN + frame_layout.plain;
+    bool ok = true;
     if (frame->status.kind != FRAME_KIND_PLAIN) {
-        crypto.Seal(lane, (uint8_t*)&(frame->status), header_len, data_len);
+        ok = crypto.Seal(fhss.Cycle(), lane, (uint8_t*)&(frame->status), header_len, data_len);
     } else {
-        memset(frame->body + frame_layout.plain, 0, crypto.NonceLen());
+        memset(frame->body + frame_layout.plain, 0, crypto.MacLen());
     }
 
     uint16_t crc = fmav_crc_calculate(FRAME_AIR(frame), frame->len - FRAME_CRC_LEN);
     memcpy(FRAME_AIR(frame) + frame->len - FRAME_CRC_LEN, &crc, FRAME_CRC_LEN);
+    return ok;
 }
 
 
-// a frame as it came from the radio, that long: whether it is one of this link and whole. It is opened later, in the
-// loop's slack time
+// a frame as it came from the radio, that long: whether it is one of this link and whole
 bool frame_check(tFrame* const frame, uint8_t len)
 {
     if (frame->sync_word != Config.FrameSyncWord) return false;
@@ -155,19 +183,19 @@ bool frame_check(tFrame* const frame, uint8_t len)
 
 
 // slot: the receiver it came from, its key; the Rx has one, 0
-uint8_t frame_open(tFrame* const frame, uint8_t slot, uint8_t lane)
+uint8_t frame_open(tFrame* const frame, uint32_t cycle, uint8_t slot, uint8_t lane)
 {
     if (frame->status.kind == FRAME_KIND_PLAIN) {
         return (crypto.PrivacyLevel() && frame->data_len) ? FRAME_OPEN_PLAIN : FRAME_OPEN_BAD;
     }
-    bool ok = crypto.Open(slot, lane, (uint8_t*)&(frame->status), FRAME_STATUS_LEN + frame_layout.plain, frame->data_len);
+    bool ok = crypto.Open(cycle, slot, lane, (uint8_t*)&(frame->status), FRAME_STATUS_LEN + frame_layout.plain, frame->data_len);
     return (ok) ? FRAME_OPEN_OK : FRAME_OPEN_BAD;
 }
 
 
 // what a lane sends now: its payload, when it has one that fits, else an empty frame; the rest of the status and the
 // link header are in place. The number of tries counts here
-void frame_fill(tFrame* const frame, tLinkSender* const sender, uint8_t lane, uint8_t ack, uint8_t data_room)
+bool frame_fill(tFrame* const frame, tLinkSender* const sender, uint8_t lane, uint8_t ack, uint8_t data_room)
 {
     uint8_t len = 0;
     frame->status.ack = ack;
@@ -179,7 +207,7 @@ void frame_fill(tFrame* const frame, tLinkSender* const sender, uint8_t lane, ui
         frame->status.kind = sender->Kind(lane);
         sender->Sent(lane);
     }
-    frame_close(frame, lane, len);
+    return frame_close(frame, lane, len);
 }
 
 
@@ -378,36 +406,6 @@ tTxCmdFrameRxParams* rx_params = (tTxCmdFrameRxParams*)data;
 }
 
 #endif
-
-
-//-------------------------------------------------------
-// Helper
-//-------------------------------------------------------
-
-// Numerical Recipe's quick generator randq1()
-uint32_t nr_randq1(void)
-{
-    static uint32_t seed = 0;
-    seed = 1664525UL * seed + 1013904223UL;
-    return seed;
-}
-
-
-// randomly toggle between 0 and 1, but never have more than two equal symbols in a row
-uint8_t fhss_band_next(void)
-{
-    static uint8_t fhss_band = 0;
-    static uint8_t fhss_band_last = 0;
-
-    if (fhss_band == fhss_band_last) { // we had it two times, so toggle
-        fhss_band++;
-    } else { // toggle with 50% probability
-        fhss_band_last = fhss_band;
-        if (nr_randq1() < UINT32_MAX/2) fhss_band++;
-    }
-
-    return (fhss_band & 0x01);
-}
 
 
 #endif // FRAMES_H

@@ -227,19 +227,22 @@ void receive_command_answer(tFrame* const frame, uint8_t slot)
 }
 
 
-// the receiver asks for a STARTUP that names its random. Nobody vouches for that, so one that is connected and has
-// answered with its setup is not heard: before that, with no MAC (level 1), it may seem connected under an old key.
-// When it is another random the receiver has lost its key or used it up, and gets a new one
-void receive_hello(tFrame* const frame, uint8_t slot)
+// the receiver asks for a STARTUP that names its random. When it is another random than the last the receiver has lost
+// its key, and gets a new one. False: this was not sent by it, or not in this cycle
+bool receive_hello(tFrame* const frame, uint8_t slot)
 {
     uint64_t hello;
-    if (frame_data(frame)[0] != FRAME_CMD_RX_HELLO || frame->data_len != 1 + 8) return;
-    if (slot_connected(slot) && rxslot[slot].setup_known) return;
-    memcpy(&hello, frame_data(frame) + 1, 8);
-    if (hello == rxslot[slot].hello) return;
+    uint8_t mac[CRYPTO_HELLO_MAC_LEN];
+    uint8_t* data = frame_data(frame);
+    if (data[0] != FRAME_CMD_RX_HELLO || frame->data_len != 1 + 8 + CRYPTO_HELLO_MAC_LEN) return false;
+    memcpy(&hello, data + 1, 8);
+    crypto.HelloMac(mac, hello, fhss.Cycle(), slot);
+    if (memcmp(data + 1 + 8, mac, CRYPTO_HELLO_MAC_LEN)) return false;
+    if (hello == rxslot[slot].hello) return true;
     rxslot[slot].hello = hello;
     rxslot[slot].key_fresh = false;
     if (link_task_free()) link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, slot); // at once, not when its turn comes
+    return true;
 }
 
 

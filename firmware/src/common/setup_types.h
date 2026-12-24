@@ -83,9 +83,10 @@ typedef enum {
 
 typedef enum {
     PRIVACY_NONE = 0,
-    PRIVACY_LEVEL1,
-    PRIVACY_LEVEL2,
-    PRIVACY_LEVEL3,
+    PRIVACY_SIGNED,
+    PRIVACY_LIGHT,
+    PRIVACY_STRONG,
+    PRIVACY_MAX,
     PRIVACY_NUM,
 } PRIVACY_ENUM;
 
@@ -371,8 +372,7 @@ typedef struct
     tCommonSetup Common[SETUP_CONFIG_NUM];
 
     // crypto
-    uint8_t peer_uid[SETUP_CONFIG_NUM][12]; // 12 bytes = 96 bits
-    uint64_t tx_random[SETUP_CONFIG_NUM];   //  8 bytes = 64 bits
+    uint8_t bind_key[SETUP_CONFIG_NUM][16]; // agreed on at bind, all zero or 0xFF = none
     uint8_t LinkKey[32]; // from the image's marker or the local CLI, never over the air; all zero = not set
 
     char MarkerEnd[6];
@@ -513,7 +513,6 @@ typedef struct
 
     // crypto
     uint8_t Uid[12];
-    uint64_t BindRandom;
     uint64_t SessionRandom;
     uint64_t StartupRandom;
 } tGlobalConfig;

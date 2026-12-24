@@ -64,13 +64,14 @@ With several receivers the cycle grows by a slot for each one beyond the first, 
 ## A frame
 
 ```
- sync word | status | (length) | (link header) | (MAC, nonce) | data | CRC
-     2          5         1            1            0 to 12              2      bytes
+ sync word | status | (length) | (cycle) | (link header) | (MAC) | data | CRC
+     2          5         1          3            1         0 to 16          2      bytes
 ```
 
-The status has the payload's number, the ack, the signal at the sender's end, and for the Tx the hop index, for the
-receiver how much it has left to send. The length byte is only in *Long 7x*, whose frames are all equally long; the link
-header only with several receivers or bonded radios; MAC and nonce depend on Privacy. A frame is as long as its data.
+The status has the payload's number, the ack, the signal at the sender's end, and for the Tx a byte of the cycle's
+number, for the receiver how much it has left to send. The length byte is only in *Long 7x*, whose frames are all equally
+long; the rest of the cycle's number only with several receivers and Privacy; the link header only with several receivers
+or bonded radios; the MAC depends on Privacy. A frame is as long as its data.
 
 ## Who gets the air
 
@@ -94,27 +95,37 @@ A frame with no data has no number and is not sent again.
 
 With Privacy off everything is in plain text and only the bind phrase keeps links apart. With a level set:
 
-1. The static key comes from the bind phrase and the link key, or without a link key from what the Tx sent at the bind.
-2. The Tx sends a STARTUP, sealed with the static key: the session's keys, one for each direction.
+1. The static key comes from the bind phrase, the link key when there is one, and the key the two ends agreed on at the
+   bind: each sends the public half of a secret (X25519), and who records both halves cannot work out the key.
+2. The Tx sends a STARTUP, sealed with the static key: the session's keys, one for each direction, and the number of the
+   cycle.
 3. A receiver takes them only if the STARTUP names the random number the receiver sent last (HELLO). So a STARTUP
    recorded earlier is worth nothing.
-4. Every frame has a nonce of its own, and one that is not newer than the last is refused.
+4. The cycle's number is the nonce of its frames: both ends know it, so it costs no bytes. No end seals or opens two
+   frames of one cycle, so a recorded one is worth nothing either.
+5. The channels of a session are drawn with the key, see below.
 
-The details are at the top of `common/crypto.h`.
+The levels are *signed* (the data can be read, but nobody can forge or change it, as bands ask where encryption is not
+allowed), *light*, *strong* and *max*: encrypted, with 4, 8 or 16 bytes to prove who sent it. *Signed* has 8.
+
+The details are at the top of `common/crypto.h` and `common/bind_key.h`.
 
 ## Connecting
 
-A receiver without a link listens on one channel for one and a half rounds of the Tx's hops, then on the next. When a
-frame comes it hops along and counts the frames. It is connected after enough of them, with the session's keys, and with
-the right hop index.
+A receiver without a link listens on one channel until the Tx has surely been there, then on the next. When a frame comes
+it hops along and counts the frames. It is connected after enough of them, with the session's keys.
 
-The hop index is needed because a strong frame is also heard on a channel beside its own. A receiver that took such a
-frame for the right one would hop along one step off: connected, but with a poor LQ that never gets better. So every Tx
-frame says which hop it was sent on. A receiver that finds itself off takes that index and does not count the frame. In
-dual band the two bands have rounds of different length, so the index of one says nothing of the other: the Tx tells them
-in turn, by chance, and the receiver waits until it has seen both.
+The cycles have numbers, and the number decides the channel. Every Tx frame tells its low byte, a STARTUP all of it.
+That is needed because a strong frame is also heard on a channel beside its own: a receiver that took it for the right one
+would hop along one step off, connected, but with a poor LQ that never gets better.
 
-The link is lost when nothing came for 1.25 s.
+The link is lost when nothing came for 1.25 s. The receiver then goes on along the channels where the Tx should be, by
+turns with waiting on one: after a gap it is back with the first frame that arrives, and a Tx that started again is found
+as well.
+
+What is no frame of the Tx's does nothing to the link: the radio listens on, and the true one may still come. A link that
+is well also knows when the next is due. A true frame that somebody held back and sent again a few milliseconds late would
+take the receiver's clock along, so it is refused, and so is a Tx's own when its loop stood still: that one is not sent.
 
 A receiver whose processor stood still for some milliseconds, as while a flash is erased, works out from the clock how many
 hops went by and is on the right one again. It sends no answer for the frames it missed.
@@ -130,6 +141,10 @@ The bind phrase draws the hop sequence from it: no channel twice in a round, non
 one channel in three, and the last character of the phrase a WiFi channel to leave out. A region's plan or a custom one
 takes the place of the band's channels, and all of its own are in every round; a custom one leaves out the speeds whose
 signal is wider than it.
+
+With Privacy on the key draws the channels, and a new order of them for every round (`common/fhss.h`): who does not have it
+cannot know where the next frame goes, not even after listening for hours. In the EU below 1 GHz a channel stays in its
+third of the round, so that it rests as long as the rules want.
 
 ## The log
 

@@ -184,8 +184,6 @@ class tStats
     uint8_t received_LQ_link;
     uint8_t received_power_code; // the Rx's power index + 1, 0 = not known
 #else
-    uint8_t received_fhss_index_band; // the hop the Tx sent its frame on
-    uint8_t received_fhss_index;
 #endif
 
   private:

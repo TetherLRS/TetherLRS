@@ -33,8 +33,10 @@ uint16_t tick_1hz_cycles;
 // with the controller, and when the link alone starts again
 void link_init(void)
 {
-    fhss.Init(&Config.Fhss, &Config.Fhss2);
-    fhss.Start();
+    crypto.Restart();
+    crypto.SetTransmitKey(Config.SessionRandom);
+    fhss.Init(&Config.Fhss, &Config.Fhss2, crypto.HopKey());
+    if (crypto.PrivacyLevel()) fhss.SetCycle(setup_new_random()); // from anywhere: the last session does not tell this one's channels
     rfpower.Init();
     regulatory.Init();
     radios_tune();
@@ -45,6 +47,7 @@ void link_init(void)
     cycle_tick = 0;
     cycle_due = false;
     cycle_guard = false;
+    cycle_late = false;
     connected_once = false;
     tick_1hz_cycles = 0;
     status_slot = 0;
@@ -57,8 +60,6 @@ void link_init(void)
 
     stats.Init(Config.frame_rate_hz, Config.frame_rate_ms);
     antennas_init();
-    crypto.Restart();
-    crypto.SetTransmitKey(Config.SessionRandom);
     frame_layout_init();
     share.Init(frame_share_conf());
     sender.Init();
@@ -106,7 +107,9 @@ void cycle_tick_do(void)
     if (cycle_tick == 1) cycle_guard = true;
     if (cycle_tick == 0) {
         cycle_due = true;
-        cycle_tstamp_us = micros16();
+        uint32_t behind_ms = sysTasksWaiting();
+        cycle_late = (behind_ms > 1);
+        cycle_tstamp_us = micros16() - ((cycle_late) ? 0 : 1000 * behind_ms);
     }
 }
 
@@ -159,21 +162,15 @@ void slot_connect_update(uint8_t slot, bool heard)
 }
 
 
-// what the slots brought this cycle: true when any receiver was heard
+// what the slots brought this cycle, which was taken as it came: true when any receiver was heard
 bool cycle_receive(void)
 {
     bool any_heard = false;
-    lq_valid_counted = false;
-    lq_serial_counted = 0;
 
     for (uint8_t s = 0; s < link_frames(); s++) {
-#ifdef TLRS_TEST_LOSS // bench builds only: so many of 100 frames count as not received
-        if (rand() % 100 < TLRS_TEST_LOSS) rxslot[s].rx_status = RX_STATUS_NONE;
-#endif
-        bool heard = handle_receive(s);
-        rxslot[s].heard = heard;
-        if (heard) any_heard = true;
-        slot_connect_update(s, heard);
+        if (rxslot[s].rx_status != RX_STATUS_NONE && !bind.IsInBind() && s == rx_selected) slot_stats_signal(s);
+        if (rxslot[s].heard) any_heard = true;
+        slot_connect_update(s, rxslot[s].heard);
     }
 
     answers_update();
@@ -246,10 +243,6 @@ void link_update_1hz(void)
     bond_update_1hz();
     mode_auto_update_1hz();
 
-    // before the 3 byte nonce wraps: a restart draws a new key, which the receivers take at their STARTUP; theirs
-    // change then too, and count no more frames than the Tx
-    if (crypto.NonceRunsOut()) doLinkRestart = true;
-
     if (Setup.Tx[Config.ConfigId].Buzzer == BUZZER_RX_LQ && connected_once) buzzer.BeepLQ(stats.GetReceivedLQ_link());
 }
 
@@ -303,7 +296,9 @@ void link_cycle(void)
 
     link_state = LINK_STATE_TRANSMIT;
     rx_status_clear();
-    for (uint8_t s = 0; s < link_frames(); s++) rxslot[s].rx_status = RX_STATUS_NONE;
+    for (uint8_t s = 0; s < link_frames(); s++) { rxslot[s].rx_status = RX_STATUS_NONE; rxslot[s].heard = false; }
+    lq_valid_counted = false;
+    lq_serial_counted = 0;
 
     if (serial_data_old()) sx_serial.discard();
 

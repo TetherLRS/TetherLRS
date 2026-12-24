@@ -865,9 +865,10 @@ if (page_modified) {
     gdisp_puts("Bps");
 
     switch (Setup.Common[Config.ConfigId].Privacy) {
-        case 1: gdisp_drawbitmap(57, 40, key12, 11, 5, 1); break;
-        case 2: gdisp_drawbitmap(56, 40, key12, 14, 5, 1); break;
-        case 3: gdisp_drawbitmap(55, 40, key3, 17, 5, 1); break;
+        case PRIVACY_SIGNED: gdisp_drawbitmap(57, 40, key12, 11, 5, 1); break;
+        case PRIVACY_LIGHT: gdisp_drawbitmap(56, 40, key12, 14, 5, 1); break;
+        case PRIVACY_STRONG:
+        case PRIVACY_MAX: gdisp_drawbitmap(55, 40, key3, 17, 5, 1); break;
     }
 }
     // now the part which is frequently updated

@@ -12,8 +12,9 @@
 //   transmit()               LINK_STATE_TRANSMIT_SEND, at the exact time
 // An answer comes:
 //   radio_event()            reads it from the radio, checks it, and puts it in its receiver's slot
-//   cycle_receive()          tx_connect.h, before the next frame: handle_receive() per slot, then answers_update()
+//   -> slot_receive()        opens it, right away: the first whole copy of it
 //   -> receive_frame()       what it carries: data, a command's answer, an ack; or receive_hello(), the key exchange
+//   cycle_receive()          tx_connect.h, before the next frame: the connections, then answers_update()
 #ifndef TX_LINK_H
 #define TX_LINK_H
 #pragma once
@@ -22,6 +23,7 @@
 uint8_t link_state;
 uint8_t link_sent; // a bit per radio: its frame is out
 uint16_t cycle_tick; // counts the cycle down, in sys ticks
+bool cycle_late; // the loop stood still, and the time of the cycle's frame has passed
 uint8_t status_slot; // the receiver this cycle's frame is about: its reception, its command
 uint8_t acked_slots; // the receivers that have the payload in flight, a bit each
 
@@ -30,19 +32,10 @@ bool lq_valid_counted;
 uint8_t lq_serial_counted; // a bit per receiver
 
 
+bool frame_ready; // the cycle's frame is made
+
+
 bool link_one_way(void) { return (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF); }
-
-
-// With several receivers their answers follow one another through the same radio: each is copied out of its buffer.
-// They are half a cycle long at most
-#define SLOT_FRAME_LEN_MAX  ((FRAME_LEN_MAX < FRAME_TX_RX_LEN_FLRC) ? FRAME_LEN_MAX : FRAME_TX_RX_LEN_FLRC)
-
-uint8_t slot_frames[RX_SLOT_NUM][2 + SLOT_FRAME_LEN_MAX];
-
-tFrame* slot_frame(uint8_t slot)
-{
-    return (Config.RxCount > 1) ? (tFrame*)slot_frames[slot] : in_frame(rxslot[slot].antenna);
-}
 
 
 //-------------------------------------------------------
@@ -119,19 +112,20 @@ uint8_t choose_status_slot(bool startup)
 
 
 // a STARTUP with the session's keys, the same on both radios
-void prepare_startup(tFrame* const frame, bool one_way)
+bool prepare_startup(tFrame* const frame, bool one_way)
 {
     uint8_t* data = frame_data(frame);
     frame->tx.kind = FRAME_KIND_PLAIN;
     data[0] = FRAME_CMD_GET_RX_SETUPDATA_STARTUP;
     crypto.SealStartup(data + 1, link_task_slot, (one_way) ? CRYPTO_HELLO_ONE_WAY : rxslot[link_task_slot].hello,
-                       Config.StartupRandom, Config.BindRandom);
-    frame_close(frame, LINK_LANE_A, 1 + CRYPTO_STARTUP_LEN);
+                       fhss.Cycle(), Config.StartupRandom);
     link_task_sent = true;
+    return frame_close(frame, LINK_LANE_A, 1 + CRYPTO_STARTUP_LEN);
 }
 
 
-void prepare_frame(uint8_t antenna)
+// false: there was one in this cycle already
+bool prepare_frame(uint8_t antenna)
 {
     bool lanes = tx_lanes(); // a frame per lane, or one on both radios while a channel is poor
     bool one_way = link_one_way(); // nobody acks: every frame a new payload
@@ -148,45 +142,39 @@ void prepare_frame(uint8_t antenna)
     uint8_t link_header = choose_status_slot(startup);
     tRxSlot* rs = &rxslot[status_slot];
 
-    // the hop index of one band; with two the bands take turns, by chance
-    uint8_t fhss_band = (Config.IsDualBand) ? fhss_band_next() : 0;
-    uint8_t fhss_index = fhss.CurrI((fhss_band) ? ANTENNA_2 : ANTENNA_1);
-
     uint8_t lq_serial = stats.GetLQ_serial();
     if (Config.RxCount > 1) { // each receiver its own, as with the other fields of the status
         uint8_t lq = rs->lq_serial.GetLQ();
         lq_serial = (!slot_connected(status_slot)) ? 0 : (lq) ? lq : 1;
     }
 
+    bool ok = true;
     for (uint8_t lane = 0; lane < ((lanes) ? LINK_LANE_NUM : 1); lane++) {
         tFrame* frame = &outFrame[lane];
         frame->tx.antenna = rs->antenna;
         frame->tx.transmit_antenna = (lane == LINK_LANE_A) ? antenna : ANTENNA_2;
         frame->tx.rssi_u7 = rssi_u7_from_i8(rs->rssi);
         frame->tx.LQ_serial = lq_serial;
-        frame->tx.fhss_index_band = fhss_band;
-        frame->tx.fhss_index = fhss_index;
         frame->tx.rx_silent = (one_way) ? 1 : 0;
         frame_set_acks(frame, rarq);
         frame_set_link_header(frame, link_header);
 
-        if (startup) {
-            prepare_startup(frame, one_way);
-            return;
-        }
-        frame_fill(frame, &sender, lane, rarq[lane].seq, FRAME_DATA_MAX); // what was sent before goes again as it is
+        if (startup) return prepare_startup(frame, one_way);
+        if (!frame_fill(frame, &sender, lane, rarq[lane].seq, FRAME_DATA_MAX)) ok = false; // what was sent before goes again as it is
     }
+    return ok;
 }
 
 
 bool out_lanes(void) { return tx_lanes() && outFrame[LINK_LANE_A].tx.kind != FRAME_KIND_PLAIN; }
 
 
-// sends what was prepared: its time on air, or 0 when the radios may not send now
+// sends what was prepared: its time on air, or 0 when the radios may not send now. Late it does not go: the receivers
+// would take its end for that of a cycle in time
 uint32_t transmit(uint8_t antenna)
 {
     if (bind.IsInBind()) {
-        if (!transmit_go(antenna, FRAME_TX_RX_LEN, FRAME_TX_RX_LEN)) return 0;
+        if (cycle_late || !transmit_go(antenna, FRAME_TX_RX_LEN, FRAME_TX_RX_LEN)) return 0;
         radio_send_frame(antenna, &txBindFrame, FRAME_TX_RX_LEN);
         return link_toa_us(FRAME_TX_RX_LEN);
     }
@@ -194,7 +182,7 @@ uint32_t transmit(uint8_t antenna)
     bool lanes = out_lanes();
     uint8_t len_a = outFrame[LINK_LANE_A].len;
     uint8_t len_b = (lanes) ? outFrame[LINK_LANE_B].len : len_a;
-    if (!transmit_go(antenna, len_a, len_b)) { // the next cycle sends it, one way too
+    if (!frame_ready || cycle_late || !transmit_go(antenna, len_a, len_b)) { // the next cycle sends it, one way too
         out_frames_held(&sender, lanes);
         link_task_sent = false;
         return 0;
@@ -271,38 +259,35 @@ void receive_frame(uint8_t slot, tFrame* const frame)
 }
 
 
-// what came in a slot this cycle: true for a frame of its receiver
-bool handle_receive(uint8_t slot)
+// its signal: the stats keep the last frame heard, which can be another receiver's
+void slot_stats_signal(uint8_t slot)
 {
     tRxSlot* rs = &rxslot[slot];
-    if (rs->rx_status == RX_STATUS_NONE) return false;
-
-    if (bind.IsInBind()) {
-        bind.handle_receive(rs->antenna, rs->rx_status);
-        return (rs->rx_status == RX_STATUS_VALID);
+    stats.last_antenna = rs->antenna;
+    if (rs->antenna == ANTENNA_1) {
+        stats.last_rssi1 = rs->rssi;
+        stats.last_snr1 = rs->snr;
+    } else {
+        stats.last_rssi2 = rs->rssi;
+        stats.last_snr2 = rs->snr;
     }
+}
 
-    if (slot == rx_selected) { // its signal: the stats keep the last frame heard, which can be another receiver's
-        stats.last_antenna = rs->antenna;
-        if (rs->antenna == ANTENNA_1) {
-            stats.last_rssi1 = rs->rssi;
-            stats.last_snr1 = rs->snr;
-        } else {
-            stats.last_rssi2 = rs->rssi;
-            stats.last_snr2 = rs->snr;
-        }
-    }
 
-    if (rs->rx_status != RX_STATUS_VALID) return false;
-
-    tFrame* frame = slot_frame(slot);
+// a whole frame came in a slot, the first this cycle: true when it is of its receiver
+bool slot_receive(uint8_t slot, tFrame* const frame)
+{
+    tRxSlot* rs = &rxslot[slot];
     uint8_t rx = (Config.Bonded) ? 0 : slot; // bonded lanes are one receiver, whose key is slot 0's
-    switch (frame_open(frame, rx, (Config.Bonded) ? slot : 0)) {
+
+    if (frame_cycle(frame) != fhss.Cycle()) return false; // an answer of another cycle, sent again
+
+    switch (frame_open(frame, fhss.Cycle(), rx, (Config.Bonded) ? slot : 0)) {
     case FRAME_OPEN_PLAIN:
-        receive_hello(frame, rx);
-        return false;
+        return receive_hello(frame, rx);
     case FRAME_OPEN_OK:
         receive_frame(slot, frame);
+        rs->heard = true;
         rs->lq.Inc();
         if (rx == rx_selected && !lq_valid_counted) { stats.valid_frames_received.Inc(); lq_valid_counted = true; }
         return true;
@@ -387,43 +372,51 @@ uint8_t slot_from_time(void)
 }
 
 
-// an answer is in the radio: it is read now, and opened before the next frame. Returns the slot it is of
-uint8_t read_frame(uint8_t antenna)
+// an answer is in the radio. Returns whether the radio has to listen on: for the next receiver's, or because this was
+// nobody's, and the one it waits for may still come
+bool read_frame(uint8_t antenna)
 {
-    uint8_t rx_status = RX_STATUS_INVALID;
-    uint8_t slot = 0;
-
     if (bind.IsInBind()) { // one receiver binds; both radios read into the one bind frame: a valid one stays
-        if (rxslot[0].rx_status == RX_STATUS_VALID) return 0;
-        rx_status = bind.do_receive(antenna, false);
+        if (rxslot[0].rx_status == RX_STATUS_VALID) return false;
+        uint8_t rx_status = bind.do_receive(antenna, false);
         slot_take(0, antenna, rx_status);
-    } else {
-        tFrame* frame = in_frame(antenna);
-        uint8_t len = radio_read_frame(antenna, FRAME_AIR(frame), FRAME_LEN_MAX);
-        bool valid = frame_check(frame, len);
-        radio_read_signal(antenna); // also when the frame is bad
-        if (valid) {
-            rx_status = RX_STATUS_VALID;
-            ant_lq[antenna].Inc();
-        } else {
-            event_log.FrameBroken();
-        }
-
-        // its slot is in the link header, or told by the time when it could not be read; bonded radios: the antenna is
-        // the lane, unless the frame says that one went out on both
-        if (Config.Bonded) {
-            bool single = (valid) ? (frame_link_header(frame) & LINK_HDR_BOND_SINGLE) : bond_single;
-            if (!single) slot = (antenna == ANTENNA_1) ? BOND_LANE_A : BOND_LANE_B;
-        } else if (Config.LinkHeader) {
-            slot = (valid) ? (frame_link_header(frame) & LINK_HDR_RX_SLOT_MASK) : slot_from_time();
-            if (slot >= Config.RxCount) slot = Config.RxCount - 1;
-        }
-
-        if (slot_take(slot, antenna, rx_status) && valid && Config.RxCount > 1) memcpy(slot_frames[slot], frame, 2 + len);
+        if (rx_status > link_rx_status[antenna]) link_rx_status[antenna] = rx_status;
+        bind.handle_receive(antenna, rx_status);
+        rxslot[0].heard = (rx_status == RX_STATUS_VALID);
+        return false;
     }
 
+    tFrame* frame = in_frame(antenna);
+    uint8_t len = radio_read_frame(antenna, FRAME_AIR(frame), FRAME_LEN_MAX);
+    bool valid = frame_check(frame, len);
+#ifdef TLRS_TEST_LOSS // bench builds only: so many of 100 frames count as broken
+    if (rand() % 100 < TLRS_TEST_LOSS) valid = false;
+#endif
+    radio_read_signal(antenna); // also when the frame is bad
+    if (!valid) event_log.FrameBroken();
+
+    // its slot is in the link header, or told by the time when it could not be read; bonded radios: the antenna is
+    // the lane, unless the frame says that one went out on both
+    uint8_t slot = 0;
+    if (Config.Bonded) {
+        bool single = (valid) ? (frame_link_header(frame) & LINK_HDR_BOND_SINGLE) : bond_single;
+        if (!single) slot = (antenna == ANTENNA_1) ? BOND_LANE_A : BOND_LANE_B;
+    } else if (Config.LinkHeader) {
+        slot = (valid) ? (frame_link_header(frame) & LINK_HDR_RX_SLOT_MASK) : slot_from_time();
+        if (slot >= Config.RxCount) slot = Config.RxCount - 1;
+    }
+    bool more = (slot + 1 < Config.RxCount);
+
+    bool first = (rxslot[slot].rx_status != RX_STATUS_VALID);
+    if (valid && first) {
+        if (more) radio_listen(antenna); // it comes while this one is opened
+        if (!slot_receive(slot, frame)) return !more;
+    }
+    if (valid) ant_lq[antenna].Inc();
+    uint8_t rx_status = (valid) ? RX_STATUS_VALID : RX_STATUS_INVALID;
+    slot_take(slot, antenna, rx_status);
     if (rx_status > link_rx_status[antenna]) link_rx_status[antenna] = rx_status;
-    return slot;
+    return more && !(valid && first);
 }
 
 
@@ -440,12 +433,8 @@ void radio_event(uint8_t antenna)
 
     if (link_state != LINK_STATE_RECEIVE_WAIT) return; // nothing should come, and the next cycle starts anew
 
-    if (ev & RADIO_EVENT_FRAME) {
-        if (read_frame(antenna) + 1 < Config.RxCount) radio_listen(antenna); // the next receiver's answer is coming
-        return;
-    }
-
-    radio_listen(antenna); // it was another link's: the answer may still come
+    // another link's: the answer may still come
+    if (!(ev & RADIO_EVENT_FRAME) || read_frame(antenna)) radio_listen(antenna);
 }
 
 

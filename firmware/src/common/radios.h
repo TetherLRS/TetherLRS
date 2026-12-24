@@ -245,7 +245,7 @@ void SX_DIO_EXTI_IRQHandler(void)
 {
     sx_dio_exti_isr_clearflag();
 #ifdef DEVICE_IS_RECEIVER
-    rxclock_mark();
+    rxclock_mark(ANTENNA_1);
 #endif
 #ifdef STM32WL // level triggered: it would fire again until the radio's flags are cleared; this radio has its own SPI
     radio_isr_status = sx.GetAndClearIrqStatus(tRadio1::IRQ_EVERY);
@@ -258,7 +258,7 @@ void SX2_DIO_EXTI_IRQHandler(void)
 {
     sx2_dio_exti_isr_clearflag();
 #ifdef DEVICE_IS_RECEIVER
-    rxclock_mark();
+    rxclock_mark(ANTENNA_2);
 #endif
     radio_pending[ANTENNA_2] = true;
 })

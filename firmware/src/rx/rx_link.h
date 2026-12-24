@@ -8,9 +8,10 @@
 // The receiver's end of the link: the Tx's frames and commands, and the answers
 //*******************************************************
 // A frame comes:
-//   radio_event()            reads it from the radio, checks it and sets the clock by it
-//   cycle_receive()          rx_connect.h, RX_ANSWER_US after its end: handle_receive() or handle_receive_none() per lane
+//   radio_event()            reads it from the radio and checks it
+//   -> take_frame()          opens it, right away: only what is the Tx's sets the clock and the cycle
 //   -> receive_frame()       what it carries: data, a command, an ack; or receive_startup(), the key exchange
+//   link_cycle()             rx_connect.h, RX_ANSWER_US after its end, or when it is late: what it does to the link
 // The answer goes:
 //   answer()                 the loop, right after that
 //   -> prepare_frame()       a payload or an empty frame, one per lane; or prepare_hello(), the key exchange
@@ -39,9 +40,25 @@ typedef enum {
 uint8_t rx_keys; // what the Tx's frames proved since this end listens, RX_KEYS_ENUM
 bool bond_single_rx; // bonded radios: the Tx's last frame said one frame goes out on both; mirrored in the answers
 
-// bonded lanes bring two frames a cycle: the LQ counts the cycle once
-bool lq_valid_counted, lq_serial_counted;
-uint8_t heard_len; // of the cycle's frame, 0: none
+// what the cycle brought, taken as it came
+uint8_t lanes_heard; // a bit per lane that had a frame of the Tx
+uint8_t heard_len; // of that, 0: none
+bool in_step; // it was of the cycle this end was in
+bool lq_serial_counted; // once a cycle, bonded lanes bring two frames
+
+uint8_t cycles_unheard; // in a row, without a frame of the Tx
+
+bool hopped; // to the cycle's channel, or a frame told where the Tx is: else the count is still to go on
+
+
+void cycle_clear(void)
+{
+    rx_status_clear();
+    lanes_heard = 0;
+    heard_len = 0;
+    in_step = false;
+    lq_serial_counted = false;
+}
 
 
 bool rx_lanes(void) { return Config.Bonded && !bond_single_rx; }
@@ -174,17 +191,24 @@ void receive_command(tFrame* const frame)
 }
 
 
-// the Tx's STARTUP with the session's keys: false when it is not from the Tx or for another receiver, and when a link
-// may not live on it
-bool receive_startup(tFrame* const frame)
+#define LINK_WELL_CYCLES  6
+
+// a link that is well knows what comes and when: old frames sent again shall not talk it into anything else
+bool link_well(void) { return connected() && cycles_unheard < LINK_WELL_CYCLES; }
+
+
+// the Tx's STARTUP with the session's keys, and the cycle's number: false when it is not from the Tx or for another
+// receiver, and when a link may not live on it
+bool receive_startup(tFrame* const frame, uint32_t* const cycle)
 {
     uint8_t* data = frame_data(frame);
     if (data[0] != FRAME_CMD_GET_RX_SETUPDATA_STARTUP || frame->data_len != 1 + CRYPTO_STARTUP_LEN) return false;
 
-    switch (crypto.OpenStartup(data + 1, (Config.LinkHeader) ? Config.RxSlot : 0, connected())) {
+    switch (crypto.OpenStartup(data + 1, (Config.LinkHeader) ? Config.RxSlot : 0, connected(), cycle)) {
     case CRYPTO_STARTUP_ASK:
+        if (link_well()) return false;
         link_hello = true;
-        if (connected()) return false; // it can be a recorded one
+        if (connected()) return false;
         rx_keys = RX_KEYS_ASKED;
         return true;
     case CRYPTO_STARTUP_SAME:
@@ -194,11 +218,8 @@ bool receive_startup(tFrame* const frame)
         sender.Drop(); // the Tx gave the link up, this end may not have: no STARTUP acks what is in flight, it would wait for ever
         rx_keys = RX_KEYS_GOOD;
         return true;
-    case CRYPTO_STARTUP_REFUSED:
-        if (Config.RxCount == 1) event_log.FrameLocked(); // with more it can be another receiver's
-        break;
     }
-    return !connected(); // it tells the hop index as good as one that does not open
+    return false;
 }
 
 
@@ -225,7 +246,7 @@ void set_transmit_status(tFrame* const frame, uint8_t antenna)
 
 
 // the random the Tx's next STARTUP has to name
-void prepare_hello(uint8_t antenna)
+bool prepare_hello(uint8_t antenna)
 {
     tFrame* frame = &outFrame[LINK_LANE_A];
     uint32_t noise[4] = { micros16(), millis32(), device_random(), (uint32_t)stats.GetLastRssi() ^ ((uint32_t)stats.GetLastSnr() << 8) };
@@ -235,12 +256,14 @@ void prepare_hello(uint8_t antenna)
     frame->rx.kind = FRAME_KIND_PLAIN;
     frame_data(frame)[0] = FRAME_CMD_RX_HELLO;
     memcpy(frame_data(frame) + 1, &hello, 8);
-    frame_close(frame, LINK_LANE_A, 1 + 8);
+    crypto.HelloMac(frame_data(frame) + 1 + 8, hello, fhss.Cycle(), (Config.LinkHeader) ? Config.RxSlot : 0);
     link_hello = false;
+    return frame_close(frame, LINK_LANE_A, 1 + 8 + CRYPTO_HELLO_MAC_LEN);
 }
 
 
-void prepare_frame(uint8_t antenna)
+// false: there was an answer in this cycle already
+bool prepare_frame(uint8_t antenna)
 {
     bool lanes = rx_lanes(); // a frame per lane, as the Tx runs them
 
@@ -307,12 +330,14 @@ void prepare_frame(uint8_t antenna)
 
     stats.FrameSent(!pending || (fits && !sender.arq[LINK_LANE_A].tries));
 
+    bool ok = true;
     for (uint8_t lane = 0; lane < ((lanes) ? LINK_LANE_NUM : 1); lane++) {
         tFrame* frame = &outFrame[lane];
         set_transmit_status(frame, (lane == LINK_LANE_A) ? antenna : ANTENNA_2);
         frame->rx.queued = queued;
-        frame_fill(frame, &sender, lane, rarq[lane].seq, data_room);
+        if (!frame_fill(frame, &sender, lane, rarq[lane].seq, data_room)) ok = false;
     }
+    return ok;
 }
 
 
@@ -327,10 +352,10 @@ bool answer(uint8_t antenna)
         return true;
     }
 
-    if (link_hello || !crypto.SessionKeys()) prepare_hello(antenna); else prepare_frame(antenna);
+    bool ok = (link_hello || !crypto.SessionKeys()) ? prepare_hello(antenna) : prepare_frame(antenna);
 
     bool lanes = rx_lanes();
-    if (!transmit_go(antenna, outFrame[LINK_LANE_A].len, outFrame[(lanes) ? LINK_LANE_B : LINK_LANE_A].len)) {
+    if (!ok || !transmit_go(antenna, outFrame[LINK_LANE_A].len, outFrame[(lanes) ? LINK_LANE_B : LINK_LANE_A].len)) {
         out_frames_held(&sender, lanes);
         return false;
     }
@@ -420,8 +445,8 @@ void receive_frame(tFrame* const frame, uint8_t lane)
 }
 
 
-// nothing came for the lane, or nothing of the Tx
-void handle_receive_none(uint8_t lane)
+// nothing of the Tx came for the lane
+void receive_none(uint8_t lane)
 {
     sender.NoAnswer(lane);
 
@@ -433,67 +458,109 @@ void handle_receive_none(uint8_t lane)
 }
 
 
-// what came by an antenna; lane: whose ARQ the frame feeds, A unless the radios run bonded lanes. True for one of the Tx
-bool handle_receive(uint8_t antenna, uint8_t lane)
-{
-    uint8_t rx_status = link_rx_status[antenna];
-    tFrame* frame = in_frame(antenna);
-
-    if (bind.IsInBind()) {
-        bind.handle_receive(antenna, rx_status);
-        return (rx_status == RX_STATUS_VALID);
-    }
-
-    stats.last_antenna = antenna;
-
-    uint8_t opened = (rx_status == RX_STATUS_VALID) ? frame_open(frame, 0, lane) : FRAME_OPEN_BAD;
-    if (opened == FRAME_OPEN_BAD) {
-        if (rx_status == RX_STATUS_VALID) event_log.FrameLocked();
-        handle_receive_none(lane);
-        // without a link this end hops along with it all the same: with several receivers a STARTUP is rare
-        if (rx_status != RX_STATUS_VALID || !crypto.PrivacyLevel() || connected()) return false;
-    }
-
-    // of a frame that proves nothing, or of the key exchange, the header is believed only this, and only until there is
-    // a link
-    stats.received_fhss_index_band = frame->tx.fhss_index_band;
-    stats.received_fhss_index = frame->tx.fhss_index;
-    if (opened != FRAME_OPEN_OK && !connected()) rx_silent = frame->tx.rx_silent;
-
-    if (opened == FRAME_OPEN_PLAIN) {
-        sender.NoAnswer(lane);
-        if (!receive_startup(frame)) return false;
-    } else if (opened == FRAME_OPEN_OK) {
-        rx_keys = RX_KEYS_GOOD;
-        rx_silent_missed[lane] = 0;
-        receive_frame(frame, lane);
-    }
-
-    heard_len = frame->len;
-    if (!lq_valid_counted) { stats.valid_frames_received.Inc(); lq_valid_counted = true; }
-    return true;
-}
-
-
 //-------------------------------------------------------
 // The radios
 //-------------------------------------------------------
 
-// a frame is in the radio: it is read now, and opened in the cycle's slack time
-uint8_t read_frame(uint8_t antenna, bool sets_clock)
+// how much later one of half a cycle would have ended, and the clock takes it for missed
+int32_t frame_late_us(tFrame* const frame, uint8_t antenna)
 {
-    if (bind.IsInBind()) return bind.do_receive(antenna, sets_clock);
+    return RX_LATE_US + (int32_t)radio_toa_us(antenna, Config.FrameLenHalf) - (int32_t)radio_toa_us(antenna, frame->len);
+}
+
+
+// whoever sends a frame of the Tx again, which this end missed, is late: it is true all the same, and would take this
+// end's clock along
+bool frame_in_time(tFrame* const frame, uint8_t antenna, uint32_t cycle)
+{
+    if (!link_well() || cycles_missed) return true;
+    int32_t off_us = rxclock.Off(antenna, frame_late_us(frame, antenna));
+    return cycle == fhss.Cycle() && off_us >= -TX_JITTER_US && off_us <= TX_JITTER_US;
+}
+
+
+// the frame is the Tx's: the cycle it was sent in, and its end, are where this end is now
+void frame_sets_cycle(tFrame* const frame, uint8_t antenna, uint32_t cycle)
+{
+    if (!lanes_heard) {
+        in_step = fhss.Follow(cycle);
+        hopped = true;
+        rxclock.Heard(antenna, frame_late_us(frame, antenna), Config.ReplyNominal);
+        stats.valid_frames_received.Inc();
+    }
+    if (!connected()) rx_silent = frame->tx.rx_silent; // it proves nothing yet: only until there is a link
+    heard_len = frame->len;
+}
+
+
+// a whole frame, the lane's first this cycle; lane: whose ARQ it feeds, A unless the radios run bonded lanes. False: it
+// is not the Tx's, or an old one
+bool take_frame(tFrame* const frame, uint8_t antenna, uint8_t lane)
+{
+    uint32_t cycle = frame_cycle(frame);
+    if (!frame_in_time(frame, antenna, cycle)) return false;
+
+    switch (frame_open(frame, cycle, 0, lane)) {
+    case FRAME_OPEN_OK:
+        frame_sets_cycle(frame, antenna, cycle);
+        rx_keys = RX_KEYS_GOOD;
+        rx_silent_missed[lane] = 0;
+        receive_frame(frame, lane);
+        return true;
+    case FRAME_OPEN_PLAIN:
+        if (!receive_startup(frame, &cycle)) break;
+        frame_sets_cycle(frame, antenna, cycle);
+        sender.NoAnswer(lane);
+        return true;
+    }
+
+    // with several receivers a STARTUP is rare, but every frame tells its cycle: without a link this end goes along with
+    // what may be the others' Tx, silent
+    if (!connected() && frame_layout.has_cycle && fhss.Fits(antenna, cycle)) {
+        frame_sets_cycle(frame, antenna, cycle);
+        return true;
+    }
+    if (Config.RxCount == 1 || frame->status.kind != FRAME_KIND_PLAIN) event_log.FrameLocked(); // else it can be another receiver's
+    return false;
+}
+
+
+// a frame is in the radio. False: it was nobody's, or could not be read
+bool read_frame(uint8_t antenna)
+{
+    if (bind.IsInBind()) {
+        link_rx_status[antenna] = bind.do_receive(antenna, !lanes_heard);
+        bind.handle_receive(antenna, link_rx_status[antenna]);
+        if (link_rx_status[antenna] != RX_STATUS_VALID) return false;
+        lanes_heard = 1 << LINK_LANE_A;
+        in_step = hopped = true; // on the one channel
+        return true;
+    }
 
     tFrame* frame = in_frame(antenna);
     uint8_t len = radio_read_frame(antenna, FRAME_AIR(frame), FRAME_LEN_MAX);
-    bool ok = frame_check(frame, len);
-    if (ok && sets_clock) {
-        rxclock.Heard(RX_LATE_US + (int32_t)radio_toa_us(antenna, Config.FrameLenHalf) - (int32_t)radio_toa_us(antenna, len), Config.ReplyNominal);
-    }
+    bool valid = frame_check(frame, len);
+#ifdef TLRS_TEST_LOSS // bench builds only: so many of 100 frames count as broken
+    if (rand() % 100 < TLRS_TEST_LOSS) valid = false;
+#endif
     radio_read_signal(antenna); // also when the frame is bad
-    if (!ok) event_log.FrameBroken();
+    if (!valid) {
+        if (link_rx_status[antenna] == RX_STATUS_NONE) event_log.FrameBroken(); // once, others' answers follow
+        link_rx_status[antenna] = RX_STATUS_INVALID;
+        return false;
+    }
 
-    return (ok) ? RX_STATUS_VALID : RX_STATUS_INVALID;
+    // bonded radios: each antenna is a lane, unless the frame says that one went out on both
+    uint8_t lane = LINK_LANE_A;
+    if (Config.Bonded && antenna == ANTENNA_2 && frame->status.kind != FRAME_KIND_PLAIN && !(frame_link_header(frame) & LINK_HDR_BOND_SINGLE)) {
+        lane = LINK_LANE_B;
+    }
+    if (!(lanes_heard & (1 << lane))) { // else the other radio had it too
+        if (!take_frame(frame, antenna, lane)) return false;
+        lanes_heard |= 1 << lane;
+    }
+    link_rx_status[antenna] = RX_STATUS_VALID;
+    return true;
 }
 
 
@@ -502,30 +569,28 @@ void radio_event(uint8_t antenna)
     uint8_t ev = radio_event_take(antenna);
     if (!ev) return;
 
-    if (link_state == LINK_STATE_TRANSMIT_WAIT && (ev & RADIO_EVENT_SENT)) {
-        link_sent |= (1 << antenna);
-        if (!Config.TransmitBoth || link_sent == 0x03) link_state = LINK_STATE_RECEIVE;
-        return;
-    }
-
-    if (link_state == LINK_STATE_RECEIVE_WAIT && (ev & RADIO_EVENT_FRAME)) {
-        if (link_rx_status[antenna] == RX_STATUS_VALID) return; // the cycle's frame stays; what follows are other receivers' answers
-        link_rx_status[antenna] = read_frame(antenna, link_rx_status[1 - antenna] == RX_STATUS_NONE);
-        if (link_rx_status[antenna] == RX_STATUS_VALID) {
-            radio_follow_frequency(antenna);
-            if (Config.RxCount > 1) radio_idle(antenna); // nothing more for us this cycle
+    if (link_state == LINK_STATE_TRANSMIT_WAIT) {
+        if (ev & RADIO_EVENT_SENT) {
+            link_sent |= (1 << antenna);
+            if (!Config.TransmitBoth || link_sent == 0x03) link_state = LINK_STATE_RECEIVE;
+        } else if (ev & RADIO_EVENT_ERROR) { // this answer does not get out any more
+            link_state = LINK_STATE_RECEIVE;
         }
         return;
     }
 
-    // another link's frame, or what should not come. The cycle goes on as it is: a hop out of turn would lose the link
-    if (link_state == LINK_STATE_TRANSMIT_WAIT && (ev & RADIO_EVENT_ERROR)) { // this answer does not get out any more
-        link_state = LINK_STATE_RECEIVE;
+    // the cycle's frame stays; what follows are other receivers' answers
+    if (link_state != LINK_STATE_RECEIVE_WAIT || link_rx_status[antenna] == RX_STATUS_VALID) return;
+
+    if ((ev & RADIO_EVENT_FRAME) && read_frame(antenna)) {
+        radio_follow_frequency(antenna);
+        if (Config.RxCount > 1) radio_idle(antenna); // nothing more for us this cycle
         return;
     }
-    if (link_state == LINK_STATE_RECEIVE_WAIT && link_rx_status[antenna] != RX_STATUS_VALID) { // the radio stands by, and the Tx's frame may still come
-        radio_listen(antenna);
-    }
+
+    // another link's, a broken one, or what should not come: the Tx's may still come. The cycle goes on as it is, a hop
+    // out of turn would lose the link
+    radio_listen(antenna);
 }
 
 

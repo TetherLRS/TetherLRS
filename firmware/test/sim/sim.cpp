@@ -212,7 +212,7 @@ static void s_range(void) // out of range and back
 
 static void s_old_data(void) // what was sent while there was no link is too old to be sent on once it is back
 {
-    static const char* const levels[] = { "off", "lvl 2" };
+    static const char* const levels[] = { "off", "strong" };
     for (int privacy = 0; privacy < 2; privacy++) {
         for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
         world_init(1, 23 + privacy);
@@ -263,7 +263,7 @@ template <int NUM> static void s_back(void)
 {
     static const char* const names[] = { "", "1", "2" };
     static const char* const schemes[] = { "single", "dual redund", "dual bonded" };
-    static const char* const levels[] = { "off", "lvl 1" };
+    static const char* const levels[] = { "off", "light" };
     for (int privacy = 0; privacy < 2; privacy++) {
         for (int i = 0; i < 4 - NUM; i++) {
             for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
@@ -280,7 +280,7 @@ template <int NUM> static void s_back(void)
 static void s_restart(void) // the power of either end goes and comes back
 {
     world_init(1, 22);
-    bind_all({ { "Bind Phrase", "simula" }, { "Privacy", "lvl 3" } });
+    bind_all({ { "Bind Phrase", "simula" }, { "Privacy", "max" } });
     for (int i = 0; i < 6; i++) {
         int n = i & 1;
         power_off(n);
@@ -337,7 +337,7 @@ static void s_stands_still(void) // an end's processor has something else to do 
 template <int NUM> static void s_one_direction(void) // only one end hears the other for a while: that one keeps the link, the other gives it up
 {
     static const char* const names[] = { "", "1", "2" };
-    static const char* const levels[] = { "off", "lvl 1", "lvl 2", "lvl 3" };
+    static const char* const levels[] = { "off", "signed", "light", "max" };
     static const char* const schemes[] = { "single", "dual bonded" };
     for (int i = 0; i < 4 * (3 - NUM); i++) {
         const char* level = levels[i % 4];
@@ -405,7 +405,7 @@ static void s_radio_hangs(void) // a radio chip that stays busy for ever: it is 
 
 template <int LEVEL> static void s_privacy(void)
 {
-    static const char* const names[] = { "off", "lvl 1", "lvl 2", "lvl 3" };
+    static const char* const names[] = { "off", "signed", "light", "strong", "max" };
     world_init(1, 30 + LEVEL);
     bind_all({ { "Bind Phrase", "simula" }, { "Privacy", names[LEVEL] } });
     set_loss(0.1);
@@ -664,7 +664,7 @@ static void s_custom(void) // a frequency plan of one's own, set on the ground r
 
 static void s_silent(void) // Tx Downlink = off: the receiver takes what comes and never sends
 {
-    static const char* const levels[] = { "off", "lvl 2" };
+    static const char* const levels[] = { "off", "strong" };
     for (int privacy = 0; privacy < 2; privacy++) {
         for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
         world_init(1, 76 + privacy);
@@ -693,8 +693,8 @@ static void s_silent(void) // Tx Downlink = off: the receiver takes what comes a
 
 static void s_stranger(void) // the receiver of another ground radio, with the same Bind Phrase, does not disturb
 {
-    static const char* const levels[] = { "off", "lvl 1", "lvl 2", "lvl 3" };
-    for (int privacy = 1; privacy < 4; privacy++) {
+    static const char* const levels[] = { "off", "signed", "light", "strong", "max" };
+    for (int privacy = 1; privacy < 5; privacy++) {
         for (int n = 0; n < 3; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
         world_init(2, 78 + privacy);
         W.num = 2;
@@ -711,14 +711,118 @@ static void s_stranger(void) // the receiver of another ground radio, with the s
         data_both_ways(400, 800, 10, "the other one is on", 1);
         check(get(0, "connected") && get(1, "connected"), "connected all the time");
         printf("       the other one: %s, %d frames sent\n", get(2, "connected") ? "connected" : "no link", W.node[2].sent - sent);
-        if (privacy > 1) check(!get(2, "connected") && W.node[2].sent == sent, "it stays silent");
+        check(!get(2, "connected") && W.node[2].sent == sent, "it stays silent");
+    }
+}
+
+
+// someone who records the air, and sends it again and again: with a key it is worth nothing
+static uint16_t crc_x25(const uint8_t* data, size_t len);
+static std::deque<tSimFrame> recorded;
+
+static void spy_repeats(const tSimFrame* f)
+{
+    recorded.push_back(*f);
+    for (int i = 0; i < 2; i++) { // one of the last seconds, one of any time: also of before a restart
+        size_t n = recorded.size();
+        tSimFrame r = recorded[(i) ? rnd() % n : n - 1 - rnd() % std::min<size_t>(n, 100)];
+        int64_t t = f->t1 + rnd() % (20 * MS);
+        r.t1 = t + (r.t1 - r.t0);
+        r.t0 = t;
+        r.node = SIM_NODES - 1;
+        W.air.push_back(r);
+    }
+}
+
+static void s_recorded(void)
+{
+    static const char* const levels[] = { "signed", "light", "strong", "max" };
+    for (int privacy = 0; privacy < 4; privacy++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 110 + privacy);
+        recorded.clear();
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Privacy", levels[privacy] } });
+        air_spy = spy_repeats;
+        for (int n = 0; n < 2; n++) { power_off(n); run_ms(1500); power_on(n); run_until_true(8000, all_up); } // it has some STARTUPs too
+        printf("       %s, every frame comes again twice\n", levels[privacy]);
+        int down_ms = 0, lq = 0;
+        for (int i = 0; i < 1000; i++) { run_ms(10); if (!all_up()) down_ms += 10; lq += get(1, "lq"); }
+        char s[100];
+        snprintf(s, sizeof(s), "without the link for %d ms, LQ %d", down_ms, lq / 1000);
+        check(!down_ms && lq / 1000 > 75, s);
+        data_both_ways(300, 300, 5, "data");
+        for (int n = 1; n >= 0; n--) {
+            power_off(n); run_ms(2000); power_on(n);
+            check_ms(run_until_true(8000, all_up), 8000, (n) ? "the receiver restarted, connected" : "the ground radio restarted, connected");
+        }
+        data_both_ways(300, 300, 5, "data");
+        air_spy = nullptr;
+    }
+}
+
+
+// a frame that comes late is a true one when the receiver missed it before: many starts while old and late frames come
+template <int SEED> static void s_replays(void)
+{
+    world_init(1, 500 + SEED);
+    recorded.clear();
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Privacy", (SEED & 1) ? "max" : "light" } });
+    air_spy = spy_repeats;
+    int down_ms = 0;
+    for (int k = 0; k < 6; k++) {
+        int n = k & 1;
+        power_off(n); run_ms(1500); power_on(n);
+        check_ms(run_until_true(8000, all_up), 5000, (n) ? "the receiver restarted, connected" : "the ground radio restarted, connected");
+        for (int i = 0; i < 500; i++) { run_ms(10); if (!all_up()) down_ms += 10; }
+    }
+    check(!down_ms, "no loss of the link after any start");
+    air_spy = nullptr;
+}
+
+
+// someone who knows even the next channel and the time, and is a moment ahead of the ground radio with a frame that looks
+// like its own
+static void spy_forges(const tSimFrame* f)
+{
+    if (f->node != 0 || f->radio != 0 || f->t1 - f->t0 > 7 * MS || !get(0, "connected")) return;
+    tSimFrame r = *f;
+    r.hz = get(0, "next_khz") * 1e3;
+    r.node = SIM_NODES - 1;
+    for (int i = 3; i < r.len - 2; i++) if (!(rnd() % 8)) r.data[i] ^= rnd();
+    r.data[2] = f->data[2]; // still of the ground radio
+    uint16_t crc = crc_x25(r.data, r.len - 2);
+    memcpy(r.data + r.len - 2, &crc, 2);
+    r.t1 = f->t0 + get(0, "cycle_ms") * MS - 300000;
+    r.t0 = r.t1 - (f->t1 - f->t0);
+    W.air.push_back(r);
+}
+
+static void s_forged(void)
+{
+    static const char* const levels[] = { "signed", "light", "strong", "max", "off" };
+    for (int privacy = 0; privacy < 5; privacy++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 115 + privacy);
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Radio Scheme", "single" }, { "Privacy", levels[privacy] } });
+        air_spy = spy_forges;
+        int down_ms = 0, lq = 0;
+        for (int i = 0; i < 1000; i++) { run_ms(10); if (!all_up()) down_ms += 10; lq += get(1, "lq"); }
+        char s[100];
+        snprintf(s, sizeof(s), "%s, a forged frame before each: without the link for %d ms, LQ %d", levels[privacy], down_ms, lq / 1000);
+        if (privacy < 4) {
+            check(!down_ms && lq / 1000 > 85, s);
+            data_both_ways(100, 100, 5, "data");
+        } else {
+            printf("       %s\n", s);
+        }
+        air_spy = nullptr;
     }
 }
 
 
 static void s_restart2(void) // with several receivers the ground radio's frames go on while one still has the old keys
 {
-    static const char* const levels[] = { "off", "lvl 1", "lvl 2" };
+    static const char* const levels[] = { "off", "light", "strong" };
     for (int privacy = 0; privacy < 3; privacy++) {
         for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
         world_init(2, 90 + privacy);
@@ -1045,7 +1149,7 @@ static void s_update(void)
 static void s_update_bad(void)
 {
     world_init(1, 98);
-    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Turbo" }, { "Privacy", "lvl 2" } });
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Turbo" }, { "Privacy", "strong" } });
 
     int starts = W.node[1].starts;
 
@@ -1183,10 +1287,10 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind },
     { "fast", s_mode<0> }, { "medium", s_mode<1> }, { "long", s_mode<2> }, { "turbo", s_mode<3> },
     { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial },
-    { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> },
+    { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
-    { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
+    { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };
 
 

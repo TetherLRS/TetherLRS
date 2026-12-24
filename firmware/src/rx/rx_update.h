@@ -21,6 +21,7 @@
 
 
 #define UPDATE_LINK_MS          60000
+#define UPDATE_PIECES_MS        3000 // the pieces of a frame come that close together, also with losses at 8 Hz
 #define UPDATE_RESTART_MS       500 // after the ground radio knows
 #define UPDATE_RESTART_TMO_MS   5000 // or without: the check of the image can cost the link
 
@@ -70,6 +71,7 @@ class tRxUpdate
 
     uint8_t buf[2 * (sizeof(tUpdateFrame) + UPDATE_DATA_MAX + 2)];
     uint16_t len;
+    uint32_t tpiece_ms; // when the frame that is not whole began
 
     bool wait_link; // this firmware is new and has not heard the ground radio yet
 };
@@ -138,6 +140,7 @@ void tRxUpdate::Arrived(uint8_t said)
 void tRxUpdate::Put(const uint8_t* const data, uint8_t data_len)
 {
     if (len + data_len > (uint16_t)sizeof(buf)) len = 0; // cannot be, unless the frames are broken: they come again
+    if (!len) tpiece_ms = millis32();
     memcpy(buf + len, data, data_len);
     len += data_len;
 }
@@ -152,6 +155,7 @@ void tRxUpdate::Do(bool radio_sends)
         esp_restart();
     }
     if (len && radio_sends) parse();
+    if (!connected() || millis32() - tpiece_ms > UPDATE_PIECES_MS) len = 0; // the rest of it does not come any more
 }
 
 
@@ -178,6 +182,7 @@ void tRxUpdate::parse(void)
         pos = crc_pos + 2;
     }
     len -= pos;
+    if (pos) tpiece_ms = millis32();
     memmove(buf, buf + pos, len);
 }
 
