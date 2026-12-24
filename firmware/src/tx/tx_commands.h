@@ -68,7 +68,7 @@ bool link_task_set(uint8_t task, uint8_t slot = 0xFF) // 0xFF: the selected rece
     // set a timeout if relevant, or do other things as needed
     switch (link_task) {
     case LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP:
-        if (!rxslot[slot].key_fresh) { // a fresh key once per connect, the repeats of the command carry the same one
+        if (!rxslot[slot].key_fresh) { // the repeats of the command carry the same key, also after the link was lost
             crypto.SetReceiveKey(slot, setup_new_random());
             rxslot[slot].key_fresh = true;
         }
@@ -223,12 +223,14 @@ void receive_command_answer(tFrame* const frame, uint8_t slot)
 }
 
 
-// the receiver asks for a STARTUP that names its random. Nobody vouches for that, so only one that is not connected is
-// heard; when it is another random the receiver has lost its key or used it up, and gets a new one
+// the receiver asks for a STARTUP that names its random. Nobody vouches for that, so one that is connected and has
+// answered with its setup is not heard: before that, with no MAC (level 1), it may seem connected under an old key.
+// When it is another random the receiver has lost its key or used it up, and gets a new one
 void receive_hello(tFrame* const frame, uint8_t slot)
 {
     uint64_t hello;
-    if (frame_data(frame)[0] != FRAME_CMD_RX_HELLO || frame->data_len != 1 + 8 || slot_connected(slot)) return;
+    if (frame_data(frame)[0] != FRAME_CMD_RX_HELLO || frame->data_len != 1 + 8) return;
+    if (slot_connected(slot) && rxslot[slot].setup_known) return;
     memcpy(&hello, frame_data(frame) + 1, 8);
     if (hello == rxslot[slot].hello) return;
     rxslot[slot].hello = hello;

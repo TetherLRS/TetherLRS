@@ -15,9 +15,9 @@ Key handling:
   bind, so bind in a safe place and bind again if in doubt. With a link key no air bind is needed: radios flashed
   with the same phrase and key share the static key.
 - the keys of a session: the Tx draws a random at start for the frames it sends (one key for every receiver of
-  the group) and a random for each receiver when it (re)connects it, for the frames that receiver sends. Both go to
+  the group) and a random for each receiver that asks for a key, for the frames that receiver sends. Both go to
   the receiver in GET_RX_SETUPDATA_STARTUP, encrypted and authenticated with the static key (12-byte random nonce,
-  8-byte MAC).
+  8-byte MAC). They last through a loss of the link: only a receiver that has lost them asks again.
 - the receiver takes new keys only from a STARTUP that names the random it asked with last (RX_HELLO), and draws
   another one then: a STARTUP recorded earlier is worth nothing, so an old key never comes back and no nonce is ever
   used twice under one key. A Tx that hears nobody (Downlink off) cannot know that random: its STARTUP says so, and a

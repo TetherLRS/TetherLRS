@@ -235,7 +235,8 @@ void link_state_do(void)
 
     case LINK_STATE_TRANSMIT: {
         // Rx Downlink off: beside a receiver that answers; a slot beyond Rx Count has no reply window either
-        bool silent = (rx_silent || Setup.Rx.Downlink == RX_DOWNLINK_OFF || Config.RxSlot >= Config.RxCount) && !bind.IsInBind();
+        bool silent = (rx_silent || Setup.Rx.Downlink == RX_DOWNLINK_OFF || Config.RxSlot >= Config.RxCount ||
+                       rx_keys == RX_KEYS_UNPROVEN) && !bind.IsInBind();
         bool sending = false;
         if (silent) {
             sx_serial.discard(); // or the autopilot's old data would go out once the downlink is back

@@ -29,6 +29,14 @@ tBondReorder bond; // the Tx's lanes, put out in order
 
 bool rx_silent; // the Tx's last frame said Downlink off; frames keep saying it, so nothing is stored
 uint8_t rx_silent_missed[LINK_LANE_NUM]; // frames missed in a row where the Tx sends one way
+
+typedef enum {
+    RX_KEYS_UNPROVEN = 0, // the frames do not open: this end's keys are old, or the Tx is another's. It hops along, silent
+    RX_KEYS_ASKED, // a STARTUP proved the Tx, the keys are to come
+    RX_KEYS_GOOD,
+} RX_KEYS_ENUM;
+
+uint8_t rx_keys; // what the Tx's frames proved since this end listens, RX_KEYS_ENUM
 bool bond_single_rx; // bonded radios: the Tx's last frame said one frame goes out on both; mirrored in the answers
 
 // bonded lanes bring two frames a cycle: the LQ counts the cycle once
@@ -162,7 +170,8 @@ void receive_command(tFrame* const frame)
 }
 
 
-// the Tx's STARTUP with the session's keys: true when it is from the Tx and for this receiver
+// the Tx's STARTUP with the session's keys: false when it is not from the Tx or for another receiver, and when a link
+// may not live on it
 bool receive_startup(tFrame* const frame)
 {
     uint8_t* data = frame_data(frame);
@@ -171,14 +180,17 @@ bool receive_startup(tFrame* const frame)
     switch (crypto.OpenStartup(data + 1, (Config.LinkHeader) ? Config.RxSlot : 0, connected())) {
     case CRYPTO_STARTUP_ASK:
         link_hello = true;
-        return !connected(); // it can be a recorded one, a link does not live on it
+        if (connected()) return false; // it can be a recorded one
+        rx_keys = RX_KEYS_ASKED;
+        return true;
     case CRYPTO_STARTUP_SAME:
     case CRYPTO_STARTUP_NEW_KEYS:
         Config.SessionRandom = crypto.SessionRandom(); // only for reporting
         link_task = LINK_TASK_RX_SEND_RX_SETUPDATA;
+        rx_keys = RX_KEYS_GOOD;
         return true;
     }
-    return false;
+    return !connected(); // it tells the hop index as good as one that does not open
 }
 
 
@@ -414,18 +426,21 @@ bool handle_receive(uint8_t antenna, uint8_t lane)
     if (opened == FRAME_OPEN_BAD) {
         if (rx_status == RX_STATUS_VALID) event_log.FrameLocked();
         handle_receive_none(lane);
-        return false;
+        // without a link this end hops along with it all the same: with several receivers a STARTUP is rare
+        if (rx_status != RX_STATUS_VALID || !crypto.PrivacyLevel() || connected()) return false;
     }
 
-    // of a frame of the key exchange the header is believed only this, and only until there is a link
+    // of a frame that proves nothing, or of the key exchange, the header is believed only this, and only until there is
+    // a link
     stats.received_fhss_index_band = frame->tx.fhss_index_band;
     stats.received_fhss_index = frame->tx.fhss_index;
+    if (opened != FRAME_OPEN_OK && !connected()) rx_silent = frame->tx.rx_silent;
 
     if (opened == FRAME_OPEN_PLAIN) {
-        if (!connected()) rx_silent = frame->tx.rx_silent;
         sender.NoAnswer(lane);
         if (!receive_startup(frame)) return false;
-    } else {
+    } else if (opened == FRAME_OPEN_OK) {
+        rx_keys = RX_KEYS_GOOD;
         rx_silent_missed[lane] = 0;
         receive_frame(frame, lane);
     }

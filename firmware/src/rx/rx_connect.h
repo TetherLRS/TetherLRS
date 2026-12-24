@@ -84,6 +84,7 @@ void link_init(void)
     link_data_up_x8 = 8 * rx_link_data_max();
     bond_single_rx = false;
     rx_silent = false;
+    rx_keys = RX_KEYS_UNPROVEN;
     bond.Init(rx_output);
     crypto.Restart();
 }
@@ -193,7 +194,7 @@ void connect_heard(void)
     if (!bind.IsInBind()) { // a bind has one channel and no keys
         uint8_t bands_needed = (Config.IsDualBand) ? 0x03 : 0x01; // on one band the Tx always tells band 0
         if ((connect_bands_seen & bands_needed) != bands_needed) return;
-        if (!crypto.ValidKeys() || !crypto.SessionKeys()) return; // the keys come with a STARTUP
+        if (!crypto.ValidKeys() || rx_keys != RX_KEYS_GOOD) return; // the keys come with a STARTUP
     }
     connect_state = CONNECT_STATE_CONNECTED;
     connected_once = true;
@@ -215,6 +216,7 @@ void connect_update(tReceived received)
         if (connected() && !bind.IsInBind()) event_log.LinkLost(stats.GetLastRssi());
         connect_state = CONNECT_STATE_LISTEN;
         connect_listen_cnt = 0;
+        rx_keys = RX_KEYS_UNPROVEN;
         link_state = LINK_STATE_RECEIVE;
         // Mode = auto: silent since the answer naming the new mode went out, so the Tx has it and restarted (its
         // last frame, the ack, can be lost or not sent); a Tx that gave the change up sends data frames

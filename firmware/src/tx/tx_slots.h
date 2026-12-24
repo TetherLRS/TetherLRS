@@ -33,7 +33,7 @@ typedef struct {
     uint16_t connect_tmo_cnt;
     uint8_t connect_sync_cnt;
     bool connected_once;
-    bool key_fresh; // its receive key was drawn since it was last seen dropping
+    bool key_fresh; // its receive key was drawn since it last asked for one
     bool setup_known; // it answered a setup request since it connected
     char device_name[20+1];
     uint32_t firmware_version;

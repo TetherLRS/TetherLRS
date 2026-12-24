@@ -151,8 +151,7 @@ void slot_connect_update(uint8_t slot, bool heard)
     if (rs->connect_state == CONNECT_STATE_CONNECTED && !rs->connect_tmo_cnt) {
         rs->connect_state = CONNECT_STATE_LISTEN;
         if (!bind.IsInBind()) event_log.LinkLost(rs->rssi, slot);
-        rs->key_fresh = false; // it may come back restarted
-        rs->setup_known = false;
+        rs->setup_known = false; // its key stays: when it comes back without it, it asks for another
     }
 
     if (rs->connect_state != CONNECT_STATE_CONNECTED) rarq[slot].Drop();
