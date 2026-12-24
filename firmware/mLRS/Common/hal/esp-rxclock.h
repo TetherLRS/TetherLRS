@@ -63,6 +63,7 @@
 #define CLOCK_SHIFT_US  1000 // 1 ms
 
 volatile bool doPostReceive;
+volatile uint16_t cycles_missed; // before the one doPostReceive tells: the loop stood still
 
 static uint32_t CLOCK_PERIOD_US;
 static volatile tick_t next_tick_us;
@@ -122,10 +123,12 @@ static void IRAM_ATTR event_callback(void)
 
     // fire rx event if due
     if (TIME_GE(now, next_rx_us)) {
+        if (doPostReceive) cycles_missed++;
         doPostReceive = true;
         next_rx_us += CLOCK_PERIOD_US;
         while (TIME_GE(GET_MICROS(), next_rx_us)) {
             next_rx_us += CLOCK_PERIOD_US;
+            cycles_missed++;
         }
     }
 
@@ -161,6 +164,7 @@ void tRxClock::Init(uint16_t period_ms)
 {
     CLOCK_PERIOD_US = period_ms * 1000;
     doPostReceive = false;
+    cycles_missed = 0;
 
     if (initialized) return;
     initialized = true;
@@ -205,6 +209,8 @@ IRAM_ATTR void tRxClock::Reset(void)
 
     tick_t now = GET_MICROS();
     next_rx_us = now + CLOCK_SHIFT_US;
+    doPostReceive = false; // the frame's own is still to come
+    cycles_missed = 0;
     schedule_next(now);
 
     EXIT_CRITICAL_API();

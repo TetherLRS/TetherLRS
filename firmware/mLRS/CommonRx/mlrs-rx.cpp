@@ -270,8 +270,12 @@ void irq_read(void)
 }
 
 
+#include "rx_hops.h"
+
+
 uint8_t link_rx1_status;
 uint8_t link_rx2_status;
+uint8_t connect_state;
 bool rx_silent; // the Tx's last frame said Downlink off; frames keep saying it, so nothing is stored
 
 
@@ -508,7 +512,8 @@ dbg.puts("fail a");dbg.putc(antenna+'0');dbg.puts(" ");dbg.puts(u8toHEX_s(res));
 
     if (res == CHECK_OK || res == CHECK_ERROR_CRC) { // at least crc1 must be valid
 
-        if (do_clock_reset) rxclock.Reset();
+        // a frame read after its cycle was due is older than it looks, it would shift the clock
+        if (do_clock_reset && (connect_state == CONNECT_STATE_LISTEN || !doPostReceive)) rxclock.Reset();
 
         rx_status = (res == CHECK_OK) ? RX_STATUS_VALID : RX_STATUS_CRC1_VALID;
     }
@@ -601,7 +606,6 @@ uint16_t tick_1hz_commensurate;
 
 uint8_t link_state;
 uint8_t link_tx_status;
-uint8_t connect_state;
 uint16_t connect_tmo_cnt;
 uint8_t connect_sync_cnt;
 uint8_t connect_fhss_index_band_seen;
@@ -734,6 +738,7 @@ INITCONTROLLER_END
     case LINK_STATE_RECEIVE:
         if (connect_state >= CONNECT_STATE_SYNC) { // we hop only if not in listen
             fhss.HopToNext();
+            hopped = true;
         }
         sx.SetRfFrequency(fhss.GetCurrFreq());
         sx2.SetRfFrequency(fhss.GetCurrFreq2());
@@ -910,6 +915,9 @@ dbg.puts(s8toBCD_s(stats.last_rssi2));*/
             }
         }
 
+        link_rx1_status = link_rx2_status = RX_STATUS_NONE; // a frame counts once, also if the next cycle comes too early
+        bool late = hops_catch_up(connect_state == CONNECT_STATE_LISTEN);
+
         if (valid_frame_received) { // valid frame received
             switch (connect_state) {
             case CONNECT_STATE_LISTEN:
@@ -974,6 +982,8 @@ dbg.puts(s8toBCD_s(stats.last_rssi2));*/
             // we are on the correct frequency, so no need to hop
             link_state = LINK_STATE_TRANSMIT; // TODO: is superfluous, isn't it? no path for which it would not be TX
         }
+
+        if (late && link_state == LINK_STATE_TRANSMIT) link_state = LINK_STATE_RECEIVE;
 
         if ((connect_state >= CONNECT_STATE_SYNC) ||
             (link_state == LINK_STATE_RECEIVE) || (link_state == LINK_STATE_TRANSMIT)) {
