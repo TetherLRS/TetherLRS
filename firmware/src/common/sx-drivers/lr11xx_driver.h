@@ -125,6 +125,7 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
 
     void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
     {
+        SetFs(); // straight from receiving, FSK now and then sends the preamble alone (ExpressLRS found it, their #3899)
         set_frame_len(len);
         WriteBuffer(data, len);
         ClearIrq(LR11XX_IRQ_ALL);
