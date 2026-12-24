@@ -49,6 +49,8 @@ bool safe_start_was_bad(void)
     }
 }
 
+bool safe_start_supply(void) { return (esp_reset_reason() == ESP_RST_BROWNOUT); }
+
 void safe_start_load(void) {}
 void safe_start_store(void) {}
 void watchdog_init(void) { esp_task_wdt_add(NULL); } // the core has it running, 5 s
@@ -80,6 +82,8 @@ bool safe_start_was_bad(void)
     return (reason == REASON_WDT_RST || reason == REASON_EXCEPTION_RST || reason == REASON_SOFT_WDT_RST);
 }
 
+bool safe_start_supply(void) { return false; } // it does not tell
+
 void safe_start_load(void) { ESP.rtcUserMemoryRead(SAFE_START_RTC_OFS, (uint32_t*)&safe_start, sizeof(safe_start)); }
 void safe_start_store(void) { ESP.rtcUserMemoryWrite(SAFE_START_RTC_OFS, (uint32_t*)&safe_start, sizeof(safe_start)); }
 void watchdog_init(void) {} // runs since power up, and the core feeds it between two loops
@@ -108,6 +112,8 @@ bool safe_start_was_bad(void)
     return bad;
 }
 
+bool safe_start_supply(void) { return false; }
+
 void safe_start_load(void) {}
 void safe_start_store(void) {}
 void watchdog_init(void) { watchdog_ms = 1; }
@@ -123,10 +129,13 @@ void safe_start_good(void) {}
 #endif
 
 
+bool safe_start_bad; // this start came after a hang or a crash
+
+
 // once, at the start
 void safe_start_init(void)
 {
-    bool bad = safe_start_was_bad();
+    bool bad = safe_start_bad = safe_start_was_bad();
     safe_start_load();
     if (!bad || safe_start.magic != SAFE_START_MAGIC) safe_start.cnt = 0;
     if (bad) safe_start.cnt++;

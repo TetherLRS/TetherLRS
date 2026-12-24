@@ -298,6 +298,7 @@ bool handle_receive(uint8_t slot)
         if (rx == rx_selected && !lq_valid_counted) { stats.valid_frames_received.Inc(); lq_valid_counted = true; }
         return true;
     }
+    event_log.FrameLocked();
     return false;
 }
 
@@ -395,6 +396,8 @@ uint8_t read_frame(uint8_t antenna)
         if (valid) {
             rx_status = RX_STATUS_VALID;
             ant_lq[antenna].Inc();
+        } else {
+            event_log.FrameBroken();
         }
 
         // its slot is in the link header, or told by the time when it could not be read; bonded radios: the antenna is

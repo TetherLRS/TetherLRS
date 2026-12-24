@@ -89,6 +89,7 @@ uint16_t rx_payload_waiting(void)
 //-------------------------------------------------------
 
 uint8_t link_task;
+uint8_t link_log_page; // of the event log, for the Tx
 bool link_hello; // the Tx has to name this receiver's random before its keys count: tell it
 bool doParamsStore;
 bool doLinkRestart; // Mode = auto: the link restarts with mode_auto_current
@@ -138,6 +139,10 @@ void receive_command(tFrame* const frame)
     case FRAME_CMD_GET_RX_SETUPDATA_WRELOAD:
         setup_reload();
         link_task = LINK_TASK_RX_SEND_RX_SETUPDATA;
+        break;
+    case FRAME_CMD_GET_RX_LOG:
+        link_log_page = data[1];
+        link_task = LINK_TASK_RX_SEND_LOG;
         break;
     case FRAME_CMD_SET_LINK: {
         // Mode = auto: the mode and band to restart with; the answer names them, the restart waits for the Tx to have
@@ -237,6 +242,13 @@ void prepare_frame(uint8_t antenna)
         if (link_task == LINK_TASK_RX_SEND_RX_SETUPDATA) {
             sender.LoadCmd(lanes, pack_rxcmdframe_rxsetupdata(sender.Data(LINK_LANE_A)));
             if (mode_auto_pending != MODE_AUTO) link_restart_after_ack = true;
+        } else
+        if (link_task == LINK_TASK_RX_SEND_LOG) {
+            tRxCmdFrameRxLog log;
+            log.cmd = FRAME_CMD_RX_LOG;
+            uint8_t len = event_log.Page(&log, link_log_page);
+            memcpy(sender.Data(LINK_LANE_A), &log, len);
+            sender.LoadCmd(lanes, len);
         } else
         if (doLinkRestart) { // no data into the last frame before the link restarts, it would be lost
         } else
@@ -400,6 +412,7 @@ bool handle_receive(uint8_t antenna, uint8_t lane)
 
     uint8_t opened = (rx_status == RX_STATUS_VALID) ? frame_open(frame, 0, lane) : FRAME_OPEN_BAD;
     if (opened == FRAME_OPEN_BAD) {
+        if (rx_status == RX_STATUS_VALID) event_log.FrameLocked();
         handle_receive_none(lane);
         return false;
     }
@@ -439,6 +452,7 @@ uint8_t read_frame(uint8_t antenna, bool sets_clock)
         rxclock.Heard(RX_LATE_US + (int32_t)radio_toa_us(antenna, Config.FrameLenHalf) - (int32_t)radio_toa_us(antenna, len), Config.ReplyNominal);
     }
     radio_read_signal(antenna); // also when the frame is bad
+    if (!ok) event_log.FrameBroken();
 
     return (ok) ? RX_STATUS_VALID : RX_STATUS_INVALID;
 }

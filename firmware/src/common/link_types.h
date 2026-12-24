@@ -64,10 +64,12 @@ typedef enum {
     LINK_TASK_TX_GET_RX_SETUPDATA_WRELOAD,
     LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP,
     LINK_TASK_TX_SET_LINK, // Mode = auto: the mode to restart with
+    LINK_TASK_TX_GET_RX_LOG, // the page rx_log_wanted of the receiver's event log
 #endif
 
 #ifdef DEVICE_IS_RECEIVER
     LINK_TASK_RX_SEND_RX_SETUPDATA,
+    LINK_TASK_RX_SEND_LOG,
 #endif
 } LINK_TASK_ENUM;
 

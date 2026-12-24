@@ -126,6 +126,7 @@ class tRxCli
     char buf[80]; // a link key line is 74 characters
     uint8_t pos;
     int8_t list_idx; // next parameter of a "pl" being printed, -1 when none
+    int8_t log_idx; // next line of a "log" being printed, -1 when none
 
     fmav_status_t status; // the parser for the tool's commands in the transparent and MSP modes
     uint8_t parse_buf[296];
@@ -143,7 +144,7 @@ void tRxCli::Init(void)
     listening = false;
     listen_tlast_ms = millis32();
     pos = 0;
-    list_idx = -1;
+    list_idx = log_idx = -1;
     memset(&status, 0, sizeof(status));
 }
 
@@ -235,7 +236,7 @@ void tRxCli::open(void)
     store_requested = false;
     memcpy(&copy, &Setup, sizeof(tSetup));
     pos = 0;
-    list_idx = -1;
+    list_idx = log_idx = -1;
     tlast_ms = millis32();
     sx_serial.flush(); // repeats of the unlock and half parsed frames of the other parsers go
     send_ack(TLRS_RXCLI_MAGIC + 1);
@@ -246,7 +247,7 @@ void tRxCli::close(void)
 {
     active = false;
     store_requested = false;
-    list_idx = -1;
+    list_idx = log_idx = -1;
     pos = 0;
     sx_serial.flush(); // CLI leftovers must not reach the MAVLink or MSP parsers
     memset(&status, 0, sizeof(status));
@@ -283,6 +284,18 @@ void tRxCli::session(void)
         return;
     }
 
+    if (log_idx >= 0) {
+        char s[EVENT_TEXT_LEN];
+        tEventCounts* counts = event_log.Counts();
+        for (uint8_t n = 0; n < TLRS_RXCLI_LINES_PER_DO && log_idx < EVENT_COUNTS_LINES + counts->num; n++, log_idx++) {
+            if (log_idx < EVENT_COUNTS_LINES) event_counts_text(s, log_idx, counts); else event_text(s, event_log.Get(log_idx - EVENT_COUNTS_LINES));
+            putsn(s);
+        }
+        if (log_idx >= EVENT_COUNTS_LINES + counts->num) log_idx = -1;
+        tlast_ms = tnow_ms;
+        return;
+    }
+
     if (tnow_ms - tlast_ms > TLRS_RXCLI_TMO_MS) { close(); return; }
 
     while (serial->available()) {
@@ -295,7 +308,7 @@ void tRxCli::session(void)
             putsn(">");
             command();
             pos = 0;
-            if (!active || list_idx >= 0 || store_requested) return;
+            if (!active || list_idx >= 0 || log_idx >= 0 || store_requested) return;
             continue;
         }
         if (c < 0x20 || c > 0x7E) continue; // a repeat of the binary unlock, never part of a command
@@ -332,6 +345,10 @@ void tRxCli::command(void)
     }
     if (!strcmp(buf, "pl")) {
         list_idx = 0;
+        return;
+    }
+    if (!strcmp(buf, "log")) {
+        log_idx = 0;
         return;
     }
     if (!strcmp(buf, "pstore")) {

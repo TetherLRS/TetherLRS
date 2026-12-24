@@ -283,10 +283,12 @@ uint8_t radio_event_from(tAny& radio, uint32_t status)
     if (status & tAny::IRQ_FRAME) {
         uint8_t head[8];
         radio.ReadBuffer(0, head, (bind.IsInBind()) ? 8 : 2); // a frame is always at the buffer's start
-        if (!is_own_frame(head)) return RADIO_EVENT_FOREIGN;
+        if (!is_own_frame(head)) { event_log.FrameOther(); return RADIO_EVENT_FOREIGN; }
         ev |= RADIO_EVENT_FRAME;
     }
-    return (ev) ? ev : RADIO_EVENT_ERROR;
+    if (ev) return ev;
+    event_log.RadioError();
+    return RADIO_EVENT_ERROR;
 }
 
 

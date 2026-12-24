@@ -21,6 +21,7 @@
 #include "link_stats.h"
 #include "bind.h"
 #include "fail.h"
+#include "event_log.h"
 #include "buzzer.h"
 #include "fan.h"
 #include "leds.h"
@@ -136,6 +137,19 @@ static inline void serial_poll(void)
     uartd_poll();
   #endif
 #endif
+}
+
+
+// a data port's queue is full: what comes in now is lost
+static inline bool serial_rx_full(void)
+{
+#ifdef USE_SERIAL
+    if (uartb_rx_bytesavailable() >= UARTB_RXBUFSIZE - 1) return true;
+#endif
+#ifdef USE_SERIAL2
+    if (uartd_rx_bytesavailable() >= UARTD_RXBUFSIZE - 1) return true;
+#endif
+    return false;
 }
 
 
@@ -399,6 +413,8 @@ STATIC_ASSERT(sizeof(tRxBindFrame) == FRAME_TX_RX_LEN, "tRxBindFrame len missmat
 
 STATIC_ASSERT(sizeof(tTxCmdFrameRxParams) <= FRAME_CMD_PAYLOAD_LEN, "tTxCmdFrameRxParams len missmatch")
 STATIC_ASSERT(sizeof(tRxCmdFrameRxSetupData) == FRAME_CMD_PAYLOAD_LEN, "tRxCmdFrameRxSetupData len missmatch")
+
+STATIC_ASSERT(sizeof(tRxCmdFrameRxLog) <= FRAME_CMD_PAYLOAD_LEN, "tRxCmdFrameRxLog len missmatch")
 
 STATIC_ASSERT(sizeof(tRxSetup) == 16, "tRxSetup len missmatch")
 STATIC_ASSERT(sizeof(tTxSetup) == 16, "tTxSetup len missmatch")

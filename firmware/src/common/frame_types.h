@@ -212,9 +212,11 @@ typedef struct
 //                                -> the Rx answers with RX_SETUPDATA, or with RX_HELLO when they are not an answer to its last one
 // CMD_SET_RX_PARAMS              tTxCmdFrameRxParams      -> the Rx answers with RX_SETUPDATA
 // CMD_STORE_RX_PARAMS            only 1 cmd byte          -> no response, rx reboots
+// CMD_GET_RX_LOG                 1 cmd byte + the page    -> the Rx answers with RX_LOG
 // Rx -> Tx
 // CMD_RX_SETUPDATA               tRxCmdFrameRxSetupData
 // CMD_RX_HELLO                   1 cmd byte + the 8 byte random the next STARTUP has to name
+// CMD_RX_LOG                     tRxCmdFrameRxLog
 
 typedef enum {
     FRAME_CMD_NONE = 0,
@@ -229,6 +231,8 @@ typedef enum {
     FRAME_CMD_GET_RX_SETUPDATA_STARTUP, // tx -> rx, ask for param & metadata, send session random
     FRAME_CMD_SET_LINK,                 // tx -> rx, Mode = auto: restart with this mode and band (2 bytes), answered with RX_SETUPDATA naming them
     FRAME_CMD_RX_HELLO,                 // rx -> tx, the random the next STARTUP has to name, so an old one is worth nothing
+    FRAME_CMD_GET_RX_LOG,               // tx -> rx, ask for a page of its event log
+    FRAME_CMD_RX_LOG,                   // rx -> tx, that page
 } FRAME_CMD_ENUM;
 
 

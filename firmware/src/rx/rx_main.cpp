@@ -207,6 +207,7 @@ uint8_t power_update_cnt; // loops until the power is updated: the changes of a 
 void systick_do(void)
 {
     serial_poll();
+    event_log.Tick_ms(serial_rx_full());
 
     if (connect_tmo_cnt) connect_tmo_cnt--;
 
@@ -257,6 +258,7 @@ void main_loop(void)
 {
 INITCONTROLLER_ONCE
     safe_start_init();
+    event_log.Start();
     usb_port.InitOnce();
     stack_check_init();
 RESTARTCONTROLLER
@@ -330,6 +332,7 @@ INITCONTROLLER_END
         radios_idle();
         leds.SetToParamStore();
         setup_store();
+        event_log.Add(EVENT_STORED);
         GOTO_RESTARTCONTROLLER;
     }
 
@@ -338,6 +341,7 @@ INITCONTROLLER_END
         if (mode_auto_pending != MODE_AUTO) {
             mode_auto_current = mode_auto_pending;
             band_auto_current = band_auto_pending;
+            event_log.LinkChanged(mode_auto_current, band_auto_current);
         }
         link_restart();
     }

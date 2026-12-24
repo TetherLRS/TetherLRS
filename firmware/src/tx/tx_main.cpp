@@ -275,6 +275,7 @@ uint32_t cycle_sent_us; // the air time of this cycle's frame, 0: it was held ba
 void systick_do(void)
 {
     serial_poll();
+    event_log.Tick_ms(serial_rx_full());
     cycle_tick_do();
     link_task_tick_ms();
     if (cycle_due) return;
@@ -338,6 +339,7 @@ void main_loop(void)
 {
 INITCONTROLLER_ONCE
     safe_start_init();
+    event_log.Start();
     stack_check_init();
     usb_port.InitOnce();
 RESTARTCONTROLLER
@@ -390,6 +392,7 @@ INITCONTROLLER_END
             radios_idle();
             leds.SetToParamStore();
             setup_store();
+            event_log.Add(EVENT_STORED);
             GOTO_RESTARTCONTROLLER;
         }
 
@@ -397,6 +400,7 @@ INITCONTROLLER_END
             if (mode_auto_pending != MODE_AUTO) {
                 mode_auto_current = mode_auto_pending;
                 band_auto_current = band_auto_pending;
+                event_log.LinkChanged(mode_auto_current, band_auto_current);
             }
             mode_auto_hold_s = MODE_AUTO_HOLD_S;
             link_restart();
@@ -436,6 +440,7 @@ INITCONTROLLER_END
         if (connected()) link_task_request(LINK_TASK_TX_GET_RX_SETUPDATA_WRELOAD);
         break;
     case TASK_BIND_START: bind.StartBind(tasks.GetBindSlot()); break;
+    case TASK_GET_RX_LOG: if (connected()) link_task_request(LINK_TASK_TX_GET_RX_LOG); break;
     case TASK_SELECT_RX: tx_select_rx(tasks.GetConfigIdValue()); break;
     case TASK_BIND_STOP: bind.StopBind(); break;
     case TASK_SYSTEM_BOOT: enter_system_bootloader(); break;

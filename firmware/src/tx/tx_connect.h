@@ -131,6 +131,7 @@ void slot_connect_heard(uint8_t slot)
     rs->connect_state = CONNECT_STATE_CONNECTED;
     rs->connected_once = true;
     connected_once = true;
+    if (!bind.IsInBind()) event_log.LinkUp(Config.Mode, Config.FrequencyBand, slot);
     // its setup, when not known, is asked for by link_task_pick()
 }
 
@@ -149,6 +150,7 @@ void slot_connect_update(uint8_t slot, bool heard)
 
     if (rs->connect_state == CONNECT_STATE_CONNECTED && !rs->connect_tmo_cnt) {
         rs->connect_state = CONNECT_STATE_LISTEN;
+        if (!bind.IsInBind()) event_log.LinkLost(rs->rssi, slot);
         rs->key_fresh = false; // it may come back restarted
         rs->setup_known = false;
     }
@@ -227,6 +229,7 @@ void bind_update(void)
         fhss.SetToBind(Config.frame_rate_ms);
         leds.SetToBind();
         for (uint8_t s = 0; s < RX_SLOT_NUM; s++) rxslot[s].connect_state = CONNECT_STATE_LISTEN;
+        event_log.Add(EVENT_BIND);
         break;
     case BIND_TASK_TX_RESTART_CONTROLLER:
         doParamsStore = true;

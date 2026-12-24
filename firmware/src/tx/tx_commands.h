@@ -20,6 +20,9 @@ uint16_t link_task_delay_ms;
 bool link_task_sent; // the command went out at least once
 uint8_t link_task_answers; // multipoint: the receivers that answered a change that goes to all of them
 bool doParamsStore;
+uint8_t rx_log_wanted; // the page of the receiver's event log the CLI asks for
+bool rx_log_here; // and it is in rx_log
+tRxCmdFrameRxLog rx_log;
 uint8_t link_startup_cnt; // cycles since the last setup request to a receiver that is not connected
 bool doLinkRestart; // Mode = auto: the link restarts with mode_auto_current
 uint8_t link_restart_cnt; // the restart waits for this many cycles: the next frame acks the receiver's answer
@@ -183,6 +186,13 @@ void link_task_pick(void)
 void receive_command_answer(tFrame* const frame, uint8_t slot)
 {
     uint8_t* data = frame_data(frame);
+
+    if (data[0] == FRAME_CMD_RX_LOG && slot == rx_selected) {
+        memcpy(&rx_log, data, (frame->data_len < sizeof(rx_log)) ? frame->data_len : sizeof(rx_log));
+        rx_log_here = (rx_log.page == rx_log_wanted);
+        if (link_task == LINK_TASK_TX_GET_RX_LOG && rx_log_here) link_task_reset();
+        return;
+    }
     if (data[0] != FRAME_CMD_RX_SETUPDATA) return;
 
     rxslot[slot].setup_known = true;
@@ -256,6 +266,10 @@ uint8_t pack_txcmd(uint8_t* const data) // returns its length
     case LINK_TASK_TX_STORE_RX_PARAMS:
         data[0] = FRAME_CMD_STORE_RX_PARAMS;
         break;
+    case LINK_TASK_TX_GET_RX_LOG:
+        data[0] = FRAME_CMD_GET_RX_LOG;
+        data[1] = rx_log_wanted;
+        return 2;
     case LINK_TASK_TX_SET_LINK:
         data[0] = FRAME_CMD_SET_LINK;
         data[1] = mode_auto_pending;

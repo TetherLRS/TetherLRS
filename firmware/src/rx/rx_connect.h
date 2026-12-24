@@ -196,6 +196,7 @@ void connect_heard(void)
     }
     connect_state = CONNECT_STATE_CONNECTED;
     connected_once = true;
+    if (!bind.IsInBind()) event_log.LinkUp(Config.Mode, Config.FrequencyBand);
     bind.auto_bind_tmo_ms = 0; // the bind after power up is for a receiver that never linked
 }
 
@@ -210,6 +211,7 @@ void connect_update(tReceived received)
     }
 
     if (connect_state != CONNECT_STATE_LISTEN) { // the link is gone
+        if (connected() && !bind.IsInBind()) event_log.LinkLost(stats.GetLastRssi());
         connect_state = CONNECT_STATE_LISTEN;
         connect_listen_cnt = 0;
         link_state = LINK_STATE_RECEIVE;
@@ -276,6 +278,7 @@ void bind_update(void)
         leds.SetToBind();
         connect_state = CONNECT_STATE_LISTEN;
         link_state = LINK_STATE_RECEIVE;
+        event_log.Add(EVENT_BIND);
         break;
     case BIND_TASK_RX_STORE_PARAMS: // bind.handle_receive() has set them
         doParamsStore = true;

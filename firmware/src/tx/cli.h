@@ -28,6 +28,9 @@ extern volatile uint32_t millis32(void);
 extern bool connected(void);
 extern bool connected_and_rx_setup_available(void);
 extern bool slot_connected(uint8_t slot);
+extern uint8_t rx_log_wanted;
+extern bool rx_log_here;
+extern tRxCmdFrameRxLog rx_log;
 extern uint8_t tx_rx_selected(void);
 extern uint8_t tx_bond_lanes(void);
 extern uint8_t tx_antenna_lq(uint8_t antenna);
@@ -372,6 +375,9 @@ class tTxCli
     void print_param_opt_list(uint8_t idx);
     void print_device_version(void);
     void print_frequencies_do(void); // printed in chunks
+    void print_log_do(void); // printed in chunks
+    void get_rx_log(uint8_t page);
+    void print_rx_log_do(void); // a page at a time, as the receiver sends them
     void stream(void);
 
     bool is_cmd(const char* const cmd);
@@ -407,6 +413,8 @@ class tTxCli
         CLI_STATE_PRINT_HELP,
         CLI_STATE_PRINT_PARAM_LIST,
         CLI_STATE_PRINT_LISTFREQS,
+        CLI_STATE_PRINT_LOG,
+        CLI_STATE_PRINT_RX_LOG,
     } CLI_STATE_ENUM;
 
     void print_it(uint8_t _state) { state = _state; print_index = 0; }
@@ -997,6 +1005,57 @@ void tTxCli::print_frequencies_do(void)
 }
 
 
+void tTxCli::print_log_do(void)
+{
+    char s[EVENT_TEXT_LEN];
+    tEventCounts* counts = event_log.Counts();
+
+    for (uint8_t count = 0; count < print_chunks_max; count++) { // only as many lines fit into tx buffer
+        if (print_index >= EVENT_COUNTS_LINES + counts->num) { print_it_reset(); return; }
+        if (print_index < EVENT_COUNTS_LINES) {
+            event_counts_text(s, print_index, counts);
+        } else {
+            event_text(s, event_log.Get(print_index - EVENT_COUNTS_LINES));
+        }
+        putsn(s);
+        print_index++;
+    }
+}
+
+
+void tTxCli::print_rx_log_do(void)
+{
+    char s[EVENT_TEXT_LEN];
+
+    if (!rx_log_here) {
+        if (millis32() - tlast_ms > 3000) { putsn("err: the receiver does not answer"); print_it_reset(); }
+        return;
+    }
+
+    for (uint8_t count = 0; count < print_chunks_max; count++) {
+        if (print_index < ((rx_log.page) ? rx_log.num : EVENT_COUNTS_LINES)) {
+            if (rx_log.page) event_text(s, &rx_log.event[print_index]); else event_counts_text(s, print_index, &rx_log.counts);
+            putsn(s);
+            print_index++;
+            continue;
+        }
+        if (rx_log.page && rx_log.num < EVENT_LOG_PAGE_NUM) { print_it_reset(); return; } // the last one
+        get_rx_log(rx_log.page + 1);
+        return;
+    }
+}
+
+
+void tTxCli::get_rx_log(uint8_t page)
+{
+    rx_log_wanted = page;
+    rx_log_here = false;
+    tasks.SetCliTask(TASK_GET_RX_LOG);
+    tlast_ms = millis32();
+    print_it(CLI_STATE_PRINT_RX_LOG);
+}
+
+
 void tTxCli::print_help_do(void)
 {
     for (uint8_t count = 0; count < print_chunks_max; count++) { // only as many lines fit into tx buffer
@@ -1015,7 +1074,10 @@ void tTxCli::print_help_do(void)
         case 11: putsn("  setconfigid     -> select config id"); break;
         case 12: putsn("  bind [= slot]   -> start binding, the receiver gets that reply slot"); break;
         case 13: putsn("  reload          -> reload all parameter settings"); break;
-        case 14: putsn("  stats           -> starts streaming statistics"); break;
+        case 14:
+            putsn("  stats           -> starts streaming statistics");
+            putsn("  log, log rx     -> what happened to this radio, to the receiver");
+            break;
         case 15:
             putsn("  linkkey [= hex] -> show, set (64 hex digits) or clear (none) the link key");
             putsn("  customplan [= kHz/span/lbt/dBm] -> show or set the plan of Region = custom");
@@ -1083,6 +1145,12 @@ bool rx_param_changed;
         return;
     case CLI_STATE_PRINT_LISTFREQS:
         print_frequencies_do();
+        return;
+    case CLI_STATE_PRINT_LOG:
+        print_log_do();
+        return;
+    case CLI_STATE_PRINT_RX_LOG:
+        print_rx_log_do();
         return;
     }
 
@@ -1212,6 +1280,12 @@ bool rx_param_changed;
             putsn("  send any character to stop");
 
         //-- miscellaneous
+        } else
+        if (is_cmd("log")) {
+            print_it(CLI_STATE_PRINT_LOG);
+        } else
+        if (is_cmd("log rx")) {
+            if (connected()) get_rx_log(0); else putsn("err: receiver not connected");
         } else
         if (is_cmd("listfreqs")) {
             print_it(CLI_STATE_PRINT_LISTFREQS);

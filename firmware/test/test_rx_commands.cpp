@@ -48,6 +48,10 @@ struct { int cnt; void StartBind(void) { cnt++; } } bind;
 int8_t radios_power_dbm(void) { return 0; }
 struct { uint32_t CurrKHz(uint8_t) { return 0; } } fhss;
 int8_t link_sensitivity_dbm(void) { return -100; }
+#define SAFE_START_H
+static bool safe_start_bad = false;
+static bool safe_start_supply(void) { return false; }
+#include "../src/common/event_log.h"
 
 struct tTestSerial : tSerialBase
 {
@@ -254,6 +258,16 @@ int main(void)
         for (char c : std::string("v\r")) port.in.push_back(c);
         run(false, 5);
         CHECK(port.out.find("Rx: ") != std::string::npos, "%s: and answers v", n);
+        port.out.clear();
+        event_log.Start();
+        for (uint8_t i = 0; i < 40; i++) event_log.Add(EVENT_STORED);
+        for (char c : std::string("log\r")) port.in.push_back(c);
+        run(false, 200);
+        uint32_t lines = 0, stored = 0;
+        for (char c : port.out) if (c == '\n') lines++;
+        for (size_t at = 0; (at = port.out.find("settings stored", at)) != std::string::npos; at++) stored++;
+        CHECK(port.out.find("  up ") != std::string::npos && lines == 1 + EVENT_COUNTS_LINES + EVENT_LOG_NUM && stored == EVENT_LOG_NUM && rxcli.Active(),
+              "%s: and tells its whole event log", n);
         run(true, 2);
         CHECK(!rxcli.Active(), "%s: a Tx heard closes it", n);
     }
@@ -279,7 +293,7 @@ int main(void)
         fmav_status_t st = {};
         fmav_heartbeat_t hb = {};
         fmav_autopilot_version_t v = {};
-        tRxAutoPilot ap;
+        tRxAutoPilot ap = {};
         ap.Init();
         hb.autopilot = f.autopilot;
         fmav_msg_heartbeat_encode(&msg, 1, 1, &hb, &st);
