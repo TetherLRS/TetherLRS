@@ -35,6 +35,7 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `common/setup.h`, `common/setup_list.h` | the parameters: defaults, and what takes the place of a value the board has not |
 | `common/config.h` | what the link is set up to from the parameters |
 | `common/link_stats.h` | LQ, RSSI, bytes per second |
+| `common/event_log.h` | what happened lately, kept through a restart: what `log` prints |
 
 `test/` has the tests that run on a computer; `test/test_link_cycle.cpp` runs both ends' sharing and acknowledgements
 against each other with frames lost at random, and `test/test_setup.cpp` puts anything at all into the parameters of
@@ -122,6 +123,14 @@ Frequencies are in kHz everywhere; the register value of the chip is worked out 
 The bind phrase draws the hop sequence from it: no channel twice in a round, none beside the one before it. Ortho takes
 one channel in three, and the last character of the phrase a WiFi channel to leave out. A region's plan or a custom one
 takes the place of the band's channels, and all of its own are in every round.
+
+## The log
+
+Each radio keeps its last 30 events (`common/event_log.h`): starts and why, links up and lost, changes of mode, a serial
+port that was full, errors of the radio chip. They lie in memory a restart leaves alone, so what came before a hang can be
+read after it. `log` prints them, `log rx` asks the receiver for its own over the air, and the tool puts both into the
+file of a report. A new event is a value of `EVENT_ENUM`, a line in the CLI's text and one in the tool's; the phrase, the
+key and the data never go into it.
 
 ## A new mode, band or chip
 

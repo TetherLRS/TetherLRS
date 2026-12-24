@@ -42,6 +42,10 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
   commands). A receiver can also be silent on its own, so two receivers listen to one ground radio.
 - **A second serial output** on the receiver (the serial port's RX pin, or the board's second pad), and **USB as the
   data port** on ESP32-C3 and S3 boards whose USB pins are free.
+- **Little to set**: the speed, the use of two radios and what the autopilot is told about the link are automatic from the
+  factory; every choice is still there for who needs it.
+- **A log for when something goes wrong**: both radios remember their last events through a restart, and the tool saves
+  them with the settings in one file to send, without the bind phrase and the key.
 - **The TetherLRS tool**, for Windows, macOS and Linux or in the browser: it finds the radios, backs them up, flashes
   them without pressing buttons (also through a flight controller's serial passthrough), sets the bind phrase and the
   link key into the image, changes the settings of both radios, and measures the link with a loopback test.
