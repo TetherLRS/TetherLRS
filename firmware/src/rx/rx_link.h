@@ -479,14 +479,14 @@ void radio_event(uint8_t antenna)
         return;
     }
 
-    if (ev & RADIO_EVENT_FOREIGN) { // the Tx's frame may still come
-        if (link_state == LINK_STATE_RECEIVE_WAIT && link_rx_status[antenna] != RX_STATUS_VALID) radio_listen(antenna);
+    // another link's frame, or what should not come. The cycle goes on as it is: a hop out of turn would lose the link
+    if (link_state == LINK_STATE_TRANSMIT_WAIT && (ev & RADIO_EVENT_ERROR)) { // this answer does not get out any more
+        link_state = LINK_STATE_RECEIVE;
         return;
     }
-
-    // nothing else should come: listen again
-    link_state = LINK_STATE_RECEIVE;
-    rx_status_clear();
+    if (link_state == LINK_STATE_RECEIVE_WAIT && link_rx_status[antenna] != RX_STATUS_VALID) { // the radio stands by, and the Tx's frame may still come
+        radio_listen(antenna);
+    }
 }
 
 
