@@ -27,6 +27,7 @@ class tTxScan
     {
         running = true;
         begun = false;
+        wait_ms = (connected()) ? CONNECT_TMO_MS + 50 : 0; // so long the receiver answers, which is not what is looked for
         mode_auto = mode_auto_current;
         band_auto = band_auto_current;
     }
@@ -52,6 +53,7 @@ class tTxScan
         }
         if (millis32() - tstart_ms >= SCAN_TMO_MS) { Stop(); return first; }
         if (pass_done) return first; // not printed yet
+        if (millis32() - tstart_ms < wait_ms) { tpass_ms = millis32(); return first; }
 
         int8_t dbm = listen(antenna(), radio_freq_reg(antenna(), KHz(ch)));
         if (dbm > level[ch]) level[ch] = dbm;
@@ -118,6 +120,7 @@ class tTxScan
     uint8_t ch;
     int8_t level[FHSS_CHANNELS_MAX];
     uint32_t tstart_ms, tpass_ms;
+    uint16_t wait_ms;
     uint8_t mode_auto, band_auto;
 };
 
