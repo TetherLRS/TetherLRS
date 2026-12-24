@@ -175,7 +175,8 @@ class tRadio : public tChip
 
     //-- for the library
 
-    void WaitOnBusy(void) { while (tSocket::Busy()) { __NOP(); } }
+    // a chip may hang, and stay busy for ever: then nobody waits for it any more, and the loop calls Unstick()
+    void WaitOnBusy(void) { wait_on_busy(BUSY_TMO_MS); }
 
     void SpiSelect(void) override
     {
@@ -206,14 +207,7 @@ class tRadio : public tChip
         tSocket::PinsInit();
 
         delay_ms(tChip::POWER_UP_MS);
-        if (tSocket::HAS_RESET) { // this is super crucial !
-            tSocket::ResetLow();
-            delay_ms(tChip::RESET_MS);
-            tSocket::ResetHigh();
-            delay_ms(tChip::RESET_WAIT_MS);
-            WaitOnBusy();
-        }
-        this->AfterReset();
+        reset();
     }
 
     void StartUp(tSxGlobalConfig* const config)
@@ -236,6 +230,19 @@ class tRadio : public tChip
 
     //-- in the loop
 
+    bool Stuck(void) { return stuck; }
+
+    // true: it hung and starts from its reset, set up as it was. One that is dead is tried again now and then
+    bool Unstick(void)
+    {
+        if (!stuck || millis32() - treset_ms < ((dead) ? DEAD_AGAIN_MS : RESET_AGAIN_MS)) return false;
+        reset();
+        dead = stuck;
+        if (tSocket::HAS_DCDC) this->UseDcdc();
+        if (this->gconfig) Configure(this->gconfig);
+        return true;
+    }
+
     void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
     {
         tSocket::AmpTransmit();
@@ -247,6 +254,35 @@ class tRadio : public tChip
         tSocket::AmpReceive();
         tChip::SetToRx();
     }
+
+  private:
+    enum { BUSY_TMO_MS = 50, RESET_TMO_MS = 1000, RESET_AGAIN_MS = 2000, DEAD_AGAIN_MS = 60000 }; // commands take some ms at most
+
+    void reset(void)
+    {
+        stuck = false;
+        if (tSocket::HAS_RESET) { // this is super crucial !
+            tSocket::ResetLow();
+            delay_ms(tChip::RESET_MS);
+            tSocket::ResetHigh();
+            delay_ms(tChip::RESET_WAIT_MS);
+            wait_on_busy(RESET_TMO_MS);
+        }
+        treset_ms = millis32();
+        this->AfterReset();
+    }
+
+    void wait_on_busy(uint16_t tmo_ms)
+    {
+        if (stuck || !tSocket::Busy()) return;
+        uint32_t tstart_ms = millis32();
+        while (tSocket::Busy()) {
+            if (tSocket::HAS_RESET && millis32() - tstart_ms > tmo_ms) { stuck = true; return; } // else the watchdog's restart
+        }
+    }
+
+    bool stuck, dead; // dead: its reset did not help
+    uint32_t treset_ms;
 };
 
 
@@ -268,6 +304,8 @@ class tRadioNone
     int8_t RfPower_dbm(void) { return INT8_MIN; }
     int8_t GetRssiInst_dbm(void) { return -127; }
     void HandleAFC(void) {}
+    bool Stuck(void) { return false; }
+    bool Unstick(void) { return false; }
 };
 
 

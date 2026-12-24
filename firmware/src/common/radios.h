@@ -59,6 +59,17 @@ void radios_idle(void)
 }
 
 
+// each loop: a radio that hung misses some frames, and the link goes on
+void radios_unstick(void)
+{
+    if (sx.Unstick()) event_log.RadioHung();
+    if (sx2.Unstick()) event_log.RadioHung();
+}
+
+
+uint8_t radios_stuck(void) { return ((sx.Stuck()) ? 0x01 : 0) | ((sx2.Stuck()) ? 0x02 : 0); } // a bit per radio
+
+
 void radios_tune(void)
 {
     sx.SetRfFrequency(radio_freq_reg(ANTENNA_1, fhss.CurrKHz(ANTENNA_1)));

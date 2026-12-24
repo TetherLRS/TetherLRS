@@ -312,7 +312,7 @@ void link_state_do(void)
         radios_tune();
         cycle_sent_us = transmit(antenna);
         link_state = (cycle_sent_us) ? LINK_STATE_TRANSMIT_WAIT : LINK_STATE_RECEIVE;
-        link_sent = 0;
+        link_sent = radios_stuck(); // nobody waits for that one's frame
         radios_forget_events();
         if (cycle_sent_us && spare_while_sending(cycle_sent_us)) {
             spare_start(((Config.RxCount > 1) ? link_toa_us(Config.FrameLenHalf) : cycle_sent_us) - 1000);
@@ -403,6 +403,8 @@ INITCONTROLLER_END
     if (doSysTask()) systick_do();
 
     if (scan.Running()) {
+    radios_unstick();
+
         safe_start_do();
         scan_do();
         return;

@@ -249,7 +249,7 @@ void link_state_do(void)
             rxclock.Wait(link_toa_us(share.Conf().cap) - link_toa_us(share.Conf().half));
         }
         link_state = (sending) ? LINK_STATE_TRANSMIT_WAIT : LINK_STATE_RECEIVE;
-        link_sent = 0;
+        link_sent = radios_stuck(); // nobody waits for that one's frame
         radios_forget_events(); // a frame that came at the last moment
         break; }
     }
@@ -294,6 +294,7 @@ INITCONTROLLER_END
 
     radios_read();
     IF_SX(radio_event(ANTENNA_1));
+    radios_unstick();
     IF_SX2(radio_event(ANTENNA_2));
 
     if (doPostReceive && !radios_pending()) { // a radio's frame that is there belongs to this cycle

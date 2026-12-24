@@ -37,6 +37,7 @@ typedef enum {
     EVENT_RADIO_ERROR, // value: how many
     EVENT_SERIAL_SPEED, // Tx Ser Baudrate = auto found another, value: in 100 baud
     EVENT_SCAN, // the CLI's channel scan: the link stood still for it
+    EVENT_RADIO_HUNG, // value: how often
 } EVENT_ENUM;
 
 typedef enum {
@@ -119,8 +120,8 @@ class tEventLog
         ESP.rtcUserMemoryRead(EVENT_LOG_RTC_OFS, (uint32_t*)&event_store, sizeof(event_store));
 #endif
         memset(&counts, 0, sizeof(counts));
-        serial_full_new = radio_errors_new = 0;
-        serial_full_wait_ms = radio_errors_wait_ms = 0;
+        serial_full_new = radio_errors_new = radio_hung_new = 0;
+        serial_full_wait_ms = radio_errors_wait_ms = radio_hung_wait_ms = 0;
         counts.start_reason = (safe_start_supply()) ? EVENT_START_SUPPLY : (safe_start_bad) ? EVENT_START_HANG : EVENT_START_RESET;
         if (event_store.magic != EVENT_LOG_MAGIC || event_store.next >= EVENT_LOG_NUM || event_store.num > EVENT_LOG_NUM) {
             memset(&event_store, 0, sizeof(event_store));
@@ -164,12 +165,14 @@ class tEventLog
     void FrameLocked(void) { counts.frames_locked++; }
     void FrameOther(void) { counts.frames_other++; }
     void RadioError(void) { counts.radio_errors++; radio_errors_new++; }
+    void RadioHung(void) { counts.radio_errors++; radio_hung_new++; }
 
     void Tick_ms(bool serial_full)
     {
         if (serial_full) { counts.serial_full_ms++; if (serial_full_new < UINT16_MAX) serial_full_new++; }
         repeated(EVENT_SERIAL_FULL, &serial_full_new, &serial_full_wait_ms);
         repeated(EVENT_RADIO_ERROR, &radio_errors_new, &radio_errors_wait_ms);
+        repeated(EVENT_RADIO_HUNG, &radio_hung_new, &radio_hung_wait_ms);
     }
 
     tEventCounts* Counts(void)
@@ -214,8 +217,8 @@ class tEventLog
     }
 
     tEventCounts counts;
-    uint16_t serial_full_new, radio_errors_new; // not in an event yet
-    uint16_t serial_full_wait_ms, radio_errors_wait_ms;
+    uint16_t serial_full_new, radio_errors_new, radio_hung_new; // not in an event yet
+    uint16_t serial_full_wait_ms, radio_errors_wait_ms, radio_hung_wait_ms;
 };
 
 tEventLog event_log;
@@ -322,6 +325,10 @@ void event_text(char* s, const tEvent* const e)
         break;
     case EVENT_RADIO_ERROR:
         s = event_put(s, "radio errors: ");
+        event_putnum(s, e->value);
+        break;
+    case EVENT_RADIO_HUNG:
+        s = event_put(s, "the radio chip hung and was reset: ");
         event_putnum(s, e->value);
         break;
     case EVENT_SERIAL_SPEED:
