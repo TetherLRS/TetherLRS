@@ -29,9 +29,9 @@ bool tx_lanes(void) { return Config.Bonded && !bond_single; }
 
 void bond_init(void)
 {
-    bond_single = false;
-    bond_single_rx = false;
-    bond_cnt = 0;
+    bond_single = true;
+    bond_single_rx = true;
+    bond_cnt = BOND_LANES_AFTER_S - 1;
     bond_connected_s = 0;
     for (uint8_t l = 0; l < 2; l++) { ant_lq[l].Init(Config.frame_rate_hz); lane_ack_lq[l].Init(Config.frame_rate_hz); }
     bond.Init(bond_emit);
@@ -44,10 +44,10 @@ void bond_update_1hz(void)
     for (uint8_t l = 0; l < 2; l++) { ant_lq[l].Update1Hz(); lane_ack_lq[l].Update1Hz(); }
     if (!Config.Bonded) return;
 
-    if (!slot_connected(0)) { // a connect starts with the lanes
-        if (bond_single) sender.ToLanes();
-        bond_single = false;
-        bond_cnt = 0;
+    if (!slot_connected(0)) { // a connect starts on both, lane A alone may not get there; good ones become lanes at once
+        if (!bond_single) sender.ToSingle();
+        bond_single = true;
+        bond_cnt = BOND_LANES_AFTER_S - 1;
         bond_connected_s = 0;
         return;
     }

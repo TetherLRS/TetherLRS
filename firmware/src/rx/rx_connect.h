@@ -95,7 +95,7 @@ void link_init(void)
         rx_silent_missed[lane] = 0;
     }
     link_data_up_x8 = 8 * rx_link_data_max();
-    bond_single_rx = false;
+    bond_single_rx = true;
     rx_silent = false;
     rx_keys = RX_KEYS_UNPROVEN;
     bond.Init(rx_output);
