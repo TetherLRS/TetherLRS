@@ -116,6 +116,12 @@ in turn, by chance, and the receiver waits until it has seen both.
 
 The link is lost when nothing came for 1.25 s.
 
+A receiver whose processor stood still for some milliseconds, as while a flash is erased, works out from the clock how many
+hops went by and is on the right one again. It sends no answer for the frames it missed.
+
+A radio chip that no longer answers is reset and set up again within a quarter of a second, and the link goes on
+(`radios_unstick()`). Nothing in the main loop waits for a chip without a limit.
+
 ## Channels
 
 Frequencies are in kHz everywhere; the register value of the chip is worked out when it is tuned. A band is a row of
@@ -131,6 +137,35 @@ port that was full, errors of the radio chip. They lie in memory a restart leave
 read after it. `log` prints them, `log rx` asks the receiver for its own over the air, and the tool puts both into the
 file of a report. A new event is a value of `EVENT_ENUM`, a line in the CLI's text and one in the tool's; the phrase, the
 key and the data never go into it.
+
+## The flight record
+
+The ground radio writes 16 bytes a second into the part of the flash that the boards with an ESP32 or an ESP8266 do not
+use (`tx/flight_log.h`): signal and link quality both ways, the longest time without a frame, power, data, and between
+them the log's events. A flight begins with a link that holds for ten seconds and ends a minute after it is lost.
+
+The flash is a ring of sectors, each with a head that has a checksum, a counter and the flight's number; a power cut in
+the middle of a write spoils one record at most. Writing takes a fraction of a millisecond and is done in the cycle's pause.
+Erasing stops the processor for 50 ms and more, so half of the ring is erased ahead, one sector at a time, only while no
+receiver answers: the other half holds at least the last 12 hours of flight on an ESP32, and 4 on an ESP8285, which has less
+room and writes every other second. An update of an ESP8285 needs that room for a moment and leaves only a part of it.
+
+## The channel scan
+
+`scan` stops the link, and the ground radio's own receiver listens for 4 ms on each channel of the band, round after round
+(`tx/tx_scan.h`). Every third of a second it prints the loudest it heard on each one. It begins when the receiver has given
+the link up, whose answers would show otherwise, and ends after a minute if nobody ends it before.
+
+## A new firmware for the receiver, over the link
+
+`update rx` turns the ground radio's CLI into a pipe for the tool's frames (`common/update_frames.h`); the data of the link
+goes on beside them. The receiver writes the image into the application slot it does not run (`rx/rx_update.h`), so only the
+ESP32 family can. Each of its answers names the byte it waits for, and the tool sends on from there: whatever is lost goes
+again, and a transfer goes on after the link was away.
+
+Before it starts the new firmware the receiver checks that it is whole, for this board and of the same major version. The
+new one then has a minute to hear the ground radio. If it does not, or does not start at all, the one before comes back.
+The receiver does not know whether it flies: that it stays on the ground is up to who presses the button.
 
 ## A new mode, band or chip
 
