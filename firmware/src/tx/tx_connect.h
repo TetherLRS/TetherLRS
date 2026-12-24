@@ -73,6 +73,7 @@ void link_init(void)
 // session randoms; the sessions on the serial ports and the setup in RAM, stored or not, stay as they are
 void link_restart(void)
 {
+    if (connected()) link_change_ms = CONNECT_TMO_MS;
     radios_idle();
     setup_configure_link();
     Config.SessionRandom = setup_new_random();
@@ -265,6 +266,8 @@ void link_cycle(void)
     link_state = LINK_STATE_TRANSMIT;
     rx_status_clear();
     for (uint8_t s = 0; s < link_frames(); s++) rxslot[s].rx_status = RX_STATUS_NONE;
+
+    if (serial_data_old()) sx_serial.discard();
 
     link_task_update();
     power_update();

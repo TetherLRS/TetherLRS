@@ -268,7 +268,8 @@ void prepare_frame(uint8_t antenna)
             if (sender.Load(lanes, data_max, rx_read_payload)) {
                 stats.bytes_transmitted.Add(sender.Len(LINK_LANE_A) + ((lanes) ? sender.Len(LINK_LANE_B) : 0));
             }
-        } else {
+        } else
+        if (serial_data_old()) {
             sx_serial.discard();
         }
     }

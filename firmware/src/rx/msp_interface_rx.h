@@ -21,6 +21,7 @@
 
 extern volatile uint32_t millis32(void);
 extern bool connected(void);
+extern bool serial_data_old(void);
 extern tSetup Setup;
 extern tGlobalConfig Config;
 extern tStats stats;
@@ -145,10 +146,8 @@ void tRxMsp::Init(void)
 
 void tRxMsp::Do(void)
 {
-    if (!connected()) {
-        fifo_link_out.Flush();
-        telm_set_default_rate(MSP_TELM_BOXIDS_ID);
-    }
+    if (serial_data_old()) fifo_link_out.Flush();
+    if (!connected()) telm_set_default_rate(MSP_TELM_BOXIDS_ID);
 
     if (!SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) return;
 

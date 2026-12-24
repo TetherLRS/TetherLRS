@@ -23,6 +23,7 @@
 
 extern volatile uint32_t millis32(void);
 extern bool connected(void);
+extern bool serial_data_old(void);
 extern tSetup Setup;
 extern tGlobalConfig Config;
 extern tStats stats;
@@ -218,9 +219,7 @@ void tRxMavlink::Do(void)
     bool inject_radio_link_stats = false;
     bool inject_radio_status = false;
 
-    if (!connected()) {
-        link_out_flush();
-    }
+    if (serial_data_old()) link_out_flush();
 
     if (coalesce() != coalesce_last) {
         coalesce_last = coalesce();

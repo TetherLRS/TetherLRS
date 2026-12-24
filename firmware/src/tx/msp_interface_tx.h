@@ -21,7 +21,7 @@
 
 extern volatile uint32_t millis32(void);
 extern bool connected_and_rx_setup_available(void);
-extern bool serial_link_up(void);
+extern bool serial_data_old(void);
 extern tSetup Setup;
 extern tGlobalConfig Config;
 extern tSerialPorts Serials;
@@ -80,9 +80,7 @@ void tTxMsp::FrameLost(void)
 
 void tTxMsp::Do(void)
 {
-    if (!serial_link_up()) {
-        fifo_link_out.Flush();
-    }
+    if (serial_data_old()) fifo_link_out.Flush();
 
     if (!SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) return; // not selected
 

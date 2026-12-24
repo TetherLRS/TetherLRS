@@ -278,6 +278,7 @@ void systick_do(void)
     event_log.Tick_ms(serial_rx_full());
     cycle_tick_do();
     link_task_tick_ms();
+    if (link_change_ms) link_change_ms--;
     if (cycle_due) return;
 
     leds.Tick_ms(connected()); // can take long

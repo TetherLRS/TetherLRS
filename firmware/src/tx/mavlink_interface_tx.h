@@ -28,6 +28,7 @@ extern bool connected_and_rx_setup_available(void);
 #include "aircraft_info.h"
 #endif
 extern bool serial_link_up(void);
+extern bool serial_data_old(void);
 extern bool link_task_free(void);
 extern uint8_t tx_rx_selected(void);
 extern tSetup Setup;
@@ -198,11 +199,11 @@ void tTxMavlink::Do(void)
         radio_status_tlast_ms = tnow_ms;
         fifo_link_in.Flush();
         link_in_left = 0;
-        fifo_link_out.Flush();
 #ifdef USE_DISPLAY
         aircraft.StreamBroken();
 #endif
     }
+    if (serial_data_old()) fifo_link_out.Flush();
 
     if (!SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) return; // not selected
 

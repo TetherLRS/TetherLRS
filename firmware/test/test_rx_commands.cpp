@@ -36,6 +36,7 @@ static uint32_t now_ms;
 volatile uint32_t millis32(void) { return now_ms; }
 static bool is_connected;
 bool connected(void) { return is_connected; }
+bool serial_data_old(void) { return !is_connected; }
 uint16_t rx_link_data_up(void) { return 0; }
 uint16_t rx_link_data_max(void) { return 0; }
 tSetup Setup;

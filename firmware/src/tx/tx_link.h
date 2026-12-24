@@ -68,10 +68,7 @@ void load_payload(bool lanes, bool one_way)
 
     if (link_restart_cnt) return; // no data into the last frames before a link restart, it would be lost
 
-    if (!connected() && !one_way) {
-        sx_serial.flush();
-        return;
-    }
+    if (!connected() && !one_way) return;
 
     uint8_t data_max = ((one_way) ? share.Conf().cap : share.Limit()) - frame_layout.empty;
     if (sender.Load(lanes, data_max, tx_read_payload)) {

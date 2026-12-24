@@ -29,6 +29,7 @@ class tTxSxSerial : public tSerialBase
     void putbuf(uint8_t* const buf, uint16_t len) override { putbuf_from(0, buf, len); }
     void putbuf_from(uint8_t slot, uint8_t* const buf, uint16_t len); // a receiver's data, its slot keeps its stream apart
     void flush(void) override;
+    void discard(void);
 
   private:
     tSerialBase* ser;
@@ -79,6 +80,16 @@ void tTxSxSerial::flush(void)
     mavlink.flush(); // we don't distinguish here, can't harm to always flush MAVLink handler
     msp.flush(); // we don't distinguish here, can't harm to always flush MSP handler
     ser->flush();
+}
+
+
+// what waits for the link; the MAVLink and MSP handlers read the port all the time, and drop it themselves. No flush: with
+// the CLI on the same port that would take its bytes too
+void tTxSxSerial::discard(void)
+{
+    if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode) || SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) return;
+    uint8_t buf[64];
+    while (ser->getbuf(buf, sizeof(buf))) {}
 }
 
 

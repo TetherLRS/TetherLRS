@@ -210,6 +210,7 @@ void systick_do(void)
     event_log.Tick_ms(serial_rx_full());
 
     if (connect_tmo_cnt) connect_tmo_cnt--;
+    if (link_change_ms) link_change_ms--;
 
     leds.Tick_ms(connected());
 
@@ -239,7 +240,7 @@ void link_state_do(void)
                        rx_keys == RX_KEYS_UNPROVEN) && !bind.IsInBind();
         bool sending = false;
         if (silent) {
-            sx_serial.discard(); // or the autopilot's old data would go out once the downlink is back
+            if (!link_change_ms) sx_serial.discard(); // or the autopilot's old data would go out once the downlink is back
             if (rx_silent) share.Told(0); // the cycle is all the Tx's
         } else {
             sending = answer(tdiversity.Antenna());
@@ -315,7 +316,7 @@ INITCONTROLLER_END
 
     //-- Do MAVLink & MSP & DroneCAN, or the settings session, which has the serial to itself
 
-    rxcli.Do(connect_state == CONNECT_STATE_LISTEN && !bind.IsInBind(), connect_state == CONNECT_STATE_LISTEN || bind.IsInBind());
+    rxcli.Do(connect_state == CONNECT_STATE_LISTEN && !bind.IsInBind(), (connect_state == CONNECT_STATE_LISTEN && serial_data_old()) || bind.IsInBind());
     if (!rxcli.Active()) {
         mavlink.Do();
         msp.Do();

@@ -25,8 +25,14 @@ bool connected_once;
 uint16_t tick_1hz_cycles;
 uint8_t mode_auto_lost_s; // Mode = auto: seconds without a link
 
+// What comes in on the serial port without a link gets old and is dropped, so that nobody gets it once the link is back.
+// After a change of the mode the link is away for a moment only, and it is kept
+uint16_t link_change_ms;
+
 
 bool connected(void) { return (connect_state == CONNECT_STATE_CONNECTED); }
+
+bool serial_data_old(void) { return !connected() && !link_change_ms; }
 
 
 //-------------------------------------------------------
@@ -94,6 +100,7 @@ void link_init(void)
 // setup in RAM, stored or not, stay as they are
 void link_restart(void)
 {
+    if (connected()) link_change_ms = CONNECT_TMO_MS;
     radios_idle();
     setup_configure_link();
     rxclock_restart();

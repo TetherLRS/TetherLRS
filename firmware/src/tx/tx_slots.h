@@ -89,6 +89,13 @@ bool serial_link_up(void)
 }
 
 
+// What comes in on the serial port without a link gets old and is dropped, so that nobody gets it once the link is back.
+// After a change of the mode the link is away for a moment only, and it is kept
+uint16_t link_change_ms;
+
+bool serial_data_old(void) { return !serial_link_up() && !link_change_ms; }
+
+
 // answers a cycle brings: one per receiver, or one per lane
 uint8_t link_frames(void) { return (Config.Bonded) ? LINK_LANE_NUM : Config.RxCount; }
 
