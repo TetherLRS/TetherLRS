@@ -202,10 +202,47 @@ void power_update(void)
 }
 
 
+// the second that went, for the flight record; with several receivers the worst of them
+void flight_update_1hz(void)
+{
+    tFlightSecond f = {};
+    f.lq = f.lq_rx = 100;
+    int8_t rssi = 0, rssi_rx = 0;
+    for (uint8_t s = 0; s < Config.RxCount; s++) {
+        if (!slot_connected(s)) continue;
+        f.receivers |= 1 << s;
+        if (Config.RxCount == 1) {
+            rssi = stats.GetLastRssi();
+            rssi_rx = stats.received_rssi;
+            f.lq = stats.GetLQ_serial();
+            f.lq_rx = stats.received_LQ_serial;
+            break;
+        }
+        tRxSlot* rs = &rxslot[s];
+        if (rs->rssi < rssi) rssi = rs->rssi;
+        if (rs->received_rssi < rssi_rx) rssi_rx = rs->received_rssi;
+        if (rs->lq_serial.GetLQ() < f.lq) f.lq = rs->lq_serial.GetLQ();
+        if (rs->received_LQ_serial < f.lq_rx) f.lq_rx = rs->received_LQ_serial;
+    }
+    f.rssi = (rssi < 0) ? -(int16_t)rssi : 0;
+    f.rssi_rx = (rssi_rx < 0) ? -(int16_t)rssi_rx : 0;
+    f.snr = stats.GetLastSnr();
+    f.power_dbm = rfpower.Current_dbm();
+    f.mode_band = Config.Mode | (Config.FrequencyBand << 4);
+    uint32_t up = (stats.bytes_transmitted.GetBytesPerSec() + 31) / 32;
+    uint32_t down = (stats.bytes_received.GetBytesPerSec() + 31) / 32;
+    f.up = (up < 255) ? up : 255;
+    f.down = (down < 255) ? down : 255;
+    f.fresh = stats.FreshFrames() / 10;
+    flight_log.Second(&f);
+}
+
+
 void link_update_1hz(void)
 {
     stats.Update1Hz();
     for (uint8_t s = 0; s < link_frames(); s++) { rxslot[s].lq.Update1Hz(); rxslot[s].lq_serial.Update1Hz(); }
+    if (!bind.IsInBind()) flight_update_1hz();
     bond_update_1hz();
     mode_auto_update_1hz();
 
@@ -262,6 +299,7 @@ void link_cycle(void)
 
     bool any_heard = cycle_receive();
     antennas_update(any_heard);
+    flight_log.Cycle(any_heard, Config.frame_rate_ms);
 
     link_state = LINK_STATE_TRANSMIT;
     rx_status_clear();

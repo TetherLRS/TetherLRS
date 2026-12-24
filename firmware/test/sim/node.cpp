@@ -550,6 +550,7 @@ esp_err_t nvs_set_u8(nvs_handle_t, const char*, uint8_t v) { H->nvs_update = v; 
 
 static const esp_partition_t slots[2] = { { 0, SIM_SLOT_SIZE }, { 1, SIM_SLOT_SIZE } };
 static int slot_len[2]; // written since the last erase
+static const esp_partition_t spare = { 2, SIM_SPARE_SIZE }; // of the file system nobody uses
 
 static void flash_busy(int64_t us) { sim_irq_off(); H->now += us * 1000; sim_irq_on(); } // the processor stands still
 
@@ -565,9 +566,25 @@ const esp_app_desc_t* esp_ota_get_app_description(void)
 
 esp_err_t esp_ota_get_state_partition(const esp_partition_t* p, esp_ota_img_states_t* s) { *s = (esp_ota_img_states_t)H->slot_state[p->address]; return ESP_OK; }
 
+const esp_partition_t* esp_partition_find_first(esp_partition_type_t, esp_partition_subtype_t, const char*) { return &spare; }
+
+esp_err_t esp_partition_read(const esp_partition_t* p, size_t at, void* data, size_t len)
+{
+    if (at + len > p->size) return -1;
+    memcpy(data, ((p == &spare) ? H->spare : H->slot[p->address]) + at, len);
+    H->now += 20000 + len * 50;
+    return ESP_OK;
+}
+
 esp_err_t esp_partition_erase_range(const esp_partition_t* p, size_t at, size_t len)
 {
     if (at % 4096 || len % 4096 || at + len > p->size) return -1;
+    if (p == &spare) {
+        memset(H->spare + at, 0xFF, len);
+        H->spare_erased += len / 4096;
+        for (; len; len -= 4096) flash_busy(60000);
+        return ESP_OK;
+    }
     if ((int)p->address == H->slot_running) H->fail(H, "it erases the firmware it runs");
     memset(H->slot[p->address] + at, 0xFF, len);
     slot_len[p->address] = 0;
@@ -579,6 +596,14 @@ esp_err_t esp_partition_erase_range(const esp_partition_t* p, size_t at, size_t 
 esp_err_t esp_partition_write(const esp_partition_t* p, size_t at, const void* data, size_t len)
 {
     if (at + len > p->size) return -1;
+    if (p == &spare) {
+        for (size_t i = 0; i < len; i++) {
+            if (H->spare[at + i] != 0xFF) H->fail(H, "it writes where it did not erase");
+            H->spare[at + i] = ((const uint8_t*)data)[i];
+        }
+        flash_busy(300);
+        return ESP_OK;
+    }
     for (size_t i = 0; i < len; i++) H->slot[p->address][at + i] &= ((const uint8_t*)data)[i]; // as flash does
     slot_len[p->address] = at + len;
     flash_busy(1000);

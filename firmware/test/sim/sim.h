@@ -16,6 +16,7 @@
 #define SIM_RADIO_NUM  2
 #define SIM_FLRC       0 // in the place of a spreading factor
 #define SIM_SLOT_SIZE  0x140000 // of the flash's two places for a firmware
+#define SIM_SPARE_SIZE 0x80000 // and of the rest of it, smaller than it is
 #define SIM_ID_AT      0xB0 // what tells an image from others, in it
 
 
@@ -78,6 +79,8 @@ typedef struct tSimHost
     uint8_t* slot[2];
     int slot_state[2]; // esp_ota_img_states_t
     int slot_boot, slot_running;
+    uint8_t spare[SIM_SPARE_SIZE];
+    int spare_erased; // sectors
     bool rtc_valid;
     uint8_t rtc[1024];
     int air_num; // frames in the air, or just over

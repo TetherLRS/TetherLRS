@@ -11,4 +11,8 @@ esp_err_t esp_ota_set_boot_partition(const esp_partition_t* p);
 esp_err_t esp_ota_mark_app_valid_cancel_rollback(void);
 esp_err_t esp_ota_mark_app_invalid_rollback_and_reboot(void);
 esp_err_t esp_partition_erase_range(const esp_partition_t* p, size_t at, size_t len);
+esp_err_t esp_partition_read(const esp_partition_t* p, size_t at, void* data, size_t len);
+typedef enum { ESP_PARTITION_TYPE_APP, ESP_PARTITION_TYPE_DATA } esp_partition_type_t;
+typedef enum { ESP_PARTITION_SUBTYPE_DATA_SPIFFS = 0x82 } esp_partition_subtype_t;
+const esp_partition_t* esp_partition_find_first(esp_partition_type_t type, esp_partition_subtype_t subtype, const char* label);
 esp_err_t esp_partition_write(const esp_partition_t* p, size_t at, const void* data, size_t len);

@@ -1073,12 +1073,98 @@ static void s_update_bad(void)
 }
 
 
+// what flights says, a line per flight
+static std::vector<std::string> flights(void)
+{
+    std::string s = type(0, "flights;", 800), l;
+    std::vector<std::string> v;
+    for (char c : s) { if (c != '\n') { l += c; continue; } if (has(l, " s, at worst")) v.push_back(l); l.clear(); }
+    return v;
+}
+
+
+static void s_flights(void) // the ground radio's flight record
+{
+    world_init(1, 99);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
+    run_ms(100000); // what another firmware left is erased while no receiver is there, or after a flight
+    power_off(1);
+    run_ms(61000);
+    type(0, "+++", 1500);
+    size_t before = flights().size();
+    run_ms(20000);
+    type(0, "exit;", 1500);
+    check(W.node[0].host.spare_erased >= SIM_SPARE_SIZE / 4096 / 2, "half of its flash is erased for the next flight");
+    int erased = W.node[0].host.spare_erased;
+
+    power_on(1);
+    check_ms(run_until_true(10000, all_up), 10000, "a flight begins");
+    data_both_ways(400, 800, 60, "data");
+    set_path(105); // weak for a while
+    run_ms(10000);
+    set_path(200); // away and back
+    run_ms(8000);
+    set_path(70);
+    run_ms(30000);
+    set_path(200);
+    run_ms(70000);
+    check(W.node[0].host.spare_erased == erased || !all_up(), "nothing is erased while there is a link");
+    type(0, "+++", 1500);
+    std::vector<std::string> f = flights();
+    check(f.size() == before + 1, "it is one flight, also with the link lost for 8 s");
+    if (f.size()) printf("     %s\n", f.back().c_str());
+    check(f.size() && has(f.back(), "link lost 1 time") && !has(f.back(), "now"), "the link lost once: the end does not count");
+
+    std::string s = type(0, "flight;", 3000);
+    int seconds = 0, events = 0, lines = -1, last = -1, jumps = 0, without = 0;
+    std::string l;
+    for (char c : s) {
+        if (c != '\n') { l += c; continue; }
+        if (l[0] == '#') events++;
+        if (isdigit(l[0]) && has(l, ",Fast,2.4")) {
+            int t = atoi(l.c_str());
+            if (last >= 0 && abs(t - last - 1) > 1) jumps++;
+            last = t;
+            seconds++;
+            if (has(l, ",,,0,0,,")) without++;
+        }
+        sscanf(l.c_str(), "  end, %d lines", &lines);
+        l.clear();
+    }
+    if (getenv("SHOW")) printf("%s", s.c_str());
+    printf("       %d seconds, %d of them without the link, %d events\n", seconds, without, events);
+    check(seconds > 160 && !jumps && lines == seconds + events, "a line for every second, and the end tells how many");
+    check(without > 60 && without < 75 && has(s, "link lost, last heard at"), "and what happened in between");
+
+    set_path(70);
+    run_until_true(10000, all_up);
+    run_ms(3000);
+    set_path(200);
+    run_ms(65000);
+    check(flights().size() == f.size(), "a link of some seconds is no flight");
+    set_path(70);
+    run_until_true(10000, all_up);
+    run_ms(20000);
+    f = flights();
+    check(f.size() == before + 2 && has(f.back(), ", now"), "the next one has the next line, while it goes on");
+    power_off(0);
+    run_ms(1000);
+    power_on(0);
+    run_until_true(10000, all_up);
+    run_ms(20000);
+    type(0, "+++", 1500);
+    f = flights();
+    check(f.size() == before + 3 && has(f.back(), ", now") && !has(f[f.size() - 2], "now"), "after the power went the record is there, and a new flight begins");
+    check(has(type(0, "flight 999;", 1000), "no such flight"), "a number that is not there");
+}
+
+
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind },
     { "fast", s_mode<0> }, { "medium", s_mode<1> }, { "long", s_mode<2> }, { "turbo", s_mode<3> },
     { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> },
-    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "settings", s_settings }, { "scan", s_scan }, { "update", s_update }, { "update_bad", s_update_bad },
+    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "settings", s_settings }, { "scan", s_scan }, { "flights", s_flights }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
     { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };

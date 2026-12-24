@@ -324,6 +324,8 @@ static void world_init(int receivers, uint64_t seed)
             h->slot_state[i] = 2; // valid
         }
         h->slot_boot = 0;
+        memset(h->spare, 0xA5, SIM_SPARE_SIZE); // left by another firmware
+        h->spare_erased = 0;
         h->yield = w_yield; h->air_send = w_air_send; h->air_next = w_air_next; h->air_heard = w_air_heard;
         h->air_rssi = w_air_rssi; h->random = w_random; h->uart_in = w_uart_in; h->uart_out = w_uart_out; h->fail = w_fail;
         for (int m = 0; m < SIM_NODES; m++) W.path_db[n][m] = W.path_db[m][n] = 70;
