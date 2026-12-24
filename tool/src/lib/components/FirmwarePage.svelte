@@ -61,7 +61,7 @@
     if (!x && r.entry.kind === 'fc') {
       return r.entry.passthrough !== undefined ? `Forwards UART${r.entry.passthrough}: Identify finds out what runs there` : 'A flight controller: its passthrough reaches a radio on one of its UARTs';
     }
-    if (!x) return r.entry.kind === 'esp' ? 'Its own USB: Identify reads what it runs' : 'Identify finds out what it runs';
+    if (!x) return r.entry.nativeUsb ? 'Its own USB: Identify reads what it runs' : 'Identify finds out what it runs';
     if (x.how === 'rom') return 'In its bootloader, firmware not recognised';
     if (x.how === 'seen') return `TetherLRS ${x.role === 'Rx' ? 'receiver' : 'ground radio'}, found by the Device page`;
     const role = x.role === 'Tx' ? 'ground radio' : x.role === 'Rx' ? 'receiver' : 'radio';
@@ -69,7 +69,7 @@
   }
 
   const identifyHow = $derived(
-    sel?.entry.kind === 'esp'
+    sel?.entry.nativeUsb && !sel.entry.known
       ? 'On its own USB it is read in its bootloader: it restarts there, nothing to press.'
       : 'Asks it what it runs. A TetherLRS radio keeps running. ExpressLRS restarts to say it; one on an ESP32 can be read only from its bootloader: hold its boot button while powering it, then Identify. The same if nothing answers.',
   );
@@ -77,7 +77,7 @@
   const connectHow = $derived(
     !sel
       ? ''
-      : sel.entry.kind === 'esp'
+      : sel.entry.nativeUsb
         ? 'Back up and flash work in its bootloader. It restarts there over its own USB, nothing to press.'
         : byCommand(f)
           ? 'Back up and flash work in its bootloader. A TetherLRS ground radio goes there by command.'

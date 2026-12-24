@@ -28,6 +28,7 @@ export interface PortEntry {
   name: string; // what it is, e.g. "USB serial adapter (CP210x)"
   via: string; // how it is plugged in, the same even once a TetherLRS Tx was found on it
   detail: string; // product string and USB IDs
+  nativeUsb: boolean; // the chip's own USB, which resets it into its bootloader, whatever was found on it
   known?: KnownTx;
   receiver?: KnownRx;
   passthrough?: number; // a flight controller forwarding to this UART of its own
@@ -98,12 +99,13 @@ function entry(key: string, label: string, vid: number | undefined, pid: number 
   const via = passthrough !== undefined ? `${c.name}, passthrough to UART${passthrough}` : c.name;
   const product_ = product?.replace(/\s*\(COM\d+\)\s*$/, ''); // Windows repeats the port name
   const detail = [product_, vid !== undefined ? `USB ${hex(vid)}:${hex(pid)}` : undefined].filter(Boolean).join(' · ');
-  if (known && 'rx' in known) return { key, label, kind: 'tlrs-rx', name: ['TetherLRS Rx', known.name].filter(Boolean).join(' · '), via, detail, receiver: known, passthrough, port };
-  return known ? { key, label, kind: 'tlrs', name: `TetherLRS Tx · ${known.txName}`, via, detail, known, passthrough, port } : { key, label, ...c, via, detail, passthrough, port };
+  const nativeUsb = c.kind === 'esp';
+  if (known && 'rx' in known) return { key, label, nativeUsb, kind: 'tlrs-rx', name: ['TetherLRS Rx', known.name].filter(Boolean).join(' · '), via, detail, receiver: known, passthrough, port };
+  return known ? { key, label, nativeUsb, kind: 'tlrs', name: `TetherLRS Tx · ${known.txName}`, via, detail, known, passthrough, port } : { key, label, nativeUsb, ...c, via, detail, passthrough, port };
 }
 
 const demo = new DemoSerialPort();
-const demoEntry: PortEntry = { key: 'demo', label: 'Demo Tx', kind: 'demo', name: '', via: '', detail: 'No hardware: answers like a TetherLRS Tx, to try the tool', port: demo as unknown as SerialPort };
+const demoEntry: PortEntry = { key: 'demo', nativeUsb: false, label: 'Demo Tx', kind: 'demo', name: '', via: '', detail: 'No hardware: answers like a TetherLRS Tx, to try the tool', port: demo as unknown as SerialPort };
 
 const sorted = (list: PortEntry[]) => list.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.label.localeCompare(b.label, undefined, { numeric: true }));
 

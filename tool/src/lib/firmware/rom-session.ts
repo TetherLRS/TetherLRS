@@ -86,11 +86,15 @@ async function disconnect(transport: Transport): Promise<void> {
 
 const le32 = (n: number) => new Uint8Array([n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >>> 24) & 0xff]);
 const bytesOf = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
-const PIECE = 0x4000; // a bad piece costs this much again
+const PIECE = 0x2000; // a bad piece costs this much again
+const BLOCK = 0x400; // the stub sends one and waits for its ack
+const BLOCK_TMO_MS = 700; // 90 ms of it at 115200
+const NATIVE_BAUD = 921600;
 
-// Plain adapters and their wires lose and flip bytes (an FT232R with a DAKEFPV did, several times a megabyte): every
-// piece read is checked against the MD5 the stub computes on the chip, a bad one read again after the stub is let
-// finish and given the ack it waits for; a write is checked by MD5 and done again if it does not match.
+// Plain adapters and their wires lose and flip bytes (an FT232R with a DAKEFPV did, several times a megabyte), and a
+// native USB port loses some when the computer is late to fetch them (a UR500: up to every second 16 KB). So every
+// piece read is checked by the MD5 the stub sends after it, and a bad one is ended at its first short block and read
+// again; a write is checked by MD5 and done again if it does not match.
 export class RomSession {
   retries = 0; // pieces read again and writes done again, for the log
 
@@ -108,9 +112,16 @@ export class RomSession {
   static async open(port: SerialPort, nativeUsb: boolean, cb: Progress, romBaud = 115200): Promise<RomSession> {
     const transport = new Transport(port, false);
     // adapters stay at the ROM's rate all along: some cannot do more, and a stub left at another rate is lost
-    const loader = new ESPLoader({ transport, baudrate: nativeUsb ? 921600 : romBaud, romBaudrate: romBaud, terminal: terminal(cb.log) });
+    const loader = new ESPLoader({ transport, baudrate: nativeUsb ? NATIVE_BAUD : romBaud, romBaudrate: romBaud, terminal: terminal(cb.log) });
     keepPendingRead(transport);
-    (loader as unknown as { FLASH_READ_TIMEOUT: number }).FLASH_READ_TIMEOUT = 3000; // 100 s a packet by default
+    // only the stub changes its rate: the bytes of a native USB port go through its UART too, at that rate, while the
+    // port itself has none. esptool-js reopened the port for it, and its disconnect() never returned (see below)
+    loader.changeBaud = async () => {
+      const pkt = new Uint8Array(8);
+      pkt.set(le32(NATIVE_BAUD));
+      pkt.set(le32(romBaud), 4);
+      await loader.command(loader.ESP_CHANGE_BAUDRATE, pkt);
+    };
     // main() passes the baud rate as the number of attempts, so a chip that never answers kept it trying for hours
     loader.detectChip = async (mode) => {
       await loader.connect(mode, nativeUsb ? 7 : 4);
@@ -202,22 +213,42 @@ export class RomSession {
       const len = Math.min(PIECE, size - o);
       for (let attempt = 0; ; attempt++) {
         try {
-          const piece = await this.loader.readFlash(at + o, len);
-          await this.drain(60, 1000); // the stub's own MD5 of what it sent, which esptool-js leaves unread
-          if (piece.length < len || md5(piece.subarray(0, len)) !== (await this.loader.flashMd5sum(at + o, len))) {
-            throw new Error('changed on the way');
-          }
-          out.set(piece.subarray(0, len), o);
+          out.set(await this.readPiece(at + o, len), o);
           break;
         } catch (e) {
-          if (attempt >= 7) throw new Error(`0x${(at + o).toString(16)} never arrived clean: ${e instanceof Error ? e.message : String(e)}`);
+          if (attempt >= 9) throw new Error(`0x${(at + o).toString(16)} never arrived clean: ${e instanceof Error ? e.message : String(e)}`);
           this.retries++;
-          await this.recover(len);
+          await this.endRead();
+          if (attempt >= 2) await this.recover(len);
         }
       }
       done?.(o + len);
     }
     return out;
+  }
+
+  private async readPiece(at: number, len: number): Promise<Uint8Array> {
+    const pkt = new Uint8Array(16);
+    [at, len, BLOCK, BLOCK].forEach((n, i) => pkt.set(le32(n), 4 * i));
+    await this.loader.checkCommand('read flash', this.loader.ESP_READ_FLASH, pkt, 0, BLOCK_TMO_MS);
+    const next = async (): Promise<Uint8Array> => (await this.transport.read(BLOCK_TMO_MS).next()).value ?? new Uint8Array(0);
+    const out = new Uint8Array(len);
+    for (let got = 0; got < len; ) {
+      const block = await next();
+      if (block.length !== Math.min(BLOCK, len - got)) throw new Error('bytes lost on the way');
+      out.set(block, got);
+      got += block.length;
+      await this.transport.write(le32(got));
+    }
+    const digest = Array.from(await next(), (b) => b.toString(16).padStart(2, '0')).join('');
+    if (digest !== md5(out)) throw new Error('changed on the way');
+    return out;
+  }
+
+  // an ack for more than it sent makes the stub leave a read at once; its MD5 of the piece comes, then nothing
+  private async endRead(): Promise<void> {
+    await this.transport.write(le32(0xffffffff));
+    await this.drain(150, 3000);
   }
 
   // until nothing more arrives for quietMs
@@ -253,6 +284,15 @@ export class RomSession {
     writer?.releaseLock();
   }
 
+  // esptool-js's own hard reset only lets RTS go, so the chip stayed in its bootloader
+  private async rtsReset(): Promise<void> {
+    await this.transport.setDTR(false);
+    await this.transport.setRTS(true);
+    await sleep(150);
+    await this.transport.setRTS(false);
+    await sleep(150);
+  }
+
   // a C3 or S3 on a plain adapter restarts by its RTC watchdog, as esptool's watchdog_reset; the forced download boot
   // TetherLRS's systemboot set is cleared first, or it would come back to the ROM (registers from ESP-IDF's
   // rtc_cntl_reg.h: OPTION1 0x600080F4 on the C3, 0x6000812C on the S3)
@@ -271,7 +311,7 @@ export class RomSession {
     let started = false;
     try {
       if (run && this.nativeUsb) {
-        await this.loader.after('hard_reset');
+        await this.rtsReset();
         started = true;
       } else if (run && this.chipName === 'ESP8266') {
         await this.loader.after('soft_reset');

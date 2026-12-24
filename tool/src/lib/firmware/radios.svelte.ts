@@ -171,12 +171,12 @@ class Radios {
       await this.release();
       const e = r.entry;
       closedFc(e);
-      if (e.kind === 'esp') return this.openRom(r, 115200);
       if (app.connected && app.portKey === e.key && app.version) {
         this.seed(r);
         this.cb().log('the Tx the Device page is connected to');
         return this.pick();
       }
+      if (e.nativeUsb && !e.known) return this.openRom(r, 115200); // a Tx found on its USB answers there
       r.checking = true;
       try {
         // listening first, which a ROM held by its button does not mind either: a TetherLRS or mLRS radio talks on its
@@ -239,11 +239,11 @@ class Radios {
       const e = r.entry;
       closedFc(e);
       let romBaud = 115200;
-      if (e.kind !== 'esp') {
-        if (app.connected && app.portKey === e.key) {
-          this.cb().log('asking it to restart into its bootloader');
-          await app.handOverForFlash();
-        } else if (byCommand(r.found)) {
+      if (app.connected && app.portKey === e.key) {
+        this.cb().log('asking it to restart into its bootloader');
+        await app.handOverForFlash();
+      } else if (!e.nativeUsb) {
+        if (byCommand(r.found)) {
           this.cb().log('asking it to restart into its bootloader');
           await this.txToBootloader(e);
         } else if (byMavlink(r.found)) {
@@ -289,7 +289,7 @@ class Radios {
 
   private async openRom(r: Radio, romBaud: number): Promise<void> {
     const e = r.entry;
-    const native = e.kind === 'esp';
+    const native = e.nativeUsb;
     this.cb().log(native ? 'resetting it into its bootloader over USB' : `in its bootloader at ${romBaud} baud, connecting`);
     try {
       this.session = await RomSession.open(e.port, native, this.cb(), romBaud).catch(async (err: unknown) => {
@@ -388,7 +388,7 @@ class Radios {
   // what answers once it is written: the new firmware, or the one before if the new one did not start
   private async comesBack(r: Radio, version: string, waitMs: number): Promise<void> {
     const e = r.entry;
-    if (e.kind === 'esp') return; // its USB comes back as a new port
+    if (e.nativeUsb) return; // its USB comes back as a new port
     await new Promise((done) => setTimeout(done, waitMs));
     this.cb().log('asking whether it runs');
     let runs = await this.runs(r);
