@@ -241,7 +241,7 @@ export function parseLinkKey(text: string): boolean | undefined {
   return m[1] === 'set';
 }
 
-// "  custom plan: 869525 kHz centre, 250 kHz span, LBT on, 27 dBm max" and "  2 channel(s) of 125 kHz in the current mode"
+// "  custom plan: 869525 kHz centre, 250 kHz span, LBT on, 27 dBm max" and "  2 channel(s) of 125 kHz at XLong"
 export function parseCustomPlan(text: string): CustomPlan | undefined {
   const m = /custom plan: (\d+) kHz centre, (\d+) kHz span, (LBT on|no LBT), (\d+) dBm(?: \(\d+ mW\))? max/.exec(text);
   if (!m) return undefined;

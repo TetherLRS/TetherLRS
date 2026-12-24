@@ -12,7 +12,7 @@ export const SECTIONS = [
   { id: 'link', title: 'Radio link', help: 'Changing these restarts the Tx and the receiver.' },
   { id: 'ground', title: 'Ground radio (Tx)' },
   { id: 'air', title: 'Aircraft radio (Rx)', help: 'Read from the receiver while it is connected.' },
-  { id: 'advanced', title: 'Advanced', help: 'Two receivers on one Tx, custom plans, the link key, tests.' },
+  { id: 'advanced', title: 'Advanced', help: 'Several receivers on one ground radio, custom plans, the link key, tests.' },
 ] as const;
 
 const ADVANCED = new Set(['Radio Scheme', 'Rx Count', 'RF Band 2', 'Rx Downlink', 'Rx Ser Out2', 'Rx Ser Baudrate2', 'Rx Test', 'Rx Slot']);

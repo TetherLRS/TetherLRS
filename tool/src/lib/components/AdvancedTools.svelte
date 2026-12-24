@@ -54,10 +54,10 @@
 {#if !app.version?.onlyRx}
   <div class="row plan">
     <div class="label">
-      <span>Custom plan<Hint text="What Region = custom runs: the channels are as wide as the speed's signal, across the span around the centre; listen before talk and a power cap as the local rules ask." /></span>
+      <span>Custom plan<Hint text="What Region = custom runs: the channels are as wide as the speed's signal, across the span around the centre, and a speed wider than the span is not offered; listen before talk and a power cap as the local rules ask." /></span>
       {#if app.customPlan?.channels !== undefined || !customRegion}
         <span class="caption">
-          {#if app.customPlan?.channels !== undefined}Now {app.customPlan.channels} channel{app.customPlan.channels === 1 ? '' : 's'} of {app.customPlan.bwKHz} kHz.{/if}
+          {#if app.customPlan?.channels !== undefined}Now {app.customPlan.channels} channel{app.customPlan.channels === 1 ? '' : 's'} of {app.customPlan.bwKHz} kHz{(app.customPlan.bwKHz ?? 0) > app.customPlan.spanKHz ? ': no speed of this radio is as narrow as the plan' : ''}.{/if}
           {#if !customRegion}Region is not custom: the plan waits.{/if}
         </span>
       {/if}

@@ -70,8 +70,8 @@ export class DemoSerialPort {
       { name: 'Tx Ser Baudrate', kind: 'list', options: ['57600', '115200', '230400', 'auto'], value: 3 },
       { name: 'Tx Ser Port2', kind: 'list', options: ['none', 'serial', 'wbridge', 'serial2'], value: 0, allowed: () => [] },
       { name: 'Tx Ser Baudrate2', kind: 'list', options: ['57600', '115200', '230400'], value: 1, allowed: () => [] },
-      { name: 'Tx Snd RadioStat', kind: 'list', options: ['off', '1 Hz'], value: 0 },
-      { name: 'Tx Mav Component', kind: 'list', options: ['off', 'enabled'], value: 0 },
+      { name: 'Tx Snd RadioStat', kind: 'list', options: ['off', '1 Hz'], value: 1 },
+      { name: 'Tx Mav Component', kind: 'list', options: ['off', 'enabled'], value: 1 },
       { name: 'Tx Buzzer', kind: 'list', options: ['off', 'LP', 'rxLQ'], value: 0, allowed: () => [] },
       { name: 'Tx Downlink', kind: 'list', options: ['on', 'off'], value: 0 },
       { name: 'Rx Power', kind: 'list', options: ['10 mW', '25 mW', '50 mW', '100 mW', '250 mW', '500 mW'], value: 1 },
@@ -410,8 +410,8 @@ export class DemoSerialPort {
   private printPlan() {
     const { centre, span, lbt, dbm } = this.plan;
     this.putsn(`  custom plan: ${centre} kHz centre, ${span} kHz span, ${lbt ? 'LBT on' : 'no LBT'}, ${dbm} dBm (${Math.round(10 ** (dbm / 10))} mW) max`);
-    const bw = [500, 500, 500, 1000, 250, 500, 500, 125, 250, 125][this.find('MODE')!.value as number] ?? 500;
-    this.putsn(`  ${Math.min(32, Math.max(1, Math.floor(span / bw)))} channel(s) of ${bw} kHz in the current mode`);
+    const bw = span < 250 ? 125 : span < 500 ? 250 : 500;
+    this.putsn(`  ${Math.min(32, Math.max(1, Math.floor(span / bw)))} channel(s) of ${bw} kHz at ${{ 125: 'XLong', 250: 'Long+', 500: 'Long' }[bw]}`);
   }
 
   private statsLine() {

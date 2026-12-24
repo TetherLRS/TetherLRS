@@ -96,7 +96,7 @@ describe('options, versions, stats', () => {
     expect(parseLinkKey('  link key: set, pstore keeps it, the receiver needs the same')).toBe(true);
     expect(parseLinkKey('  link key: cleared, pstore keeps it')).toBe(false);
     expect(parseLinkKey('err: 64 hex digits, or none')).toBeUndefined();
-    expect(parseCustomPlan('  custom plan: 869525 kHz centre, 250 kHz span, LBT on, 27 dBm max\r\n  2 channel(s) of 125 kHz in the current mode\r\n')).toEqual({
+    expect(parseCustomPlan('  custom plan: 869525 kHz centre, 250 kHz span, LBT on, 27 dBm max\r\n  2 channel(s) of 125 kHz at XLong\r\n')).toEqual({
       centreKHz: 869525, spanKHz: 250, lbt: true, maxDbm: 27, channels: 2, bwKHz: 125,
     });
     expect(parseCustomPlan('  custom plan: 915000 kHz centre, 2000 kHz span, no LBT, 20 dBm max')).toMatchObject({ lbt: false, maxDbm: 20 });
