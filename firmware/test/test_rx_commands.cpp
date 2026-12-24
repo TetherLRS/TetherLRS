@@ -16,12 +16,12 @@
 #define USE_ANTENNA1     true
 #define USE_ANTENNA2     false
 #define _Static_assert   static_assert // stdstm32.h is C
-#include "../src/common/common_types.cpp"
-#include "../src/common/libs/utils.cpp"
-#include "../src/modules/stm32ll-lib/src/stdstm32.c"
-#include "../src/common/common_conf.h"
-#include "../src/common/frame_types.h"
-#include "../src/common/mavlink/fmav.h"
+#include "../mLRS/Common/common_types.cpp"
+#include "../mLRS/Common/libs/utils.cpp"
+#include "../mLRS/modules/stm32ll-lib/src/stdstm32.c"
+#include "../mLRS/Common/common_conf.h"
+#include "../mLRS/Common/frame_types.h"
+#include "../mLRS/Common/mavlink/fmav.h"
 
 static int fails = 0;
 static void check(const char* name, bool ok)
@@ -39,10 +39,10 @@ uint16_t rx_link_data_up(void) { return 0; }
 uint16_t rx_link_data_down(void) { return 0; }
 tSetup Setup;
 tGlobalConfig Config;
-#include "../src/common/common_stats.cpp"
-#include "../src/common/lq_counter.cpp"
-#include "../src/common/setup_types.cpp"
-#include "../src/common/libs/filters.cpp"
+#include "../mLRS/Common/common_stats.cpp"
+#include "../mLRS/Common/lq_counter.cpp"
+#include "../mLRS/Common/setup_types.cpp"
+#include "../mLRS/Common/libs/filters.cpp"
 tStats stats;
 static int bootloader_cnt;
 void BootLoaderInit(void) { bootloader_cnt++; }
@@ -62,13 +62,11 @@ struct tTestSerial : tSerialBase
 } port;
 tSerialBase* serial = &port;
 
-#include "../src/rx/mavlink_interface_rx.h"
+#include "../mLRS/CommonRx/mavlink_interface_rx.h"
 tRxMavlink mavlink;
-#include "../src/rx/msp_interface_rx.h"
+#include "../mLRS/CommonRx/msp_interface_rx.h"
 tRxMsp msp;
-#include "../src/rx/serial_out2.h"
-tRxSerialOut2 serial_out2;
-#include "../src/rx/sx_serial_interface_rx.h"
+#include "../mLRS/CommonRx/sx_serial_interface_rx.h"
 tRxSxSerial sx_serial;
 
 #define SETUP_LIST_H // two settings are enough here, the full list needs a board
@@ -79,7 +77,7 @@ tRxSxSerial sx_serial;
   X( Setup.Rx.SerialLinkMode, LIST, "Rx Ser Link Mode", "RX_SER_LNK_MODE", 0,0,0, "", "transp.,mavlink,mavlinkX,mspX", nullptr)
 #define SETUP_OPT_RF_BAND_CLI ""
 #define SETUP_OPT_DIVERSITY_CLI ""
-#include "../src/rx/rx_cli.h"
+#include "../mLRS/CommonRx/rx_cli.h"
 tRxCli rxcli;
 void rxcli_handle_cmd_long(fmav_message_t* const msg) { rxcli.HandleCmdLong(msg); }
 void rxcli_listen(char c) { rxcli.Listen(c); }
