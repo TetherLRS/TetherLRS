@@ -3,14 +3,14 @@
 // GPL3
 // https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// What the display shows of the aircraft: read from the MAVLink its autopilot sends down the link, any autopilot
+// What the display shows of the autopilot at the other end, any autopilot: read from the MAVLink it sends down the link
 //********************************************************
-#ifndef AIRCRAFT_INFO_H
-#define AIRCRAFT_INFO_H
+#ifndef AUTOPILOT_INFO_H
+#define AUTOPILOT_INFO_H
 #pragma once
 
 
-class tTxAircraft
+class tTxAutopilotInfo
 {
   public:
     void Init(void)
@@ -41,7 +41,7 @@ class tTxAircraft
             if (hb.autopilot == MAV_AUTOPILOT_INVALID) return;
             if (sysid != msg->sysid) {
                 if (sysid && HeartbeatAge_ms() < 10000) return;
-                Init(); // the first autopilot heard, or another aircraft in the place of one that is gone
+                Init(); // the first autopilot heard, or another one in the place of one that is gone
                 sysid = msg->sysid;
             }
             autopilot = hb.autopilot;
@@ -103,7 +103,7 @@ class tTxAircraft
     uint8_t seq_last;
 };
 
-tTxAircraft aircraft;
+tTxAutopilotInfo autopilot_info;
 
 
-#endif // AIRCRAFT_INFO_H
+#endif // AUTOPILOT_INFO_H

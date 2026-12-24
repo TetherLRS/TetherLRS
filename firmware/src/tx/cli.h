@@ -20,7 +20,7 @@
 #include "setup_tx.h"
 #include "../common/tlrs_key.h"
 #include "tx_scan.h"
-#include "flight_log.h"
+#include "link_history.h"
 #ifdef USE_SERIAL_ESCAPE
 #include "sik_at.h"
 #endif
@@ -383,9 +383,9 @@ class tTxCli
     void get_rx_log(uint8_t page);
     void print_rx_log_do(void); // a page at a time, as the receiver sends them
     void print_scan_do(void); // a line per pass, until a character comes or the scan ends
-    void print_flights(uint16_t flight);
-    void print_flights_do(void); // as much as there is time and room for, until a character comes
-    void print_flight_sum(void);
+    void print_history(uint16_t session);
+    void print_history_do(void); // as much as there is time and room for, until a character comes
+    void print_history_sum(void);
     void stream(void);
 
     bool is_cmd(const char* const cmd);
@@ -424,7 +424,7 @@ class tTxCli
         CLI_STATE_PRINT_LOG,
         CLI_STATE_PRINT_RX_LOG,
         CLI_STATE_PRINT_SCAN,
-        CLI_STATE_PRINT_FLIGHTS,
+        CLI_STATE_PRINT_HISTORY,
         CLI_STATE_UPDATE_RX,
     } CLI_STATE_ENUM;
 
@@ -443,12 +443,12 @@ class tTxCli
     } CLI_PL_ENUM;
     uint8_t print_pl_flag;
 
-    uint16_t flight_wanted; // 0: all, a line each
-    uint16_t flight_sector;
-    uint16_t flight_sectors_left;
-    uint16_t flight_rec; // in the sector
-    uint32_t flight_lines;
-    tFlightSum flight_sum;
+    uint16_t history_wanted; // 0: all, a line each
+    uint16_t history_sector;
+    uint16_t history_sectors_left;
+    uint16_t history_rec; // in the sector
+    uint32_t history_lines;
+    tHistorySum history_sum;
 
 #ifdef USE_SERIAL_ESCAPE
     void sik_at(tSikAtCmd* const c);
@@ -1098,94 +1098,94 @@ void tTxCli::print_scan_do(void)
 }
 
 
-void tTxCli::print_flights(uint16_t flight)
+void tTxCli::print_history(uint16_t session)
 {
-    if (!flight_log.SectorNum()) { putsn("err: this radio keeps none"); return; }
-    if (!flight_log.Last()) { putsn("  no flight yet"); return; }
-    flight_wanted = flight;
-    flight_sector = flight_log.SectorOldest();
-    flight_sectors_left = flight_log.SectorNum();
-    flight_rec = 0;
-    flight_lines = 0;
-    flight_sum.Start(0);
-    print_it(CLI_STATE_PRINT_FLIGHTS);
+    if (!link_history.SectorNum()) { putsn("err: this radio keeps none"); return; }
+    if (!link_history.Last()) { putsn("  no session yet"); return; }
+    history_wanted = session;
+    history_sector = link_history.SectorOldest();
+    history_sectors_left = link_history.SectorNum();
+    history_rec = 0;
+    history_lines = 0;
+    history_sum.Start(0);
+    print_it(CLI_STATE_PRINT_HISTORY);
 }
 
 
-void tTxCli::print_flight_sum(void)
+void tTxCli::print_history_sum(void)
 {
     char s[EVENT_TEXT_LEN + 30];
-    if (!flight_sum.flight) return;
-    flight_sum.Text(s);
+    if (!history_sum.session) return;
+    history_sum.Text(s);
     puts(s);
-    putsn((flight_sum.flight == flight_log.Now()) ? ", now" : "");
+    putsn((history_sum.session == link_history.Now()) ? ", now" : "");
 }
 
 
-// without a wanted one a line for each flight; the wanted one's records as CSV, what happened in between behind a #
-void tTxCli::print_flights_do(void)
+// without a wanted one a line for each session; the wanted one's records as CSV, what happened in between behind a #
+void tTxCli::print_history_do(void)
 {
     if (com->available()) { com->getc(); putsn("  stopped"); print_it_reset(); return; }
 
     uint16_t tstart_us = micros16();
     while ((uint16_t)(micros16() - tstart_us) < 1000 && com->tx_room() > EVENT_TEXT_LEN + 30) {
-        if (!flight_sectors_left) {
-            if (!flight_wanted) {
-                print_flight_sum();
-            } else if (!flight_sum.flight) {
-                putsn("err: no such flight");
+        if (!history_sectors_left) {
+            if (!history_wanted) {
+                print_history_sum();
+            } else if (!history_sum.session) {
+                putsn("err: no such session");
             } else {
-                puts("  end, "); puts(utoBCD_s(flight_lines)); putsn(" lines");
+                puts("  end, "); puts(utoBCD_s(history_lines)); putsn(" lines");
             }
             print_it_reset();
             return;
         }
 
-        tFlightRec r[16];
-        uint8_t num = (flight_wanted) ? 1 : 16;
-        tFlightHead head;
+        tHistoryRec r[16];
+        uint8_t num = (history_wanted) ? 1 : 16;
+        tHistoryHead head;
         bool done = false;
-        if (!flight_rec) {
-            done = !flight_log.Head(flight_sector, &head) || (flight_wanted && head.flight != flight_wanted);
-            if (!done && head.flight != flight_sum.flight) {
-                if (!flight_wanted) {
-                    print_flight_sum();
+        if (!history_rec) {
+            done = !link_history.Head(history_sector, &head) || (history_wanted && head.session != history_wanted);
+            if (!done && head.session != history_sum.session) {
+                if (!history_wanted) {
+                    print_history_sum();
                 } else {
                     version_to_str((char*)r, head.version);
-                    puts("  flight "); puts(utoBCD_s(head.flight)); puts(", " DEVICE_NAME ", "); putsn((char*)r);
-                    putsn(FLIGHT_COLUMNS);
+                    puts("  session "); puts(utoBCD_s(head.session)); puts(", " DEVICE_NAME ", "); putsn((char*)r);
+                    putsn(HISTORY_COLUMNS);
                 }
-                flight_sum.Start(head.flight);
+                history_sum.Start(head.session);
             }
         }
         if (!done) {
-            done = !flight_log.Read(flight_sector, flight_rec, r, num);
+            done = !link_history.Read(history_sector, history_rec, r, num);
             for (uint8_t i = 0; i < num && !done; i++) {
                 char s[EVENT_TEXT_LEN];
-                if (r[i].what == FLIGHT_REC_BLANK) { done = true; break; }
-                if (!flight_rec_ok(&r[i])) continue;
-                if (!flight_wanted) {
-                    if (r[i].what == FLIGHT_REC_SECOND) flight_sum.Add(&r[i].second);
+                if (r[i].what == HISTORY_REC_BLANK) { done = true; break; }
+                if (!history_rec_ok(&r[i])) continue;
+                if (!history_wanted) {
+                    if (r[i].what == HISTORY_REC_SECOND) history_sum.Add(&r[i].second);
                     continue;
                 }
-                if (r[i].what == FLIGHT_REC_SECOND) {
-                    flight_second_text(s, &r[i].second);
+                if (r[i].what == HISTORY_REC_SECOND) {
+                    history_second_text(s, &r[i].second);
                     putsn(s);
-                    flight_lines++;
-                } else if (r[i].what == FLIGHT_REC_EVENT) {
+                    history_lines++;
+                } else if (r[i].what == HISTORY_REC_EVENT) {
                     event_text(s, &r[i].event);
                     s[0] = '#';
                     putsn(s);
-                    flight_lines++;
+                    history_lines++;
                 }
             }
-            flight_rec += num;
-            if (flight_rec >= FLIGHT_REC_NUM) done = true;
+            history_rec += num;
+            if (history_rec >= HISTORY_REC_NUM) done = true;
         }
         if (done) {
-            flight_sector = flight_log.SectorNext(flight_sector);
-            flight_sectors_left--;
-            flight_rec = 0;
+            history_sector = link_history.SectorNext(history_sector);
+            history_sectors_left--;
+            history_rec = 0;
         }
     }
 }
@@ -1222,8 +1222,8 @@ void tTxCli::print_help_do(void)
         case 14:
             putsn("  stats           -> starts streaming statistics");
             putsn("  log, log rx     -> what happened to this radio, to the receiver");
-            putsn("  flights         -> the last flights, a line each");
-            putsn("  flight [number] -> how the link was in it, second by second (CSV)");
+            putsn("  history         -> the last times the link was up, a line each");
+            putsn("  history number  -> how the link was in that session, second by second (CSV)");
             putsn("  scan            -> how loud it is on each channel, the link stops meanwhile");
             putsn("  update rx       -> for the app: a new firmware for the receiver, over the link");
             break;
@@ -1304,8 +1304,8 @@ bool rx_param_changed;
     case CLI_STATE_PRINT_SCAN:
         print_scan_do();
         return;
-    case CLI_STATE_PRINT_FLIGHTS:
-        print_flights_do();
+    case CLI_STATE_PRINT_HISTORY:
+        print_history_do();
         return;
     case CLI_STATE_UPDATE_RX:
         if (!rx_update.Do()) { putsn("  update rx: over, nothing came for 3 s"); print_it_reset(); }
@@ -1445,11 +1445,11 @@ bool rx_param_changed;
         if (is_cmd("log rx")) {
             if (connected()) get_rx_log(0); else putsn("err: receiver not connected");
         } else
-        if (is_cmd("flights")) {
-            print_flights(0);
+        if (is_cmd("history")) {
+            print_history(0);
         } else
-        if (is_cmd("flight") || (!strncmp(buf, "flight ", 7) && isdigit((uint8_t)buf[7]))) {
-            print_flights((buf[6]) ? atoi(buf + 7) : flight_log.Last());
+        if (!strncmp(buf, "history ", 8) && isdigit((uint8_t)buf[8])) {
+            print_history(atoi(buf + 8));
         } else
         if (is_cmd("listfreqs")) {
             print_it(CLI_STATE_PRINT_LISTFREQS);

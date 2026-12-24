@@ -185,7 +185,7 @@ typedef enum {
 
 typedef enum {
     TX_DOWNLINK_ON = 0,
-    TX_DOWNLINK_OFF, // the receiver stays silent: data only to the aircraft, no telemetry, no link stats on the ground
+    TX_DOWNLINK_OFF, // the receiver stays silent: data only to it, no telemetry, no link stats on the ground
     TX_DOWNLINK_NUM,
 } TX_DOWNLINK_ENUM;
 

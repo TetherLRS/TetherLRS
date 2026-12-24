@@ -79,7 +79,7 @@ typedef enum {
 
     // sub pages for main page
     SUBPAGE_MAIN_SUB0 = SUBPAGE_DEFAULT, // Main
-    SUBPAGE_MAIN_AIRCRAFT, // TetherLRS: the aircraft, from the MAVLink of its autopilot
+    SUBPAGE_MAIN_AUTOPILOT, // TetherLRS: what the autopilot tells by MAVLink
     SUBPAGE_MAIN_SESSION, // TetherLRS: time on the link, links lost, data both ways
     SUBPAGE_MAIN_SUB1, // Main/2, mode, power, diversity
     SUBPAGE_MAIN_SUB2, // Main/3, statistics
@@ -150,7 +150,7 @@ class tTxDisp
     void draw_page_main_sub2(void);
     void draw_page_main_sub3(void);
     void draw_page_main_sub4(void);
-    void draw_page_main_aircraft(void);
+    void draw_page_main_autopilot(void);
     void draw_page_main_session(void);
 
     void draw_header(const char* const s);
@@ -1053,10 +1053,10 @@ static const char* _gps_fix_str(uint8_t fix_type)
 }
 
 
-// the aircraft as its autopilot reports it through the link: battery, GPS, height, speed, how fresh
-void tTxDisp::draw_page_main_aircraft(void)
+// what the autopilot reports through the link: battery, GPS, height, speed, how fresh
+void tTxDisp::draw_page_main_autopilot(void)
 {
-    draw_header("Aircraft");
+    draw_header("Autopilot");
 
     gdisp_setcurXY(0, 0 * 10 + DISP_CONTENT_Y_BASE);
     if (!SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) {
@@ -1067,49 +1067,49 @@ void tTxDisp::draw_page_main_aircraft(void)
         gdisp_puts("mavlink or mavlinkX");
         return;
     }
-    if (!aircraft.Seen()) {
+    if (!autopilot_info.Seen()) {
         gdisp_puts(connected() ? "no autopilot heard" : "no link");
         return;
     }
 
-    gdisp_puts(_autopilot_str(aircraft.autopilot));
+    gdisp_puts(_autopilot_str(autopilot_info.autopilot));
     gdisp_putc(' ');
-    gdisp_puts(_vehicle_str(aircraft.type));
+    gdisp_puts(_vehicle_str(autopilot_info.type));
     gdisp_setcurX(128 - 5 * 6);
-    gdisp_puts(aircraft.armed ? "ARMED" : " safe");
+    gdisp_puts(autopilot_info.armed ? "ARMED" : " safe");
 
     gdisp_setcurXY(0, 1 * 10 + DISP_CONTENT_Y_BASE);
     gdisp_puts("Bat ");
-    if (aircraft.voltage_mv == UINT16_MAX) {
+    if (autopilot_info.voltage_mv == UINT16_MAX) {
         gdisp_puts("-");
     } else {
-        _put_tenths(aircraft.voltage_mv / 100); gdisp_puts("V ");
-        if (aircraft.current_ca >= 0) { _put_tenths(aircraft.current_ca / 10); gdisp_puts("A "); }
-        if (aircraft.remaining >= 0) { _put_uint(aircraft.remaining); gdisp_putc('%'); }
+        _put_tenths(autopilot_info.voltage_mv / 100); gdisp_puts("V ");
+        if (autopilot_info.current_ca >= 0) { _put_tenths(autopilot_info.current_ca / 10); gdisp_puts("A "); }
+        if (autopilot_info.remaining >= 0) { _put_uint(autopilot_info.remaining); gdisp_putc('%'); }
     }
 
     gdisp_setcurXY(0, 2 * 10 + DISP_CONTENT_Y_BASE);
     gdisp_puts("GPS ");
-    if (aircraft.fix_type == UINT8_MAX) {
+    if (autopilot_info.fix_type == UINT8_MAX) {
         gdisp_puts("-");
     } else {
-        gdisp_puts(_gps_fix_str(aircraft.fix_type));
-        if (aircraft.sats != UINT8_MAX) { gdisp_putc(' '); _put_uint(aircraft.sats); gdisp_puts(" sats"); }
+        gdisp_puts(_gps_fix_str(autopilot_info.fix_type));
+        if (autopilot_info.sats != UINT8_MAX) { gdisp_putc(' '); _put_uint(autopilot_info.sats); gdisp_puts(" sats"); }
     }
 
-    if (aircraft.has_hud) {
+    if (autopilot_info.has_hud) {
         gdisp_setcurXY(0, 3 * 10 + DISP_CONTENT_Y_BASE);
         gdisp_puts("Alt ");
         char s[12];
-        stoBCDstr((int32_t)aircraft.alt_m, s);
+        stoBCDstr((int32_t)autopilot_info.alt_m, s);
         gdisp_puts(s);
         gdisp_puts("m  Spd ");
-        _put_uint((uint32_t)(aircraft.groundspeed_ms + 0.5f));
+        _put_uint((uint32_t)(autopilot_info.groundspeed_ms + 0.5f));
         gdisp_puts("m/s");
     }
 
     gdisp_setcurXY(0, 4 * 10 + DISP_CONTENT_Y_BASE);
-    uint32_t age_ms = aircraft.HeartbeatAge_ms();
+    uint32_t age_ms = autopilot_info.HeartbeatAge_ms();
     if (age_ms > 3000) {
         gdisp_puts("lost ");
         _put_uint(age_ms / 1000);
@@ -1156,8 +1156,8 @@ void tTxDisp::draw_page_main_session(void)
 void tTxDisp::draw_page_main(void)
 {
     switch (subpage) {
-    case SUBPAGE_MAIN_AIRCRAFT:
-        draw_page_main_aircraft();
+    case SUBPAGE_MAIN_AUTOPILOT:
+        draw_page_main_autopilot();
         return;
     case SUBPAGE_MAIN_SESSION:
         draw_page_main_session();

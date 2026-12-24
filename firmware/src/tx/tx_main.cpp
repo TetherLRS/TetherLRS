@@ -206,7 +206,7 @@ void spare_do(void)
 
     cli.Do();
     // a silent receiver may be there, and a scan listens
-    flight_log.Do(Setup.Tx[Config.ConfigId].Downlink != TX_DOWNLINK_OFF && !scan.Running());
+    link_history.Do(Setup.Tx[Config.ConfigId].Downlink != TX_DOWNLINK_OFF && !scan.Running());
 
 #ifdef USE_DISPLAY
     uint32_t tnow_ms = millis32();
@@ -368,7 +368,7 @@ void main_loop(void)
 INITCONTROLLER_ONCE
     safe_start_init();
     event_log.Start();
-    flight_log.Start();
+    link_history.Start();
     stack_check_init();
     usb_port.InitOnce();
 RESTARTCONTROLLER

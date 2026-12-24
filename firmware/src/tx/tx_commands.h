@@ -321,7 +321,7 @@ void tx_select_rx(uint8_t slot)
     link_task_reset();
     stats.Clear();
 #ifdef USE_DISPLAY
-    aircraft.Init();
+    autopilot_info.Init();
 #endif
 }
 

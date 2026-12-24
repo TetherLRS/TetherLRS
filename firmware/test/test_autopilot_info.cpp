@@ -3,8 +3,8 @@
 // GPL3
 // https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// Host test of what the display shows of the aircraft (src/tx/aircraft_info.h): any autopilot, the messages lost, and
-// another aircraft in the place of the first.
+// Host test of what the display shows of the autopilot (src/tx/autopilot_info.h): any autopilot, the messages lost, and
+// another one in the place of the first.
 // Run with test/run_tests.sh.
 #include <cstdint>
 #include <cstdio>
@@ -27,7 +27,7 @@ volatile uint32_t millis32(void) { return now_ms; }
 bool connected(void) { return true; }
 #include "../src/common/link_stats.h"
 tStats stats;
-#include "../src/tx/aircraft_info.h"
+#include "../src/tx/autopilot_info.h"
 
 static void heartbeat(uint8_t sysid, uint8_t compid, uint8_t autopilot, fmav_status_t* st)
 {
@@ -36,7 +36,7 @@ static void heartbeat(uint8_t sysid, uint8_t compid, uint8_t autopilot, fmav_sta
     hb.autopilot = autopilot;
     hb.base_mode = MAV_MODE_FLAG_SAFETY_ARMED;
     fmav_msg_heartbeat_encode(&msg, sysid, compid, &hb, st);
-    aircraft.handle_msg(&msg);
+    autopilot_info.handle_msg(&msg);
 }
 
 int main(void)
@@ -46,21 +46,21 @@ int main(void)
         char s[80];
         fmav_status_t st = {};
         stats.Init(50, 20);
-        aircraft.Init();
+        autopilot_info.Init();
         for (int i = 0; i < 100; i++) {
             if (i % 10 == 9) st.tx_seq++; // one of ten lost
             heartbeat(1, MAV_COMP_ID_AUTOPILOT1, autopilot, &st);
         }
         stats.Update1Hz();
         snprintf(s, sizeof(s), "autopilot %u: seen, armed, MAV LQ %u %% with one message of ten lost", autopilot, stats.mav_messages.GetLQ());
-        check(s, aircraft.Seen() && aircraft.armed && aircraft.autopilot == autopilot && stats.mav_messages.GetLQ() == 89);
+        check(s, autopilot_info.Seen() && autopilot_info.armed && autopilot_info.autopilot == autopilot && stats.mav_messages.GetLQ() == 89);
     }
 
     fmav_status_t st1 = {}, st2 = {};
     stats.Init(50, 20);
-    aircraft.Init();
+    autopilot_info.Init();
     for (int i = 0; i < 10; i++) heartbeat(1, MAV_COMP_ID_AUTOPILOT1, MAV_AUTOPILOT_GENERIC, &st1);
-    aircraft.StreamBroken();
+    autopilot_info.StreamBroken();
     st1.tx_seq += 100;
     for (int i = 0; i < 10; i++) heartbeat(1, MAV_COMP_ID_AUTOPILOT1, MAV_AUTOPILOT_GENERIC, &st1);
     stats.Update1Hz();
@@ -68,12 +68,12 @@ int main(void)
 
     now_ms += 3000;
     heartbeat(2, MAV_COMP_ID_AUTOPILOT1, MAV_AUTOPILOT_PX4, &st2);
-    check("another aircraft while the first is there: the first", aircraft.sysid == 1);
+    check("another autopilot while the first is there: the first", autopilot_info.sysid == 1);
     now_ms += 10000;
     heartbeat(2, MAV_COMP_ID_AUTOPILOT1, MAV_AUTOPILOT_PX4, &st2);
-    check("and once the first is gone: the other", aircraft.sysid == 2 && aircraft.autopilot == MAV_AUTOPILOT_PX4);
+    check("and once the first is gone: the other", autopilot_info.sysid == 2 && autopilot_info.autopilot == MAV_AUTOPILOT_PX4);
     heartbeat(3, MAV_COMP_ID_GIMBAL, MAV_AUTOPILOT_INVALID, &st2);
-    check("a gimbal is no aircraft", aircraft.sysid == 2);
+    check("a gimbal is no autopilot", autopilot_info.sysid == 2);
 
     printf("%s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;

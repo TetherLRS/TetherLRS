@@ -25,7 +25,7 @@
 extern volatile uint32_t millis32(void);
 extern bool connected_and_rx_setup_available(void);
 #ifdef USE_DISPLAY
-#include "aircraft_info.h"
+#include "autopilot_info.h"
 #endif
 extern bool serial_link_up(void);
 extern bool serial_data_old(void);
@@ -160,7 +160,7 @@ void tTxMavlink::Init(void)
     radio_status_tlast_ms = millis32() + 1000;
 
 #ifdef USE_DISPLAY
-    aircraft.Init();
+    autopilot_info.Init();
 #endif
 
     task_pending_mask = 0;
@@ -200,7 +200,7 @@ void tTxMavlink::Do(void)
         fifo_link_in.Flush();
         link_in_left = 0;
 #ifdef USE_DISPLAY
-        aircraft.StreamBroken();
+        autopilot_info.StreamBroken();
 #endif
     }
     if (serial_data_old()) fifo_link_out.Flush();
@@ -366,7 +366,7 @@ if (!do_router()) {
             // the display follows the selected receiver
             if (slot == tx_rx_selected()) {
                 fmav_frame_buf_to_msg(&msg_buf, &result, buf_link_in); // requires RESULT_OK
-                aircraft.handle_msg(&msg_buf);
+                autopilot_info.handle_msg(&msg_buf);
             }
 #endif
 
