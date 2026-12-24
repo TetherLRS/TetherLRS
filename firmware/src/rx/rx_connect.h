@@ -190,6 +190,22 @@ bool hop_index_right(void)
 }
 
 
+bool hopped; // since the last cycle
+
+
+// a loop that stood still, or could not get its answer out, did not hop; the Tx did. True: it stood still
+bool hops_catch_up(void)
+{
+    uint16_t missed = cycles_missed;
+    uint16_t cycles = missed + ((hopped) ? 0 : 1);
+    cycles_missed = 0;
+    hopped = false;
+    if (connect_state == CONNECT_STATE_LISTEN) return false; // it does not hop with the Tx yet
+    while (cycles--) fhss.HopToNext();
+    return (missed > 0);
+}
+
+
 void connect_heard(void)
 {
     connect_tmo_cnt = CONNECT_TMO_SYSTICKS;
@@ -315,8 +331,11 @@ void link_cycle(void)
 
     tReceived received = cycle_receive();
     antennas_update(received.valid);
-    if (received.valid && connect_state != CONNECT_STATE_CONNECTED && !bind.IsInBind() && !hop_index_right()) received.valid = false;
+    if (received.valid && !bind.IsInBind() && !hop_index_right() && connect_state != CONNECT_STATE_CONNECTED) received.valid = false;
+    rx_status_clear(); // a frame counts once, also when the next cycle comes before the radio listens again
+    bool late = hops_catch_up();
     connect_update(received);
+    if (late && link_state == LINK_STATE_TRANSMIT) link_state = LINK_STATE_RECEIVE; // the moment for an answer is gone
     if (link_state == LINK_STATE_RECEIVE || link_state == LINK_STATE_TRANSMIT) radios_idle();
 
     if (!connected()) {

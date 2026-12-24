@@ -226,7 +226,7 @@ void link_state_do(void)
 {
     switch (link_state) {
     case LINK_STATE_RECEIVE:
-        if (connect_state != CONNECT_STATE_LISTEN) fhss.HopToNext();
+        if (connect_state != CONNECT_STATE_LISTEN) { fhss.HopToNext(); hopped = true; }
         radios_tune();
         radios_listen();
         link_state = LINK_STATE_RECEIVE_WAIT;

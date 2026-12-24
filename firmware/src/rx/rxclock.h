@@ -22,6 +22,7 @@
 #endif
 
 volatile bool doPostReceive;
+volatile uint16_t cycles_missed; // before the one doPostReceive tells: the loop stood still
 
 uint16_t CLOCK_PERIOD_10US; // does not change while isr is enabled, so no need for volatile
 uint16_t CLOCK_SHIFT_10US; // from the frame's end to doPostReceive and the reply: RX_ANSWER_US, plus this receiver's slot
@@ -49,6 +50,7 @@ void CLOCK_IRQHandler(void)
     }
     if (LL_TIM_IsActiveFlag_CC3(CLOCK_TIMx)) { // this is so much after RX was or was supposed to be received
         LL_TIM_ClearFlag_CC3(CLOCK_TIMx);
+        if (doPostReceive) cycles_missed++;
         doPostReceive = true;
     }
 })
@@ -78,6 +80,7 @@ void tRxClock::Init(uint16_t period_ms, uint32_t shift_us)
     CLOCK_PERIOD_10US = period_ms * 100; // frame rate in units of 10us
     CLOCK_SHIFT_10US = shift_us / 10;
     doPostReceive = false;
+    cycles_missed = 0;
     clock_wait_10us = 0;
 
     init_isr_off();
@@ -100,6 +103,7 @@ void tRxClock::SetShift(uint32_t shift_us)
 void tRxClock::Reset(void)
 {
     clock_mark_10us = CLOCK_TIMx->CNT;
+    cycles_missed = 0;
     Heard(0);
 }
 
@@ -109,6 +113,7 @@ void tRxClock::Reset(void)
 void tRxClock::Heard(int32_t late_us, bool nominal)
 {
     if (!CLOCK_PERIOD_10US) while(1){}
+    if (cycles_missed) return; // it came before all of them
 
     int32_t late_10us = late_us / 10;
 
@@ -117,7 +122,8 @@ void tRxClock::Heard(int32_t late_us, bool nominal)
     uint16_t since_10us = (uint16_t)CNT - clock_mark_10us;
     int32_t answer_10us = (int32_t)CLOCK_SHIFT_10US + ((nominal) ? late_10us : 0) - since_10us;
     if (answer_10us < 2) answer_10us = 2; // it is due already: a compare in the past would not come
-    CLOCK_TIMx->CCR1 = CNT - since_10us + late_10us + CLOCK_PERIOD_10US;
+    int32_t next_10us = (int32_t)CLOCK_PERIOD_10US + late_10us - since_10us;
+    CLOCK_TIMx->CCR1 = CNT + ((next_10us < 2) ? 2 : next_10us);
     CLOCK_TIMx->CCR3 = CNT + answer_10us;
     LL_TIM_ClearFlag_CC1(CLOCK_TIMx); // important to do
     LL_TIM_ClearFlag_CC3(CLOCK_TIMx);

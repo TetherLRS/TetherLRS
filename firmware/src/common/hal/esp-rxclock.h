@@ -62,6 +62,7 @@
 //-------------------------------------------------------
 
 volatile bool doPostReceive;
+volatile uint16_t cycles_missed; // before the one doPostReceive tells: the loop, or all of the processor, stood still
 
 static uint32_t CLOCK_PERIOD_US;
 static uint32_t CLOCK_SHIFT_US = 1000; // from the frame's end to doPostReceive and the reply: RX_ANSWER_US, plus this receiver's slot
@@ -127,11 +128,13 @@ static void IRAM_ATTR event_callback(void)
 
     // fire rx event if due
     if (TIME_GE(now, next_rx_us)) {
+        if (doPostReceive) cycles_missed++;
         doPostReceive = true;
         next_rx_us += CLOCK_PERIOD_US + rx_late_us;
         rx_late_us = 0;
         while (TIME_GE(GET_MICROS(), next_rx_us)) {
             next_rx_us += CLOCK_PERIOD_US;
+            cycles_missed++;
         }
     }
 
@@ -171,6 +174,7 @@ void tRxClock::Init(uint16_t period_ms, uint32_t shift_us)
     CLOCK_PERIOD_US = period_ms * 1000;
     CLOCK_SHIFT_US = shift_us;
     doPostReceive = false;
+    cycles_missed = 0;
 
     if (initialized) return;
     initialized = true;
@@ -216,6 +220,7 @@ void tRxClock::Reset(void)
 {
     ENTER_CRITICAL_API();
     mark_us = GET_MICROS();
+    cycles_missed = 0;
     EXIT_CRITICAL_API();
     Heard(0);
 }
@@ -225,6 +230,8 @@ void tRxClock::Reset(void)
 // where the next frame is due a period later. The answer goes at once, or with nominal it waits for that end too
 IRAM_ATTR void tRxClock::Heard(int32_t late_us, bool nominal)
 {
+    if (cycles_missed) return; // it came before all of them, and its mark may have waited as long as the loop
+
     ENTER_CRITICAL_API();
 
 #ifdef ESP32
