@@ -2,9 +2,9 @@
 
 <h1 align="center">TetherLRS</h1>
 
-A long-range telemetry and data link for drones and planes, on the radio hardware people already have: ExpressLRS
-receivers and modules, and mLRS boards. It is a plain data modem, like a SiK radio, and it runs on any receiver, which
-can be the aircraft radio or the ground radio. It began as [mLRS](https://github.com/olliw42/mLRS) and still has its
+A long-range telemetry and data link for drones, planes, rovers, boats and anything else with a serial port, on the radio
+hardware people already have: ExpressLRS receivers and modules, and mLRS boards. It is a plain data modem, like a SiK
+radio, and any receiver board can be either end of it. It began as [mLRS](https://github.com/olliw42/mLRS) and still has its
 libraries for the radio chips and much of its MAVLink handling; since 2.0 the link is its own
 ([how it works](firmware/HOW_IT_WORKS.md)).
 
@@ -24,8 +24,8 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
 - **Two radios, two lanes**: boards with two radios on both ends (true diversity receivers, Gemini modules) run two
   lanes for twice the data, and fall back to the same frame on both while a channel is poor; dual band boards send
   every frame on both bands.
-- **Several receivers**: one ground radio serves up to four aircraft radios, each in its own reply slot with its own
-  ARQ, selected and bound from the tool.
+- **Several receivers**: one ground radio serves up to four, each in its own reply slot with its own acknowledgements,
+  named, watched and set from the tool.
 - **Automatic speed**: the ground radio goes faster while the link has margin to spare and slower when it gets poor, both ends meeting again at the start if a change goes wrong; LR1121 and LR2021 boards can take a second
   band into it.
 - **A frequency plan of your own**: a custom region with a centre, a span, listen before talk and a power cap, with
@@ -38,16 +38,15 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
   weakens. The power you set is the ceiling.
 - **EU region**: the 868 MHz and 2.4 GHz rules (listen before talk, on-time limits per channel, power caps) chosen at
   run time, with the same firmware.
-- **Downlink off**: the aircraft radio can stay silent; data then goes one way only, from the ground (RTK corrections,
+- **Downlink off**: the receiver can stay silent; data then goes one way only, from the ground (RTK corrections,
   commands). A receiver can also be silent on its own, so two receivers listen to one ground radio.
 - **A second serial output** on the receiver (the serial port's RX pin, or the board's second pad), and **USB as the
   data port** on ESP32-C3 and S3 boards whose USB pins are free.
 - **Little to set**: the speed, the use of two radios and what the autopilot is told about the link are automatic from the
   factory; every choice is still there for who needs it.
-- **A record of every flight**: the ground radio writes down by itself how the link was, second by second, and the tool
-  draws it.
+- **A history of the link**: the ground radio writes down by itself how it was, second by second, and the tool draws it.
 - **A channel scan**: the ground radio listens on every channel of its band and the tool shows which ones are busy.
-- **The aircraft radio updated over the link**, with the ground radio alone on USB, on ESP32 receivers; a firmware that does
+- **The receiver updated over the link**, with the ground radio alone on USB, on ESP32 receivers; a firmware that does
   not find the ground radio again gives way to the old one.
 - **A log for when something goes wrong**: both radios remember their last events through a restart, and the tool saves
   them with the settings in one file to send, without the bind phrase and the key.
@@ -57,7 +56,7 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
 
 ## Hardware
 
-Any ESP receiver ExpressLRS supports can run TetherLRS, as aircraft radio or as ground radio, and so can the mLRS
+Any ESP receiver ExpressLRS supports can run TetherLRS, as receiver or as ground radio, and so can the mLRS
 STM32 boards. Builds come from the ExpressLRS hardware descriptions, so the pins and the power tables are the ones the
 manufacturers set.
 
@@ -76,9 +75,9 @@ A Tx module runs as a ground radio on its USB-C port: the data, and the CLI afte
 250 mW; its WiFi backpack and radio bay pins are not used. USB alone may not power the higher levels: power the module
 the way its maker says.
 
-A module with a screen shows the link and the aircraft; its joystick moves through the pages (up and down) and the
-menus (left and right), and changes settings. The pages: **Link** (RSSI and LQ both ways, power), **Aircraft** (from the
-autopilot's MAVLink: autopilot, armed, battery, GPS, height, speed, how fresh the telemetry is), **Session** (time on the
+A module with a screen shows the link and what the autopilot tells; its joystick moves through the pages (up and down) and the
+menus (left and right), and changes settings. The pages: **Link** (RSSI and LQ both ways, power), **Autopilot** (from its
+MAVLink: which one, armed, battery, GPS, height, speed, how fresh the telemetry is), **Session** (time on the
 link, links lost, data sent and received), **Radio** (mode, power, diversity), **Data** (antennas, bytes per second
 both ways), **About** (names and versions); then the Common, Tx and Rx settings and the actions (store, bind). Screens
 on I2C and SPI and the 80x160 TFT are supported; a screen without a joystick shows the pages in turn. On some modules (HappyModel ES24 and ES900, BETAFPV Micro, NamimnoRC OLED,
@@ -92,9 +91,9 @@ Micro 1W.
 2. Connect a radio to the computer: a receiver through a USB serial adapter, a Tx module or a board with USB directly,
    or a receiver already wired to a flight controller, through the flight controller's USB (the tool opens the INAV or
    Betaflight serial passthrough; nothing is saved on the flight controller).
-3. On the **Firmware** page: Identify, Back up, choose ground radio (Tx) or aircraft radio (Rx), type a bind phrase
+3. On the **Firmware** page: Identify, Back up, choose ground radio (Tx) or receiver (Rx), type a bind phrase
    (six characters, the same on both radios), Flash. Do the other radio the same way.
-4. Wire the aircraft radio to a free UART of the flight controller and set that UART to MAVLink telemetry at 115200:
+4. Wire the receiver to a free UART of the flight controller and set that UART to MAVLink telemetry at 115200:
    - INAV: Ports tab, the UART's Telemetry set to MAVLink (in the CLI, function 256), 115200;
    - ArduPilot: `SERIALx_PROTOCOL = 2`, `SERIALx_BAUD = 115`;
    - PX4: `MAV_x_CONFIG` on that port, `SER_TELx_BAUD = 115200`.
@@ -166,7 +165,7 @@ You use it, and the hardware you flash with it, entirely at your own risk.
 - **Not certified.** A reflashed device is no longer the product its maker had certified.
 - **Not for flight control and not safety critical.** TetherLRS carries no RC channels; a link can always fail. Keep
   an independent control link, plan for losing telemetry, and follow your aviation authority's rules.
-- **A transmitter on the aircraft can disturb it.** We have seen aileron servos jitter with a 500 mW receiver antenna
+- **A transmitter can disturb what is beside it.** We have seen aileron servos jitter with a 500 mW receiver antenna
   next to the servo leads. Check every installation on the ground, at the highest power it will use in the air, and
   keep antennas away from servo and sensor wiring.
 - **Flashing can leave a device unusable and voids warranties.** Back it up first; the tool does it in one click.

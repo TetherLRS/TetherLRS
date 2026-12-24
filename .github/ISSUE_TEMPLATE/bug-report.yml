@@ -19,7 +19,7 @@ body:
     id: radios
     attributes:
       label: Radios
-      description: Both products and builds, and which is ground and which aircraft.
+      description: Both products and builds, and which is the ground radio and which the receiver.
     validations:
       required: true
   - type: input

@@ -22,7 +22,7 @@ body:
       label: Role
       options:
         - Ground radio (Tx)
-        - Aircraft radio (Rx)
+        - Receiver (Rx)
     validations:
       required: true
   - type: input

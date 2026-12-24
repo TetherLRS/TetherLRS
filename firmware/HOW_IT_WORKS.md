@@ -139,16 +139,17 @@ read after it. `log` prints them, `log rx` asks the receiver for its own over th
 file of a report. A new event is a value of `EVENT_ENUM`, a line in the CLI's text and one in the tool's; the phrase, the
 key and the data never go into it.
 
-## The flight record
+## The link's history
 
 The ground radio writes 16 bytes a second into the part of the flash that the boards with an ESP32 or an ESP8266 do not
-use (`tx/flight_log.h`): signal and link quality both ways, the longest time without a frame, power, data, and between
-them the log's events. A flight begins with a link that holds for ten seconds and ends a minute after it is lost.
+use (`tx/link_history.h`): signal and link quality both ways, the longest time without a frame, power, data, and between
+them the log's events. It comes in sessions: one begins with a link that
+holds for ten seconds and ends a minute after it is lost. What was done meanwhile the radio cannot tell.
 
-The flash is a ring of sectors, each with a head that has a checksum, a counter and the flight's number; a power cut in
+The flash is a ring of sectors, each with a head that has a checksum, a counter and the session's number; a power cut in
 the middle of a write spoils one record at most. Writing takes a fraction of a millisecond and is done in the cycle's pause.
 Erasing stops the processor for 50 ms and more, so half of the ring is erased ahead, one sector at a time, only while no
-receiver answers: the other half holds at least the last 12 hours of flight on an ESP32, and 4 on an ESP8285, which has less
+receiver answers: the other half holds at least the last 12 hours with a link on an ESP32, and 4 on an ESP8285, which has less
 room and writes every other second. An update of an ESP8285 needs that room for a moment and leaves only a part of it.
 
 ## The channel scan
@@ -166,7 +167,7 @@ again, and a transfer goes on after the link was away.
 
 Before it starts the new firmware the receiver checks that it is whole, for this board and of the same major version. The
 new one then has a minute to hear the ground radio. If it does not, or does not start at all, the one before comes back.
-The receiver does not know whether it flies: that it stays on the ground is up to who presses the button.
+The receiver does not know what it is used for just then: that nobody needs the link is up to who presses the button.
 
 ## A new mode, band or chip
 
