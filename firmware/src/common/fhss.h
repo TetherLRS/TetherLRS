@@ -5,7 +5,8 @@
 // OlliW @ www.olliw.eu
 // TetherLRS changes: Copyright (c) TetherLRS project
 //*******************************************************
-// FHSS
+// Frequency hopping: the channels of the bands, and the sequence each radio goes through
+// Frequencies are in kHz, a radio's register value is worked out where it is tuned (radio_freq_reg()).
 //*******************************************************
 #ifndef FHSS_H
 #define FHSS_H
@@ -13,856 +14,307 @@
 
 
 #include <stdint.h>
-#include <string.h>
 #include "common_conf.h"
 #include "hal/device_conf.h"
-#include "sx-drivers/sx12xx.h"
 #include "setup_types.h"
 
 
-#define FHSS_MAX_NUM            32
-#define FHSS_FREQ_LIST_MAX_LEN  86 // 2.4 GHz is 80
+#define FHSS_MAX_NUM            32 // in a sequence
+#define FHSS_CHANNELS_MAX       80 // in a band
+
 
 //-------------------------------------------------------
-// Frequency list
+// Channels
 //-------------------------------------------------------
 
-#ifdef FREQUENCY_BAND_433_MHZ
-  #define FHSS_HAS_CONFIG_433_MHZ
-#endif
-#ifdef FREQUENCY_BAND_70_CM_HAM
-  #define FHSS_HAS_CONFIG_70_CM_HAM
-#endif
-#ifdef FREQUENCY_BAND_868_MHZ
-  #define FHSS_HAS_CONFIG_868_MHZ
-#endif
-#ifdef FREQUENCY_BAND_915_MHZ_FCC
-  #define FHSS_HAS_CONFIG_915_MHZ_FCC
-#endif
-#ifdef FREQUENCY_BAND_866_MHZ_IN
-  #define FHSS_HAS_CONFIG_866_MHZ_IN
-#endif
-#ifdef FREQUENCY_BAND_2P4_GHZ
-  #define FHSS_HAS_CONFIG_2P4_GHZ
-#endif
+struct tFhssChannels
+{
+    uint32_t first_khz;
+    uint16_t step_khz;
+    uint8_t num;
+    const uint16_t* offset_khz; // of each channel from first_khz, where they are not evenly spaced
 
-
-#if defined DEVICE_HAS_SX126x || defined DEVICE_HAS_DUAL_SX126x_SX126x
-  #define SX12XX_FREQ_MHZ_TO_REG(f_mhz)  SX126X_FREQ_MHZ_TO_REG(f_mhz)
-#elif defined DEVICE_HAS_DUAL_SX126x_SX128x
-  #define SX12XX_FREQ_MHZ_TO_REG(f_mhz)  SX126X_FREQ_MHZ_TO_REG(f_mhz)
-  #define SX12XX_FREQ_GHZ_TO_REG(f_ghz)  SX1280_FREQ_GHZ_TO_REG(f_ghz)
-#elif defined DEVICE_HAS_SX127x
-  #define SX12XX_FREQ_MHZ_TO_REG(f_mhz)  SX127X_FREQ_MHZ_TO_REG(f_mhz)
-#elif defined DEVICE_HAS_LR11xx
-  #define SX12XX_FREQ_MHZ_TO_REG(f_mhz)  LR11XX_FREQ_MHZ_TO_REG(f_mhz)
-  #define SX12XX_FREQ_GHZ_TO_REG(f_ghz)  LR11XX_FREQ_GHZ_TO_REG(f_ghz)
-#elif defined DEVICE_HAS_LR20xx
-  #define SX12XX_FREQ_MHZ_TO_REG(f_mhz)  LR20XX_FREQ_MHZ_TO_REG(f_mhz)
-  #define SX12XX_FREQ_GHZ_TO_REG(f_ghz)  LR20XX_FREQ_GHZ_TO_REG(f_ghz)
-#else // DEVICE_HAS_SX128x
-  #define SX12XX_FREQ_GHZ_TO_REG(f_ghz)  SX1280_FREQ_GHZ_TO_REG(f_ghz)
-#endif
-
-
-#ifdef FHSS_HAS_CONFIG_433_MHZ
-// 433.050 ... 434.790 in 0.56 MHz steps
-
-const uint32_t fhss_freq_list_433[] = {
-    SX12XX_FREQ_MHZ_TO_REG(433.360),
-    SX12XX_FREQ_MHZ_TO_REG(433.920),
-    SX12XX_FREQ_MHZ_TO_REG(434.480),
+    uint32_t khz(uint8_t ch) const { return first_khz + ((offset_khz) ? offset_khz[ch] : (uint32_t)step_khz * ch); }
 };
 
-const uint8_t fhss_bind_channel_433 = 0; // just pick some
 
-#endif
-#ifdef FHSS_HAS_CONFIG_70_CM_HAM
-// USA Ham Bands w/ Tech License
-// https://www.arrl.org/files/file/Tech%20Band%20Chart/US%20Amateur%20Radio%20Technician%20Privileges.pdf
-// 33 Channels w/ 0.6 MHz spacing
-
-const uint32_t fhss_freq_list_70_cm_ham[] = {
-    SX12XX_FREQ_MHZ_TO_REG(430.4),
-    SX12XX_FREQ_MHZ_TO_REG(431.0),
-    SX12XX_FREQ_MHZ_TO_REG(431.6),
-    SX12XX_FREQ_MHZ_TO_REG(432.2),
-    SX12XX_FREQ_MHZ_TO_REG(432.8),
-    SX12XX_FREQ_MHZ_TO_REG(433.4),
-    SX12XX_FREQ_MHZ_TO_REG(434.0),
-    SX12XX_FREQ_MHZ_TO_REG(434.6),
-    SX12XX_FREQ_MHZ_TO_REG(435.2),
-    SX12XX_FREQ_MHZ_TO_REG(435.8),
-
-    SX12XX_FREQ_MHZ_TO_REG(436.4),
-    SX12XX_FREQ_MHZ_TO_REG(437.0),
-    SX12XX_FREQ_MHZ_TO_REG(437.6),
-    SX12XX_FREQ_MHZ_TO_REG(438.2),
-    SX12XX_FREQ_MHZ_TO_REG(438.8),
-    SX12XX_FREQ_MHZ_TO_REG(439.4),
-    SX12XX_FREQ_MHZ_TO_REG(440.0),
-    SX12XX_FREQ_MHZ_TO_REG(440.6),
-    SX12XX_FREQ_MHZ_TO_REG(441.2),
-    SX12XX_FREQ_MHZ_TO_REG(441.8),
-
-    SX12XX_FREQ_MHZ_TO_REG(442.4),
-    SX12XX_FREQ_MHZ_TO_REG(443.0),
-    SX12XX_FREQ_MHZ_TO_REG(443.6),
-    SX12XX_FREQ_MHZ_TO_REG(444.2),
-    SX12XX_FREQ_MHZ_TO_REG(444.8),
-    SX12XX_FREQ_MHZ_TO_REG(445.4),
-    SX12XX_FREQ_MHZ_TO_REG(446.0),
-    SX12XX_FREQ_MHZ_TO_REG(446.6),
-    SX12XX_FREQ_MHZ_TO_REG(447.2),
-    SX12XX_FREQ_MHZ_TO_REG(447.8),
-
-    SX12XX_FREQ_MHZ_TO_REG(448.4),
-    SX12XX_FREQ_MHZ_TO_REG(449.0),
-    SX12XX_FREQ_MHZ_TO_REG(449.6),
+// in the order of SETUP_FREQUENCY_BAND_ENUM; a bind has a channel of its own, no sequence uses it
+const struct { tFhssChannels channels; uint8_t bind_channel; } fhss_band[] = {
+    { { 2401000, 1000, 80, nullptr }, 46 }, // 2.4 GHz, to 2480
+    { {  902400,  600, 43, nullptr }, 19 }, // 915 MHz FCC, 902-928
+    { {  863275,  525, 10, nullptr },  0 }, // 868 MHz, to 868.0: above it are the alarm systems
+    { {  433360,  560,  3, nullptr },  0 }, // 433.05-434.79
+    { {  430400,  600, 33, nullptr }, 10 }, // 70 cm, US amateurs, 430-450
+    { {  865375,  525,  4, nullptr },  0 }, // 866 MHz India, 865-867
 };
+static_assert(sizeof(fhss_band) / sizeof(fhss_band[0]) == FREQUENCY_BAND_NUM, "fhss_band");
 
-const uint8_t fhss_bind_channel_70_cm_ham = 10;
-
-#endif
-#ifdef FHSS_HAS_CONFIG_868_MHZ
-// 863.275 ... 869.575  in 0.525 MHz steps
-
-const uint32_t fhss_freq_list_868[] = {
-    SX12XX_FREQ_MHZ_TO_REG(863.275),
-    SX12XX_FREQ_MHZ_TO_REG(863.800),
-    SX12XX_FREQ_MHZ_TO_REG(864.325),
-    SX12XX_FREQ_MHZ_TO_REG(864.850),
-    SX12XX_FREQ_MHZ_TO_REG(865.375),
-    SX12XX_FREQ_MHZ_TO_REG(865.900),
-    SX12XX_FREQ_MHZ_TO_REG(866.425),
-    SX12XX_FREQ_MHZ_TO_REG(866.950),
-    SX12XX_FREQ_MHZ_TO_REG(867.475),
-    SX12XX_FREQ_MHZ_TO_REG(868.000),
-
-    // SX12XX_FREQ_MHZ_TO_REG(868.525), // overlap with Alarmanlagen
-    // SX12XX_FREQ_MHZ_TO_REG(869.050), // overlap with Alarmanlagen
-    // SX12XX_FREQ_MHZ_TO_REG(869.575), // overlap with Alarmanlagen
-};
-
-const uint8_t fhss_bind_channel_868 = 0; // just pick some
 
 // EU plans (EN 300 220-2 bands K 863-865, L 865-868, M 868-868.6, N 868.7-869.2, all 25 mW e.r.p.)
 // polite spectrum access allows 100 s per hour on each channel, so all channels are used evenly
 // no channel crosses a band edge, and none touches the alarm bands
-
-const uint32_t fhss_freq_list_868_eu_lora[] = { // 500 kHz wide
-    SX12XX_FREQ_MHZ_TO_REG(863.375), // K
-    SX12XX_FREQ_MHZ_TO_REG(864.000),
-    SX12XX_FREQ_MHZ_TO_REG(864.625),
-    SX12XX_FREQ_MHZ_TO_REG(865.333), // L
-    SX12XX_FREQ_MHZ_TO_REG(865.917),
-    SX12XX_FREQ_MHZ_TO_REG(866.500),
-    SX12XX_FREQ_MHZ_TO_REG(867.083),
-    SX12XX_FREQ_MHZ_TO_REG(867.667),
-    SX12XX_FREQ_MHZ_TO_REG(868.300), // M
+const uint16_t fhss_868_eu_lora[] = { // 500 kHz wide
+    375, 1000, 1625,                    // K
+    2333, 2917, 3500, 4083, 4667,       // L
+    5300,                               // M
+};
+const uint16_t fhss_868_eu_fsk[] = { // 250 kHz apart
+    250, 500, 750, 1000, 1250, 1500, 1750,                              // K
+    2250, 2500, 2750, 3000, 3250, 3500, 3750, 4000, 4250, 4500, 4750,   // L
+    5175, 5425,                                                         // M
+    5950,                                                               // N
 };
 
-const uint32_t fhss_freq_list_868_eu_fsk[] = { // 250 kHz apart
-    SX12XX_FREQ_MHZ_TO_REG(863.250), // K
-    SX12XX_FREQ_MHZ_TO_REG(863.500),
-    SX12XX_FREQ_MHZ_TO_REG(863.750),
-    SX12XX_FREQ_MHZ_TO_REG(864.000),
-    SX12XX_FREQ_MHZ_TO_REG(864.250),
-    SX12XX_FREQ_MHZ_TO_REG(864.500),
-    SX12XX_FREQ_MHZ_TO_REG(864.750),
-    SX12XX_FREQ_MHZ_TO_REG(865.250), // L
-    SX12XX_FREQ_MHZ_TO_REG(865.500),
-    SX12XX_FREQ_MHZ_TO_REG(865.750),
-    SX12XX_FREQ_MHZ_TO_REG(866.000),
-    SX12XX_FREQ_MHZ_TO_REG(866.250),
-    SX12XX_FREQ_MHZ_TO_REG(866.500),
-    SX12XX_FREQ_MHZ_TO_REG(866.750),
-    SX12XX_FREQ_MHZ_TO_REG(867.000),
-    SX12XX_FREQ_MHZ_TO_REG(867.250),
-    SX12XX_FREQ_MHZ_TO_REG(867.500),
-    SX12XX_FREQ_MHZ_TO_REG(867.750),
-    SX12XX_FREQ_MHZ_TO_REG(868.175), // M
-    SX12XX_FREQ_MHZ_TO_REG(868.425),
-    SX12XX_FREQ_MHZ_TO_REG(868.950), // N
+// in the order of FHSS_PLAN_ENUM
+const tFhssChannels fhss_plan[] = {
+    { 0, 0, 0, nullptr }, // FHSS_PLAN_DEFAULT, the band's channels
+    { 863000, 0, sizeof(fhss_868_eu_lora) / sizeof(uint16_t), fhss_868_eu_lora },
+    { 863000, 0, sizeof(fhss_868_eu_fsk) / sizeof(uint16_t), fhss_868_eu_fsk },
+    { 869525, 0, 1, nullptr }, // band O 869.4-869.65 MHz, 500 mW e.r.p. at 10 % duty
 };
+static_assert(sizeof(fhss_plan) / sizeof(fhss_plan[0]) == FHSS_PLAN_CUSTOM, "fhss_plan");
 
-// band O 869.4-869.65 MHz, 500 mW e.r.p. at 10 % duty
-const uint32_t fhss_freq_list_869_lr[] = {
-    SX12XX_FREQ_MHZ_TO_REG(869.525),
-};
 
-static_assert(sizeof(fhss_freq_list_868_eu_lora)/sizeof(uint32_t) == FHSS_NUM_868_EU_LORA, "FHSS_NUM_868_EU_LORA");
-static_assert(sizeof(fhss_freq_list_868_eu_fsk)/sizeof(uint32_t) == FHSS_NUM_868_EU_FSK, "FHSS_NUM_868_EU_FSK");
-static_assert(sizeof(fhss_freq_list_869_lr)/sizeof(uint32_t) == FHSS_NUM_869_LR, "FHSS_NUM_869_LR");
+// the custom plan (Region = custom): channels of the mode's bandwidth across the span, around the centre
+tFhssChannels fhss_custom = {};
 
-#endif
-#ifdef FHSS_HAS_CONFIG_915_MHZ_FCC
-// 902-928Mhz w/ 0.6MHz spacing means 26 / 0.6 = 43(.3) channels
-// Start at 902.4MHz to use the middle of the frequency range
+uint8_t fhss_custom_plan_set(uint32_t centre_khz, uint16_t span_khz, uint16_t bw_khz)
+{
+    uint16_t n = (bw_khz) ? span_khz / bw_khz : 1;
+    if (n < 1) n = 1;
+    if (n > FHSS_MAX_NUM) n = FHSS_MAX_NUM;
+    fhss_custom.first_khz = centre_khz - ((uint32_t)(n - 1) * bw_khz) / 2;
+    fhss_custom.step_khz = bw_khz;
+    fhss_custom.num = n;
+    return n;
+}
 
-const uint32_t fhss_freq_list_915_fcc[] = {
-    SX12XX_FREQ_MHZ_TO_REG(902.4),
-    SX12XX_FREQ_MHZ_TO_REG(903.0),
-    SX12XX_FREQ_MHZ_TO_REG(903.6),
-    SX12XX_FREQ_MHZ_TO_REG(904.2),
-    SX12XX_FREQ_MHZ_TO_REG(904.8),
-    SX12XX_FREQ_MHZ_TO_REG(905.4),
-    SX12XX_FREQ_MHZ_TO_REG(906.0),
-    SX12XX_FREQ_MHZ_TO_REG(906.6),
-    SX12XX_FREQ_MHZ_TO_REG(907.2),
-    SX12XX_FREQ_MHZ_TO_REG(907.8),
 
-    SX12XX_FREQ_MHZ_TO_REG(908.4),
-    SX12XX_FREQ_MHZ_TO_REG(909.0),
-    SX12XX_FREQ_MHZ_TO_REG(909.6),
-    SX12XX_FREQ_MHZ_TO_REG(910.2),
-    SX12XX_FREQ_MHZ_TO_REG(910.8),
-    SX12XX_FREQ_MHZ_TO_REG(911.4),
-    SX12XX_FREQ_MHZ_TO_REG(912.0),
-    SX12XX_FREQ_MHZ_TO_REG(912.6),
-    SX12XX_FREQ_MHZ_TO_REG(913.2),
-    SX12XX_FREQ_MHZ_TO_REG(913.8),
-
-    SX12XX_FREQ_MHZ_TO_REG(914.4),
-    SX12XX_FREQ_MHZ_TO_REG(915.0),
-    SX12XX_FREQ_MHZ_TO_REG(915.6),
-    SX12XX_FREQ_MHZ_TO_REG(916.2),
-    SX12XX_FREQ_MHZ_TO_REG(916.8),
-    SX12XX_FREQ_MHZ_TO_REG(917.4),
-    SX12XX_FREQ_MHZ_TO_REG(918.0),
-    SX12XX_FREQ_MHZ_TO_REG(918.6),
-    SX12XX_FREQ_MHZ_TO_REG(919.2),
-    SX12XX_FREQ_MHZ_TO_REG(919.8),
-
-    SX12XX_FREQ_MHZ_TO_REG(920.4),
-    SX12XX_FREQ_MHZ_TO_REG(921.0),
-    SX12XX_FREQ_MHZ_TO_REG(921.6),
-    SX12XX_FREQ_MHZ_TO_REG(922.2),
-    SX12XX_FREQ_MHZ_TO_REG(922.8),
-    SX12XX_FREQ_MHZ_TO_REG(923.4),
-    SX12XX_FREQ_MHZ_TO_REG(924.0),
-    SX12XX_FREQ_MHZ_TO_REG(924.6),
-    SX12XX_FREQ_MHZ_TO_REG(925.2),
-    SX12XX_FREQ_MHZ_TO_REG(925.8),
-
-    SX12XX_FREQ_MHZ_TO_REG(926.4),
-    SX12XX_FREQ_MHZ_TO_REG(927.0),
-    SX12XX_FREQ_MHZ_TO_REG(927.6),
-};
-
-const uint8_t fhss_bind_channel_915_fcc = 19; // just pick some
-
-#endif
-#ifdef FHSS_HAS_CONFIG_866_MHZ_IN
-// 4 channels in range 865.375 - 866.950 MHz ??
-
-const uint32_t fhss_freq_list_866_in[] = { // !! NEEDS TO BE ADJUSTED TO PROPER FREQUENCIES !!
-    SX12XX_FREQ_MHZ_TO_REG(865.375),
-    SX12XX_FREQ_MHZ_TO_REG(865.900),
-    SX12XX_FREQ_MHZ_TO_REG(866.425),
-    SX12XX_FREQ_MHZ_TO_REG(866.950),
-};
-
-const uint8_t fhss_bind_channel_866_in = 0; // just pick some
-
-#endif
-#ifdef FHSS_HAS_CONFIG_2P4_GHZ
-// 2401.0 ... 2480.0  in 1 MHz steps
-// = 80 channels
-
-const uint32_t fhss_freq_list_2p4[] = {
-
-    SX12XX_FREQ_GHZ_TO_REG(2.401), // channel 0
-    SX12XX_FREQ_GHZ_TO_REG(2.402),
-    SX12XX_FREQ_GHZ_TO_REG(2.403),
-    SX12XX_FREQ_GHZ_TO_REG(2.404),
-    SX12XX_FREQ_GHZ_TO_REG(2.405),
-    SX12XX_FREQ_GHZ_TO_REG(2.406),
-    SX12XX_FREQ_GHZ_TO_REG(2.407),
-    SX12XX_FREQ_GHZ_TO_REG(2.408),
-    SX12XX_FREQ_GHZ_TO_REG(2.409),
-    SX12XX_FREQ_GHZ_TO_REG(2.410),
-
-    SX12XX_FREQ_GHZ_TO_REG(2.411), // channel 10
-    SX12XX_FREQ_GHZ_TO_REG(2.412),
-    SX12XX_FREQ_GHZ_TO_REG(2.413),
-    SX12XX_FREQ_GHZ_TO_REG(2.414),
-    SX12XX_FREQ_GHZ_TO_REG(2.415),
-    SX12XX_FREQ_GHZ_TO_REG(2.416),
-    SX12XX_FREQ_GHZ_TO_REG(2.417),
-    SX12XX_FREQ_GHZ_TO_REG(2.418),
-    SX12XX_FREQ_GHZ_TO_REG(2.419),
-    SX12XX_FREQ_GHZ_TO_REG(2.420),
-
-    SX12XX_FREQ_GHZ_TO_REG(2.421), // channel 20
-    SX12XX_FREQ_GHZ_TO_REG(2.422),
-    SX12XX_FREQ_GHZ_TO_REG(2.423),
-    SX12XX_FREQ_GHZ_TO_REG(2.424),
-    SX12XX_FREQ_GHZ_TO_REG(2.425),
-    SX12XX_FREQ_GHZ_TO_REG(2.426),
-    SX12XX_FREQ_GHZ_TO_REG(2.427),
-    SX12XX_FREQ_GHZ_TO_REG(2.428),
-    SX12XX_FREQ_GHZ_TO_REG(2.429),
-    SX12XX_FREQ_GHZ_TO_REG(2.430),
-
-    SX12XX_FREQ_GHZ_TO_REG(2.431), // channel 30
-    SX12XX_FREQ_GHZ_TO_REG(2.432),
-    SX12XX_FREQ_GHZ_TO_REG(2.433),
-    SX12XX_FREQ_GHZ_TO_REG(2.434),
-    SX12XX_FREQ_GHZ_TO_REG(2.435),
-    SX12XX_FREQ_GHZ_TO_REG(2.436),
-    SX12XX_FREQ_GHZ_TO_REG(2.437),
-    SX12XX_FREQ_GHZ_TO_REG(2.438),
-    SX12XX_FREQ_GHZ_TO_REG(2.439),
-    SX12XX_FREQ_GHZ_TO_REG(2.440),
-
-    SX12XX_FREQ_GHZ_TO_REG(2.441), // channel 40
-    SX12XX_FREQ_GHZ_TO_REG(2.442),
-    SX12XX_FREQ_GHZ_TO_REG(2.443),
-    SX12XX_FREQ_GHZ_TO_REG(2.444),
-    SX12XX_FREQ_GHZ_TO_REG(2.445),
-    SX12XX_FREQ_GHZ_TO_REG(2.446),
-    SX12XX_FREQ_GHZ_TO_REG(2.447),
-    SX12XX_FREQ_GHZ_TO_REG(2.448),
-    SX12XX_FREQ_GHZ_TO_REG(2.449),
-    SX12XX_FREQ_GHZ_TO_REG(2.450),
-
-    SX12XX_FREQ_GHZ_TO_REG(2.451), // channel 50
-    SX12XX_FREQ_GHZ_TO_REG(2.452),
-    SX12XX_FREQ_GHZ_TO_REG(2.453),
-    SX12XX_FREQ_GHZ_TO_REG(2.454),
-    SX12XX_FREQ_GHZ_TO_REG(2.455),
-    SX12XX_FREQ_GHZ_TO_REG(2.456),
-    SX12XX_FREQ_GHZ_TO_REG(2.457),
-    SX12XX_FREQ_GHZ_TO_REG(2.458),
-    SX12XX_FREQ_GHZ_TO_REG(2.459),
-    SX12XX_FREQ_GHZ_TO_REG(2.460),
-
-    SX12XX_FREQ_GHZ_TO_REG(2.461), // channel 60
-    SX12XX_FREQ_GHZ_TO_REG(2.462),
-    SX12XX_FREQ_GHZ_TO_REG(2.463),
-    SX12XX_FREQ_GHZ_TO_REG(2.464),
-    SX12XX_FREQ_GHZ_TO_REG(2.465),
-    SX12XX_FREQ_GHZ_TO_REG(2.466),
-    SX12XX_FREQ_GHZ_TO_REG(2.467),
-    SX12XX_FREQ_GHZ_TO_REG(2.468),
-    SX12XX_FREQ_GHZ_TO_REG(2.469),
-    SX12XX_FREQ_GHZ_TO_REG(2.470),
-
-    SX12XX_FREQ_GHZ_TO_REG(2.471), // channel 70
-    SX12XX_FREQ_GHZ_TO_REG(2.472),
-    SX12XX_FREQ_GHZ_TO_REG(2.473),
-    SX12XX_FREQ_GHZ_TO_REG(2.474),
-    SX12XX_FREQ_GHZ_TO_REG(2.475),
-    SX12XX_FREQ_GHZ_TO_REG(2.476),
-    SX12XX_FREQ_GHZ_TO_REG(2.477),
-    SX12XX_FREQ_GHZ_TO_REG(2.478),
-    SX12XX_FREQ_GHZ_TO_REG(2.479),
-    SX12XX_FREQ_GHZ_TO_REG(2.480), // channel 79
-};
-
-const uint8_t fhss_bind_channel_2p4 = 46; // just pick some
-
-#endif
+// how many channels a sequence has: a plan's are all in use. The slow modes have fewer, as a listening receiver waits on
+// one channel until the Tx has gone through all of its own
+uint8_t fhss_num(uint8_t band, uint8_t plan, uint8_t mode)
+{
+    if (plan == FHSS_PLAN_CUSTOM) return fhss_custom.num;
+    if (plan != FHSS_PLAN_DEFAULT) return fhss_plan[plan].num;
+    switch (band) {
+    case SETUP_FREQUENCY_BAND_2P4_GHZ: return (mode == MODE_19HZ) ? 12 : (mode == MODE_31HZ) ? 18 : 24;
+    case SETUP_FREQUENCY_BAND_915_MHZ_FCC: return 25; // FCC 15.247(a)(1)(i)
+    case SETUP_FREQUENCY_BAND_868_MHZ: return 6; // a narrow band
+    case SETUP_FREQUENCY_BAND_70_CM_HAM: return (mode == MODE_19HZ || mode == MODE_19HZ_7X) ? 12 : 18;
+    default: return fhss_band[band].channels.num - 1;
+    }
+}
 
 
 //-------------------------------------------------------
-// FHSS Class
+// Sequence of one radio
 //-------------------------------------------------------
-// SX_FHSS_FREQUENCY_BAND_ENUM is in setup_types.h, for convenience
-// no FHSS_ORTHO_ENUM, we use the enum in setup_types.h
-// no FHSS_EXCEPT_ENUM, we use the enum in setup_types.h
 
-typedef struct
-{
-    const uint32_t* freq_list;
-    uint8_t freq_list_len;
-    uint8_t bind_channel;
-} tFhssConfig;
-
-
-// ATTENTION: this must be in exactly the same order as SX_FHSS_FREQUENCY_BAND_ENUM
-const tFhssConfig fhss_config[] = {
-#ifdef FHSS_HAS_CONFIG_2P4_GHZ
-    {
-        .freq_list = fhss_freq_list_2p4,
-        .freq_list_len = (uint8_t)(sizeof(fhss_freq_list_2p4) / sizeof(uint32_t)),
-        .bind_channel = fhss_bind_channel_2p4
-    },
-#else
-    { .freq_list = nullptr },
-#endif
-#ifdef FHSS_HAS_CONFIG_915_MHZ_FCC
-    {
-        .freq_list = fhss_freq_list_915_fcc,
-        .freq_list_len = (uint8_t)(sizeof(fhss_freq_list_915_fcc) / sizeof(uint32_t)),
-        .bind_channel = fhss_bind_channel_915_fcc
-    },
-#else
-    { .freq_list = nullptr },
-#endif
-#ifdef FHSS_HAS_CONFIG_868_MHZ
-    {
-        .freq_list = fhss_freq_list_868,
-        .freq_list_len = (uint8_t)(sizeof(fhss_freq_list_868) / sizeof(uint32_t)),
-        .bind_channel = fhss_bind_channel_868
-    },
-#else
-    { .freq_list = nullptr },
-#endif
-#ifdef FHSS_HAS_CONFIG_866_MHZ_IN
-    {
-        .freq_list = fhss_freq_list_866_in,
-        .freq_list_len = (uint8_t)(sizeof(fhss_freq_list_866_in) / sizeof(uint32_t)),
-        .bind_channel = fhss_bind_channel_866_in,
-    },
-#else
-    { .freq_list = nullptr },
-#endif
-#ifdef FHSS_HAS_CONFIG_433_MHZ
-    {
-        .freq_list = fhss_freq_list_433,
-        .freq_list_len = (uint8_t)(sizeof(fhss_freq_list_433) / sizeof(uint32_t)),
-        .bind_channel = fhss_bind_channel_433,
-    },
-#else
-    { .freq_list = nullptr },
-#endif
-#ifdef FHSS_HAS_CONFIG_70_CM_HAM
-    {
-        .freq_list = fhss_freq_list_70_cm_ham,
-        .freq_list_len = (uint8_t)(sizeof(fhss_freq_list_70_cm_ham) / sizeof(uint32_t)),
-        .bind_channel = fhss_bind_channel_70_cm_ham,
-    },
-#else
-    { .freq_list = nullptr },
-#endif
-};
-
-
-typedef struct
-{
-    const uint32_t* freq_list;
-    uint8_t freq_list_len;
-} tFhssPlan;
-
-
-// ATTENTION: this must be in exactly the same order as FHSS_PLAN_ENUM
-const tFhssPlan fhss_plan[] = {
-    { .freq_list = nullptr, .freq_list_len = 0 }, // FHSS_PLAN_DEFAULT, the band's list
-#ifdef FHSS_HAS_CONFIG_868_MHZ
-    { .freq_list = fhss_freq_list_868_eu_lora, .freq_list_len = FHSS_NUM_868_EU_LORA },
-    { .freq_list = fhss_freq_list_868_eu_fsk, .freq_list_len = FHSS_NUM_868_EU_FSK },
-    { .freq_list = fhss_freq_list_869_lr, .freq_list_len = FHSS_NUM_869_LR },
-#else
-    { .freq_list = nullptr, .freq_list_len = 0 },
-    { .freq_list = nullptr, .freq_list_len = 0 },
-    { .freq_list = nullptr, .freq_list_len = 0 },
-#endif
-    { .freq_list = nullptr, .freq_list_len = 0 }, // FHSS_PLAN_CUSTOM, fhss_custom_list at runtime
-};
-
-
-//-- the custom plan (Region = custom): channels of the mode's bandwidth across the span, around the centre
-
-extern uint32_t fhss_custom_list[FHSS_MAX_NUM];
-extern uint8_t fhss_custom_len;
-
-uint8_t fhss_custom_plan_set(uint32_t centre_khz, uint16_t span_khz, uint16_t bw_khz, bool is_2p4); // fhss.cpp
-
-
-class tFhssBase
+class tFhssSequence
 {
   public:
-    void Init(uint8_t fhss_num, uint32_t seed, SX_FHSS_FREQUENCY_BAND_ENUM frequency_band, uint16_t bind_mask, uint8_t ortho, uint8_t except, uint8_t plan)
+    void Init(const tFhssGlobalConfig* const c)
     {
-        if (fhss_num > FHSS_MAX_NUM) while(1){} // should not happen, but play it safe
+        channels = (c->Plan == FHSS_PLAN_DEFAULT) ? &fhss_band[c->FrequencyBand].channels :
+                   (c->Plan == FHSS_PLAN_CUSTOM) ? &fhss_custom : &fhss_plan[c->Plan];
 
-        config_i = frequency_band;
-
-        if (sizeof(fhss_config)/sizeof(tFhssConfig) != SX_FHSS_FREQUENCY_BAND_NUM) while(1){} // should not happen, but play it safe
-        if (config_i >= SX_FHSS_FREQUENCY_BAND_NUM) while(1){} // should not happen, but play it safe
-        if (fhss_config[config_i].freq_list == nullptr) while(1){} // should not happen, but play it safe
-
-        fhss_freq_list = fhss_config[config_i].freq_list;
-        FREQ_LIST_LEN = fhss_config[config_i].freq_list_len;
-        fhss_bind_channel = fhss_config[config_i].bind_channel;
-        curr_bind_config_i = config_i; // we start with what setup suggests
-
-        bind_scan_mask = bind_mask; // has hopefully be set up correctly in setup
-        is_in_binding = false;
-
-        if (bind_scan_mask == 0) while(1){} // should not happen, but play it safe
-
-        if (plan == FHSS_PLAN_CUSTOM) { // the user's own list, bind stays on the band's bind channel
-            if (fhss_custom_len == 0) while(1){} // should not happen, setup fills it
-            fhss_freq_list = fhss_custom_list;
-            FREQ_LIST_LEN = fhss_custom_len;
-            cnt = FREQ_LIST_LEN;
-            generate_plan(seed);
-            return;
+        uint8_t pool[FHSS_CHANNELS_MAX]; // the channels not picked yet
+        uint8_t left = 0;
+        for (uint8_t ch = 0; ch < channels->num; ch++) {
+            if (may_use(c, ch)) pool[left++] = ch;
         }
 
-        if (plan != FHSS_PLAN_DEFAULT) { // bind stays on the band's bind channel
-            if (sizeof(fhss_plan)/sizeof(tFhssPlan) != FHSS_PLAN_NUM) while(1){} // should not happen, but play it safe
-            if (plan >= FHSS_PLAN_NUM || fhss_plan[plan].freq_list == nullptr) while(1){} // should not happen, but play it safe
-            fhss_freq_list = fhss_plan[plan].freq_list;
-            FREQ_LIST_LEN = fhss_plan[plan].freq_list_len;
-            cnt = FREQ_LIST_LEN;
-            generate_plan(seed);
-            return;
+        cnt = (c->Num < left) ? c->Num : left;
+        uint32_t seed = c->Seed;
+        for (uint8_t k = 0; k < cnt; k++) {
+            uint8_t i = prng(&seed) % left;
+            // not beside the one before, as long as there are others: what disturbs one is on the other too
+            for (uint8_t n = 1; n < left && k > 0 && beside(pool[i], ch_list[k - 1]); n++) i = (i + 1) % left;
+            ch_list[k] = pool[i];
+            pool[i] = pool[--left];
         }
-
-        if (fhss_num > (FREQ_LIST_LEN - 1)) fhss_num = (FREQ_LIST_LEN - 1);
-        cnt = fhss_num;
-
-        switch (config_i) {
-        case SX_FHSS_FREQUENCY_BAND_2P4_GHZ:
-            // we may need to adapt cnt in case of ortho != NONE,
-            // since the cnt_max = 80 - 3 = 77 channels may not be enough channels
-            // in case of also except we actually only have 77 - 22 = 55 channels or so...
-            // it is not so nice to do it here locally, as we break configuration by defines, but let's be ok for now
-            // probably should be done in setup_configure()?
-            //
-            // cnt should be 12, 18, 24 for the 19 Hz, 31 Hz, 50 Hz modes
-            //
-            // TODO: check what everything is related to fhss_num/cnt
-            // disconnect/connect etc should NOT depend on it
-            // TODO: check if modifying cnt from the defines doesn't have any side effects
-            //
-            // Config.connect_listen_hop_cnt does depend on Config.FhssNum !!!
-            // is used by rx to cycle through frequencies when in LISTEN
-            if (ortho >= ORTHO_1_3 && ortho <= ORTHO_3_3) {
-                // we narrow down to 12 or 18
-                if (except >= EXCEPT_2P4_GHZ_WIFIBAND_1 && except <= EXCEPT_2P4_GHZ_WIFIBAND_13) {
-                    // we only have 55 channels or so, so narrow down to 12 (12 * 3 = 36 < 55)
-                    if (cnt > 12) cnt = 12;
-                } else {
-                    // we have 77 channels, so can accommodate up to 18 frequencies (18 * 3 = 54 < 77)
-                    if (cnt > 18) cnt = 18;
-                    except = EXCEPT_NONE;
-                }
-                if (cnt > fhss_num) cnt = fhss_num;
-            } else {
-                ortho = ORTHO_NONE;
-                if (except > EXCEPT_2P4_GHZ_WIFIBAND_13) except = EXCEPT_NONE;
-            }
-            generate_ortho_except(seed, ortho, except);
-            break;
-        case SX_FHSS_FREQUENCY_BAND_915_MHZ_FCC:
-            if (ortho >= ORTHO_1_3 && ortho <= ORTHO_3_3) {
-                if (cnt > 12) cnt = 12; // 42 channels, so can accommodate up to 12 frequencies (12 * 3 = 36 < 42)
-                if (cnt > fhss_num) cnt = fhss_num;
-            } else {
-                ortho = ORTHO_NONE;
-            }
-            generate_ortho_except(seed, ortho, EXCEPT_NONE);
-            break;
-        case SX_FHSS_FREQUENCY_BAND_70_CM_HAM:
-            if (ortho >= ORTHO_1_3 && ortho <= ORTHO_3_3) {
-                if (cnt > 8) cnt = 8; // 31 channels, so can accommodate up to 8 frequencies (8 * 3 = 24 < 31)
-                if (cnt > fhss_num) cnt = fhss_num;
-            } else {
-                ortho = ORTHO_NONE;
-            }
-            generate_ortho_except(seed, ortho, EXCEPT_NONE);
-            break;
-        case SX_FHSS_FREQUENCY_BAND_868_MHZ:
-        case SX_FHSS_FREQUENCY_BAND_866_MHZ_IN:
-        case SX_FHSS_FREQUENCY_BAND_433_MHZ:
-            generate(seed);
-            break;
-        default:
-            while(1){} // should not happen, but play it safe
-        }
-
         curr_i = 0;
     }
 
-    void Start(void)
-    {
-        curr_i = 0;
-    }
+    void HopToNext(void) { curr_i++; if (curr_i >= cnt) curr_i = 0; }
+    void SetCurrI(uint8_t i) { curr_i = (i < cnt) ? i : 0; }
 
-    void HopToNext(void)
-    {
-        curr_i++;
-        if (curr_i >= cnt) curr_i = 0;
-    }
-
-    uint8_t GetCurrI(void)
-    {
-        return curr_i;
-    }
-
-    uint32_t GetCurrFreq(void)
-    {
-        if (is_in_binding) {
-            const uint32_t* curr_bind_freq_list = fhss_config[curr_bind_config_i].freq_list;
-            return curr_bind_freq_list[fhss_config[curr_bind_config_i].bind_channel];
-        }
-
-        return fhss_list[curr_i];
-    }
-
-    void SetToBind(uint16_t frame_rate_ms = 1) // preset so it, Tx doesn't cycle, so allow it be called as SetToBind()
-    {
-        is_in_binding = true;
-        bind_listen_cnt = (5000 / frame_rate_ms); // should be 5 secs
-        bind_listen_i = 0;
-    }
-
-    //-- only used by receiver
-
-    // Rx:
-    void SetCurrI(uint8_t i)
-    {
-        curr_i = i;
-        if (curr_i >= cnt) curr_i = 0; // should not happen but play it safe
-    }
-
-    // Rx: for bind, bool determines if it needs to switch back to LINK_STATE_RECEIVE
-    bool HopToNextBind(void)
-    {
-        if (!is_in_binding) return false;
-
-        bind_listen_i++;
-        if (bind_listen_i >= bind_listen_cnt) {
-            bind_listen_i = 0;
-            // find next bind frequency
-            uint8_t iii = curr_bind_config_i;
-            for (uint8_t i = 0; i < SX_FHSS_FREQUENCY_BAND_NUM; i++) { // we give it at most that much attempts
-                iii++;
-                if (iii >= SX_FHSS_FREQUENCY_BAND_NUM) iii = 0;
-                if ((bind_scan_mask & (1 << iii)) != 0) {
-                    if (fhss_config[iii].freq_list == nullptr) while(1){} // should not happen, but play it safe
-                    curr_bind_config_i = iii;
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    // Rx: for bind
-    SETUP_FREQUENCY_BAND_ENUM GetCurrBindSetupFrequencyBand(void)
-    {
-        return cvt_to_setup_frequency_band(curr_bind_config_i); // asserts if not a valid SX_FHSS_FREQUENCY_BAND_ENUM
-    }
-
-    // Rx: for RADIO_LINK_STATS_MLRS
-    float GetCurrFreq_Hz(void)
-    {
-#if defined DEVICE_HAS_SX126x || defined DEVICE_HAS_DUAL_SX126x_SX128x || defined DEVICE_HAS_DUAL_SX126x_SX126x
-        return 1.0E3f * SX126X_REG_TO_FREQ_KHZ(GetCurrFreq());
-#elif defined DEVICE_HAS_SX127x
-        return 1.0E3f * SX127X_REG_TO_FREQ_KHZ(GetCurrFreq());
-#elif defined DEVICE_HAS_LR11xx
-        return 1.0E3f * LR11XX_REG_TO_FREQ_KHZ(GetCurrFreq());
-#elif defined DEVICE_HAS_LR20xx
-        return 1.0E3f * LR20XX_REG_TO_FREQ_KHZ(GetCurrFreq());
-#else // DEVICE_HAS_SX128x
-        return 1.0E6f * SX128X_REG_TO_FREQ_MHZ(GetCurrFreq());
-#endif
-    }
-
-    //-- only used by Tx module
-
-    // Tx: for CLI, for mBridge statistics
-    uint8_t Cnt(void)
-    {
-        return cnt;
-    }
-
-    // Tx: for CLI
-    uint8_t ChList(uint8_t i) { return ch_list[i]; }
-
-    uint32_t FhssList(uint8_t i) { return fhss_list[i]; }
-
-    uint32_t GetFreq_x1000(char* const unit_str, uint8_t i)
-    {
-#if defined DEVICE_HAS_SX126x || defined DEVICE_HAS_DUAL_SX126x_SX128x || defined DEVICE_HAS_DUAL_SX126x_SX126x
-        strcpy(unit_str, " kHz");
-        return (uint32_t)SX126X_REG_TO_FREQ_KHZ(fhss_list[i]);
-#elif defined DEVICE_HAS_SX127x
-        strcpy(unit_str, " kHz");
-        return (uint32_t)SX127X_REG_TO_FREQ_KHZ(fhss_list[i]);
-#elif defined DEVICE_HAS_LR11xx
-        strcpy(unit_str, " kHz");
-        return (uint32_t)LR11XX_REG_TO_FREQ_KHZ(fhss_list[i]);
-#elif defined DEVICE_HAS_LR20xx
-        strcpy(unit_str, " kHz");
-        return (uint32_t)LR20XX_REG_TO_FREQ_KHZ(fhss_list[i]);
-#else // DEVICE_HAS_SX128x
-        strcpy(unit_str, " MHz");
-        return (uint32_t)SX128X_REG_TO_FREQ_MHZ(fhss_list[i]);
-#endif
-    }
+    uint8_t CurrI(void) { return curr_i; }
+    uint8_t Cnt(void) { return cnt; }
+    uint8_t Channel(uint8_t i) { return ch_list[i]; }
+    uint32_t KHz(uint8_t i) { return channels->khz(ch_list[i]); }
 
   private:
-    uint32_t _seed;
-    uint8_t _ortho;
-    uint8_t _except;
+    static bool beside(uint8_t a, uint8_t b) { return (a <= b + 1 && b <= a + 1); }
 
-    uint8_t config_i;
-    uint8_t FREQ_LIST_LEN;
-    const uint32_t* fhss_freq_list;
-    uint8_t fhss_bind_channel;
-    uint16_t bind_scan_mask;
-
-    uint8_t curr_i;
-    uint8_t cnt;
-    uint8_t ch_list[FHSS_MAX_NUM]; // that's our list of randomly selected channels
-    uint32_t fhss_list[FHSS_MAX_NUM]; // that's our list of randomly selected frequencies
-
-    int8_t fhss_last_rssi[FHSS_MAX_NUM];
-
-    bool is_in_binding;
-    uint8_t curr_bind_config_i;
-    uint16_t bind_listen_cnt;
-    uint16_t bind_listen_i;
-
-    uint16_t prng(void);
-    void generate(uint32_t seed);
-    void generate_plan(uint32_t seed);
-    void generate_ortho_except(uint32_t seed, uint8_t ortho, uint8_t except);
-};
-
-
-#ifndef USE_SX2
-// ONE RADIO
-
-class tFhss : public tFhssBase
-{
-  public:
-    void Init(tFhssGlobalConfig* const fhss, tFhssGlobalConfig* const fhss2)
+    bool may_use(const tFhssGlobalConfig* const c, uint8_t ch)
     {
-        tFhssBase::Init(fhss->Num, fhss->Seed,
-                          fhss->FrequencyBand, fhss->BindScan_mask,
-                          fhss->Ortho, fhss->Except, fhss->Plan);
+        if (c->Plan != FHSS_PLAN_DEFAULT) return true;
+        if (ch == fhss_band[c->FrequencyBand].bind_channel) return false;
+        // Ortho: a third of the channels each, for links side by side, in the bands with enough of them
+        if (c->Ortho >= ORTHO_1_3 && c->Ortho <= ORTHO_3_3 && channels->num >= 30 && (ch % 3) != c->Ortho - ORTHO_1_3) return false;
+        if (c->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ && c->Except != EXCEPT_NONE) { // a WiFi channel, 22 MHz wide
+            uint32_t wifi_khz = (c->Except == EXCEPT_2P4_GHZ_WIFIBAND_1) ? 2412000 : (c->Except == EXCEPT_2P4_GHZ_WIFIBAND_6) ? 2437000 :
+                                (c->Except == EXCEPT_2P4_GHZ_WIFIBAND_11) ? 2462000 : 2472000;
+            uint32_t khz = channels->khz(ch);
+            if (khz + 11000 >= wifi_khz && khz <= wifi_khz + 11000) return false;
+        }
+        return true;
     }
 
-    uint8_t GetCurrI2(void) { return GetCurrI(); }
-    uint32_t GetCurrFreq2(void) { return GetCurrFreq(); }
+    // linear congruential generator, Microsoft Visual C's: 0 ... 0x7FFF
+    static uint16_t prng(uint32_t* const seed)
+    {
+        *seed = (214013 * *seed + 2531011) & 0x7FFFFFFF;
+        return *seed >> 16;
+    }
 
-    //-- receiver only
-
-    void SetCurrI2(uint8_t i) { SetCurrI(i); }
-    float GetCurrFreq2_Hz(void) { return GetCurrFreq_Hz(); } // for RADIO_LINK_STATS_MLRS
-
-    //-- Tx module only
-
-    uint8_t Cnt2(void) { return Cnt(); }
-    uint8_t ChList2(uint8_t i) { return ChList(i); }
-    uint32_t FhssList2(uint8_t i) { return FhssList(i); }
-    uint32_t GetFreq2_x1000(char* const unit_str, uint8_t i) { return GetFreq_x1000(unit_str, i); }
+    const tFhssChannels* channels;
+    uint8_t ch_list[FHSS_MAX_NUM];
+    uint8_t cnt;
+    uint8_t curr_i;
 };
 
-#else
-// TWO RADIOS: dual band, or one band with the 2nd sequencer trailing by Offset (dual redundant), or in step (diversity)
+
+//-------------------------------------------------------
+// FHSS: the sequences of the one or two radios, and the bind
+//-------------------------------------------------------
+// Two radios on one band: the 2nd trails by Offset (dual redundant, bonded), or is in step (diversity). In dual band
+// each has its own band's.
 
 class tFhss
 {
   public:
-    void Init(tFhssGlobalConfig* const fhss, tFhssGlobalConfig* const fhss2)
+    void Init(const tFhssGlobalConfig* const c, const tFhssGlobalConfig* const c2)
     {
-        fhss1stBand.Init(fhss->Num, fhss->Seed,
-                          fhss->FrequencyBand, fhss->BindScan_mask,
-                          fhss->Ortho, fhss->Except, fhss->Plan);
-        fhss2ndBand.Init(fhss2->Num, fhss2->Seed,
-                          fhss2->FrequencyBand, fhss2->BindScan_mask,
-                          fhss2->Ortho, fhss2->Except, fhss2->Plan);
-        // half the hops in use, which ortho and the WiFi except can cut below Num
-        offset = (fhss2->Offset) ? fhss1stBand.Cnt() / 2 : 0;
-        if (offset) fhss2ndBand.SetCurrI(trail(fhss1stBand.GetCurrI()));
+        sequence[ANTENNA_1].Init(c);
+#ifdef USE_SX2
+        sequence[ANTENNA_2].Init(c2);
+        offset = (c2->Offset) ? Cnt(ANTENNA_1) / 2 : 0; // of the hops in use, which can be fewer than Num
+        one_band = (c2->FrequencyBand == c->FrequencyBand);
+#endif
+        bind_scan_mask = c->BindScan_mask;
+        bind_band = c->FrequencyBand;
+        is_in_binding = false;
+        Start();
     }
-
-    uint8_t trail(uint8_t i) { return (i + offset) % fhss1stBand.Cnt(); } // where the 2nd sequencer is when the 1st is at i
 
     void Start(void)
     {
-        fhss1stBand.Start();
-        fhss2ndBand.Start();
-        if (offset) fhss2ndBand.SetCurrI(trail(0)); // Start puts both at 0
+        sequence[ANTENNA_1].SetCurrI(0);
+#ifdef USE_SX2
+        sequence[ANTENNA_2].SetCurrI(offset); // not 0 on one band only
+#endif
     }
 
     void HopToNext(void)
     {
-        fhss1stBand.HopToNext();
-        fhss2ndBand.HopToNext();
+        for (uint8_t a = 0; a < SEQUENCES; a++) sequence[a].HopToNext();
     }
 
-    uint8_t GetCurrI(void) { return fhss1stBand.GetCurrI(); }
-    uint8_t GetCurrI2(void) { return fhss2ndBand.GetCurrI(); }
-
-    uint32_t GetCurrFreq(void) { return fhss1stBand.GetCurrFreq(); }
-    uint32_t GetCurrFreq2(void) { return fhss2ndBand.GetCurrFreq(); }
-
-    void SetToBind(uint16_t frame_rate_ms = 1) // preset so it, Tx doesn't cycle, so allow it be called as SetToBind()
+    uint32_t CurrKHz(uint8_t antenna)
     {
-        fhss1stBand.SetToBind(frame_rate_ms);
-        fhss2ndBand.SetToBind(frame_rate_ms);
+        if (is_in_binding) {
+            uint8_t band = radio_bind_band(antenna);
+            return fhss_band[band].channels.khz(fhss_band[band].bind_channel);
+        }
+        return KHz(antenna, CurrI(antenna));
     }
 
-    //-- receiver only
+    uint8_t CurrI(uint8_t antenna) { return of(antenna).CurrI(); }
+    uint8_t Cnt(uint8_t antenna) { return of(antenna).Cnt(); }
+    uint8_t Channel(uint8_t antenna, uint8_t i) { return of(antenna).Channel(i); }
+    uint32_t KHz(uint8_t antenna, uint8_t i) { return of(antenna).KHz(i); }
 
-    void SetCurrI(uint8_t i) { fhss1stBand.SetCurrI(i); if (offset) fhss2ndBand.SetCurrI(trail(i)); }
-    void SetCurrI2(uint8_t i) { fhss2ndBand.SetCurrI(i); if (offset) fhss1stBand.SetCurrI((i + fhss1stBand.Cnt() - offset) % fhss1stBand.Cnt()); }
-
-    bool HopToNextBind(void)
+    // the receiver follows the Tx, which tells the 1st radio's index on one band, and each one's in dual band
+    void SetCurrI(uint8_t antenna, uint8_t i)
     {
-        // both fhss must run in sync, so advance both
-        bool hop1 = fhss1stBand.HopToNextBind();
-        bool hop2 = fhss2ndBand.HopToNextBind();
-
-        if (hop1 != hop2) while(1){} // should not happen, catch it
-
-        return hop1;
-    }
-
-    SETUP_FREQUENCY_BAND_ENUM GetCurrBindSetupFrequencyBand(void) { return fhss1stBand.GetCurrBindSetupFrequencyBand(); }
-
-    float GetCurrFreq_Hz(void) { return fhss1stBand.GetCurrFreq_Hz(); }
-    float GetCurrFreq2_Hz(void)
-    {
-#if defined DEVICE_HAS_DUAL_SX126x_SX126x
-        return 1.0E3f * SX126X_REG_TO_FREQ_KHZ(GetCurrFreq2());
-#elif defined DEVICE_HAS_DUAL_SX126x_SX128x
-        return 1.0E6f * SX128X_REG_TO_FREQ_MHZ(GetCurrFreq2());
-#else
-        return fhss2ndBand.GetCurrFreq_Hz(); // the same chip twice
+        of(antenna).SetCurrI(i);
+#ifdef USE_SX2
+        if (one_band) sequence[ANTENNA_2].SetCurrI(trail(i));
 #endif
     }
 
-    //-- Tx module only
+    //-- bind: on the bind channel of a band; the receiver goes through all of its bands, 5 s on each
 
-    uint8_t Cnt(void) { return fhss1stBand.Cnt(); }
-    uint8_t Cnt2(void) { return fhss2ndBand.Cnt(); }
-    uint8_t ChList(uint8_t i) { return fhss1stBand.ChList(i); }
-    uint8_t ChList2(uint8_t i) { return fhss2ndBand.ChList(i); }
-    uint32_t FhssList(uint8_t i) { return fhss1stBand.FhssList(i); }
-    uint32_t FhssList2(uint8_t i) { return fhss2ndBand.FhssList(i); }
-    uint32_t GetFreq_x1000(char* const unit_str, uint8_t i) { return fhss1stBand.GetFreq_x1000(unit_str, i); }
-    uint32_t GetFreq2_x1000(char* const unit_str, uint8_t i)
+    void SetToBind(uint16_t frame_rate_ms)
     {
-#if defined DEVICE_HAS_DUAL_SX126x_SX126x
-        strcpy(unit_str, " kHz");
-        return (uint32_t)SX126X_REG_TO_FREQ_KHZ(fhss2ndBand.FhssList(i));
-#elif defined DEVICE_HAS_DUAL_SX126x_SX128x
-        strcpy(unit_str, " MHz");
-        return (uint32_t)SX128X_REG_TO_FREQ_MHZ(fhss2ndBand.FhssList(i));
-#else
-        return fhss2ndBand.GetFreq_x1000(unit_str, i); // the same chip twice
-#endif
+        is_in_binding = true;
+        bind_listen_cnt = 5000 / frame_rate_ms;
+        bind_listen_i = 0;
     }
+
+    bool HopToNextBind(void) // true: another band now, BindBand()
+    {
+        if (!is_in_binding) return false;
+        if (++bind_listen_i < bind_listen_cnt) return false;
+        bind_listen_i = 0;
+        for (uint8_t n = 0; n < FREQUENCY_BAND_NUM; n++) {
+            bind_band = (bind_band + 1) % FREQUENCY_BAND_NUM;
+            if (bind_scan_mask & (1 << bind_band)) return true;
+        }
+        return false;
+    }
+
+    uint8_t BindBand(void) { return bind_band; }
 
   private:
-    tFhssBase fhss1stBand;
-    tFhssBase fhss2ndBand;
+#ifdef USE_SX2
+    static const uint8_t SEQUENCES = 2;
+    tFhssSequence& of(uint8_t antenna) { return sequence[antenna]; }
+    uint8_t trail(uint8_t i) { return (i + offset) % Cnt(ANTENNA_1); } // where the 2nd radio is when the 1st is at i
     uint8_t offset;
+    bool one_band;
+#else
+    static const uint8_t SEQUENCES = 1;
+    tFhssSequence& of(uint8_t antenna) { return sequence[ANTENNA_1]; }
+#endif
+
+    // with a radio per band each binds in its own
+    uint8_t radio_bind_band(uint8_t antenna)
+    {
+#if defined DEVICE_HAS_DUAL_SX126x_SX128x
+        if (antenna == ANTENNA_2) return SETUP_FREQUENCY_BAND_2P4_GHZ;
+        if (bind_band == SETUP_FREQUENCY_BAND_2P4_GHZ) return SETUP_FREQUENCY_BAND_868_MHZ; // that radio is off then
+#elif defined DEVICE_HAS_DUAL_SX126x_SX126x
+        if (antenna == ANTENNA_2) return SETUP_FREQUENCY_BAND_433_MHZ;
+#endif
+        return bind_band;
+    }
+
+    tFhssSequence sequence[SEQUENCES];
+    bool is_in_binding;
+    uint8_t bind_band;
+    uint8_t bind_scan_mask; // bit per band
+    uint16_t bind_listen_cnt;
+    uint16_t bind_listen_i;
 };
 
+
+//-------------------------------------------------------
+// Registers
+//-------------------------------------------------------
+// kHz times 2^25 / 32 MHz and the like, exact in 32 bits: the ESP8266 and the M3 divide 64 in software
+
+uint32_t sx126x_freq_reg(uint32_t khz) { return khz * 1048 + (khz * 72) / 125; } // 2^25 / 32 MHz
+uint32_t sx127x_freq_reg(uint32_t khz) { return khz * 16 + (khz * 48) / 125; } // 2^19 / 32 MHz
+uint32_t sx128x_freq_reg(uint32_t khz) { return khz * 5 + (khz * 67) / 1625; } // 2^18 / 52 MHz
+uint32_t lr_freq_reg(uint32_t khz) { return khz * 1000; } // Hz
+
+uint32_t radio_freq_reg(uint8_t antenna, uint32_t khz)
+{
+#if defined DEVICE_HAS_DUAL_SX126x_SX128x
+    return (antenna == ANTENNA_2) ? sx128x_freq_reg(khz) : sx126x_freq_reg(khz);
+#elif defined DEVICE_HAS_SX126x || defined DEVICE_HAS_DUAL_SX126x_SX126x
+    return sx126x_freq_reg(khz);
+#elif defined DEVICE_HAS_SX127x
+    return sx127x_freq_reg(khz);
+#elif defined DEVICE_HAS_SX128x
+    return sx128x_freq_reg(khz);
+#else // LR11xx, LR20xx
+    return lr_freq_reg(khz);
 #endif
+}
+
 
 #endif // FHSS_H

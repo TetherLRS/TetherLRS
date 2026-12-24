@@ -162,7 +162,7 @@ typedef struct
     uint8_t CustomLbt;
     uint8_t CustomPowerMaxDbm;
     uint8_t radio_count; // radios this transmitter has, 1 or 2
-    uint8_t radio_bands; // bit per SX_FHSS_FREQUENCY_BAND_ENUM it can run
+    uint8_t radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
     uint8_t RxCount;
     uint8_t bind_slot; // the slot the receiver binding now gets, BIND_SLOT_KEEP: it keeps its own
     uint8_t Band2;
@@ -192,7 +192,7 @@ typedef struct
     char device_name_20[20];
 
     uint8_t radio_count; // radios this receiver has, 1 or 2
-    uint8_t radio_bands; // bit per SX_FHSS_FREQUENCY_BAND_ENUM it can run
+    uint8_t radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
     uint8_t spare3[41];
 
     uint8_t rx_uid[12]; // 12 bytes = 96 bits
@@ -278,7 +278,7 @@ typedef struct
     uint8_t SerialPort_allowed_mask;
     uint8_t SerialOut2_allowed_mask;
     uint8_t radio_count; // radios the receiver has, 1 or 2
-    uint8_t radio_bands; // bit per SX_FHSS_FREQUENCY_BAND_ENUM it can run
+    uint8_t radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
     uint16_t Mode_allowed_mask_band2; // the modes it can run on RF Band 2
 }) tRxCmdFrameRxSetupData; // 63 bytes
 

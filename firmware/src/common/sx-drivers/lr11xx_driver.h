@@ -104,11 +104,11 @@ const tSxGfskConfiguration Lr11xxGfskConfiguration[] = { // 900 MHz, 50 Hz FSK
 #ifdef POWER_USE_DEFAULT_RFPOWER_CALC
 void lr11xx_rfpower_calc_default(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm, const int8_t gain_dbm_hf, const int8_t gain_dbm_lf, const uint8_t frequency_band)
 {
-    int8_t gain_dbm = (frequency_band == SX_FHSS_FREQUENCY_BAND_2P4_GHZ) ? gain_dbm_hf : gain_dbm_lf;
+    int8_t gain_dbm = (frequency_band == SETUP_FREQUENCY_BAND_2P4_GHZ) ? gain_dbm_hf : gain_dbm_lf;
 
     int16_t power_sx = (int16_t)power_dbm - gain_dbm;
 
-    if (frequency_band == SX_FHSS_FREQUENCY_BAND_2P4_GHZ) {
+    if (frequency_band == SETUP_FREQUENCY_BAND_2P4_GHZ) {
         if (power_sx < LR11XX_POWER_HF_MIN) power_sx = LR11XX_POWER_HF_MIN;
         if (power_sx > LR11XX_POWER_HF_MAX) power_sx = LR11XX_POWER_HF_MAX;
     } else {
@@ -252,12 +252,12 @@ class Lr11xxDriverCommon : public Lr11xxDriverBase
         gconfig = global_config;
 
         switch (gconfig->FrequencyBand) {
-            case SX_FHSS_FREQUENCY_BAND_915_MHZ_FCC: CalibImage(LR11XX_CAL_IMG_902_MHZ_1, LR11XX_CAL_IMG_902_MHZ_2); break;
-            case SX_FHSS_FREQUENCY_BAND_868_MHZ: CalibImage(LR11XX_CAL_IMG_863_MHZ_1, LR11XX_CAL_IMG_863_MHZ_2); break;
-            case SX_FHSS_FREQUENCY_BAND_866_MHZ_IN: CalibImage(LR11XX_CAL_IMG_863_MHZ_1, LR11XX_CAL_IMG_863_MHZ_2); break;
-            case SX_FHSS_FREQUENCY_BAND_433_MHZ: CalibImage(LR11XX_CAL_IMG_430_MHZ_1, LR11XX_CAL_IMG_430_MHZ_2); break;
-            case SX_FHSS_FREQUENCY_BAND_70_CM_HAM: CalibImage(LR11XX_CAL_IMG_430_MHZ_1, LR11XX_CAL_IMG_430_MHZ_2); break;
-            case SX_FHSS_FREQUENCY_BAND_2P4_GHZ: break;
+            case SETUP_FREQUENCY_BAND_915_MHZ_FCC: CalibImage(LR11XX_CAL_IMG_902_MHZ_1, LR11XX_CAL_IMG_902_MHZ_2); break;
+            case SETUP_FREQUENCY_BAND_868_MHZ: CalibImage(LR11XX_CAL_IMG_863_MHZ_1, LR11XX_CAL_IMG_863_MHZ_2); break;
+            case SETUP_FREQUENCY_BAND_866_MHZ_IN: CalibImage(LR11XX_CAL_IMG_863_MHZ_1, LR11XX_CAL_IMG_863_MHZ_2); break;
+            case SETUP_FREQUENCY_BAND_433_MHZ: CalibImage(LR11XX_CAL_IMG_430_MHZ_1, LR11XX_CAL_IMG_430_MHZ_2); break;
+            case SETUP_FREQUENCY_BAND_70_CM_HAM: CalibImage(LR11XX_CAL_IMG_430_MHZ_1, LR11XX_CAL_IMG_430_MHZ_2); break;
+            case SETUP_FREQUENCY_BAND_2P4_GHZ: break;
             default:
                 while(1){} // protection
         }
@@ -270,7 +270,7 @@ class Lr11xxDriverCommon : public Lr11xxDriverBase
             SetGfskConfigurationByIndex(0, gconfig->FskSyncWord);
         }
 
-        if (gconfig->FrequencyBand == SX_FHSS_FREQUENCY_BAND_2P4_GHZ) {
+        if (gconfig->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ) {
             SetPaConfig(LR11XX_PA_SELECT_HF_PA, LR11XX_REG_PA_SUPPLY_INTERNAL, 0, 0);
         } else {
 #ifndef SX_USE_LP_PA

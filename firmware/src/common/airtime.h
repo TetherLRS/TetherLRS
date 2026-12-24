@@ -13,25 +13,26 @@
 
 
 #include <inttypes.h>
-#include "setup_types.h"
+#include "modes.h"
 
 
 #define AIRTIME_LORA_PREAMBLE  12 // symbols, in every LoRa mode
 
 
 // LoRa with the explicit header, without the chip's CRC, coding rate 4/5; long interleaving (LI) is the 2.4 GHz modes'
-static uint32_t lora_toa_us(uint8_t sf, uint32_t bw_100hz, bool li, uint8_t len)
+static uint32_t lora_toa_us(const tModeRadio* const r, bool li, uint8_t len)
 {
     uint16_t bits = 8 * len;
-    uint8_t sym_bits = 4 * sf;
+    uint8_t sym_bits = 4 * r->sf;
     uint16_t sym;
     if (li) {
         sym = (5 * bits + sym_bits - 1) / sym_bits;
     } else {
-        sym = 5 * ((bits + 20 + ((sf >= 7) ? 8 : 0) - 1) / sym_bits); // rounded up, four times SF bits are in the header's symbols
+        sym = 5 * ((bits + 20 + ((r->sf >= 7) ? 8 : 0) - 1) / sym_bits); // rounded up, four times SF bits are in the header's symbols
     }
-    uint32_t sym_quarters = 4 * (AIRTIME_LORA_PREAMBLE + 8 + sym) + ((sf <= 6) ? 25 : 17); // 6.25 or 4.25 more: sync word, SFD
-    uint32_t sym_ns = (10000000UL << sf) / bw_100hz;
+    uint32_t sym_quarters = 4 * (AIRTIME_LORA_PREAMBLE + 8 + sym) + ((r->sf <= 6) ? 25 : 17); // 6.25 or 4.25 more: sync word, SFD
+    uint32_t bw_100hz = (r->bw_khz == 800) ? 8125 : r->bw_khz * 10;
+    uint32_t sym_ns = (10000000UL << r->sf) / bw_100hz;
     return (sym_quarters * sym_ns) / 4000;
 }
 
@@ -39,21 +40,11 @@ static uint32_t lora_toa_us(uint8_t sf, uint32_t bw_100hz, bool li, uint8_t len)
 // both ends count with it, so where the chips of a band differ it is one number all the same
 uint32_t mode_toa_us(uint8_t mode, bool is_2p4, uint8_t len)
 {
-    switch (mode) {
-    case MODE_FLRC_111HZ: return 192 + (1600UL * len) / 65; // 650 kb/s, coded 1/2
-    case MODE_FSK_50HZ: if (!is_2p4) return 400 + 80UL * len; break; // 100 kb/s; dual band: 2.4 GHz has LoRa beside it
-    case MODE_19HZ_7X: return 22560; // no header, the length is fixed
-    }
-    if (is_2p4) {
-        return lora_toa_us((mode == MODE_19HZ) ? 7 : (mode == MODE_31HZ) ? 6 : 5, 8125, true, len);
-    }
-    switch (mode) {
-    case MODE_19HZ: return lora_toa_us(6, 5000, false, len);
-    case MODE_17HZ: return lora_toa_us(5, 2500, false, len);
-    case MODE_8HZ:
-    case MODE_LR: return lora_toa_us(5, 1250, false, len);
-    }
-    return lora_toa_us(5, 5000, false, len); // MODE_31HZ, MODE_18HZ
+    const tModeRadio* r = mode_radio(mode, is_2p4);
+    if (mode == MODE_19HZ_7X) return 22560; // no header, the length is fixed
+    if (mode == MODE_FLRC_111HZ) return 192 + (1600UL * len) / 65; // 650 kb/s, coded 1/2
+    if (!r->sf) return 400 + 80UL * len; // FSK, 100 kb/s
+    return lora_toa_us(r, is_2p4, len);
 }
 
 

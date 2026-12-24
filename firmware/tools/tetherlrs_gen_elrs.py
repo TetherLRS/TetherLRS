@@ -176,7 +176,7 @@ def power_block(radio, hw):
         lines += ['#include "../../../setup_types.h" // needed for frequency band condition in rfpower calc', '',
                   'void lr11xx_rfpower_calc(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm, const uint8_t frequency_band)', '{']
         if hf and lf:
-            lines += ['    if (frequency_band == SX_FHSS_FREQUENCY_BAND_2P4_GHZ) {'] + calc_chain(hf, '        ', dac)
+            lines += ['    if (frequency_band == SETUP_FREQUENCY_BAND_2P4_GHZ) {'] + calc_chain(hf, '        ', dac)
             lines += ['    } else {'] + calc_chain(lf, '        ', dac) + ['    }']
         else:  # one band only, the device conf allows no other
             lines += ['    (void)frequency_band;'] + calc_chain(hf or lf, '    ', dac)

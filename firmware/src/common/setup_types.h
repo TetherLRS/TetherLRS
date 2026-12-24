@@ -30,24 +30,11 @@ typedef enum : uint8_t {
     SETUP_FREQUENCY_BAND_433_MHZ,
     SETUP_FREQUENCY_BAND_70_CM_HAM,
     SETUP_FREQUENCY_BAND_866_MHZ_IN,
-    SETUP_FREQUENCY_DUAL_BAND_915_MHZ_2P4_GHZ,
+    FREQUENCY_BAND_NUM, // the ones above, what one radio runs in; the ones below are two radios'
+    SETUP_FREQUENCY_DUAL_BAND_915_MHZ_2P4_GHZ = FREQUENCY_BAND_NUM,
     SETUP_FREQUENCY_DUAL_BAND_868_MHZ_2P4_GHZ,
     SETUP_FREQUENCY_BAND_NUM,
 } SETUP_FREQUENCY_BAND_ENUM;
-
-
-// these are the frequency band options available to the hardware
-// used in the SX12xx drivers and FHSS class
-// should not be defined here, but we do here for convenience
-typedef enum : uint8_t {
-    SX_FHSS_FREQUENCY_BAND_2P4_GHZ = 0,
-    SX_FHSS_FREQUENCY_BAND_915_MHZ_FCC,
-    SX_FHSS_FREQUENCY_BAND_868_MHZ,
-    SX_FHSS_FREQUENCY_BAND_866_MHZ_IN,
-    SX_FHSS_FREQUENCY_BAND_433_MHZ,
-    SX_FHSS_FREQUENCY_BAND_70_CM_HAM,
-    SX_FHSS_FREQUENCY_BAND_NUM,
-} SX_FHSS_FREQUENCY_BAND_ENUM;
 
 
 // channel plans replacing the band's default list, see fhss.h
@@ -57,15 +44,7 @@ typedef enum : uint8_t {
     FHSS_PLAN_868_EU_FSK,
     FHSS_PLAN_869_LR,
     FHSS_PLAN_CUSTOM, // the user's own, fhss_custom_plan_set() fills it
-    FHSS_PLAN_NUM,
 } FHSS_PLAN_ENUM;
-
-
-// used by setup
-SX_FHSS_FREQUENCY_BAND_ENUM cvt_to_sx_fhss_frequency_band(uint8_t setup_frequency_band);
-
-// used by fhss, for bind only
-SETUP_FREQUENCY_BAND_ENUM cvt_to_setup_frequency_band(uint8_t sx_fhss_frequency_band);
 
 
 typedef enum {
@@ -357,7 +336,7 @@ typedef struct
     uint16_t CustomSpanKHz; // its width, the channels come from span / the mode's bandwidth
     uint8_t CustomPowerMaxDbm;
     uint8_t PeerRadioCount; // what the other end said at bind: its radios, 1 or 2
-    uint8_t PeerRadioBands; // bit per SX_FHSS_FREQUENCY_BAND_ENUM it can run
+    uint8_t PeerRadioBands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
     uint8_t RxCount; // receivers of this Tx minus one: the cycle has a reply slot for each
     uint8_t Band2; // Mode = auto may run the link on this band too: SETUP_FREQUENCY_BAND_ENUM + 1, 0 = off
 
@@ -487,7 +466,7 @@ typedef struct
     uint16_t rx_FrequencyBand_allowed_mask; // what the connected receiver can take
     uint16_t rx_Mode_allowed_mask;
     uint8_t rx_radio_count; // radios the connected receiver has
-    uint8_t rx_radio_bands; // bit per SX_FHSS_FREQUENCY_BAND_ENUM it can run
+    uint8_t rx_radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
     uint8_t rx_link_pending; // the band (bits 4-7) and mode (bits 0-3) the receiver is about to restart with, MODE_AUTO = none
     uint16_t rx_Mode_allowed_mask_band2; // the modes the receiver can run on RF Band 2
     int16_t rx_power_mw[8]; // the receiver's power levels, its Rx Power options
@@ -502,7 +481,7 @@ typedef struct
     uint16_t FskSyncWord;
     uint32_t FlrcSyncWord;
     int8_t Power_dbm;
-    SX_FHSS_FREQUENCY_BAND_ENUM FrequencyBand;
+    SETUP_FREQUENCY_BAND_ENUM FrequencyBand;
     uint8_t FrameLenMax; // the longest frame of the link
     bool FrameLenFixed; // all are that long, and go without a header that tells it
     // helper
@@ -515,7 +494,7 @@ typedef struct
 {
     uint8_t Num;
     uint32_t Seed;
-    SX_FHSS_FREQUENCY_BAND_ENUM FrequencyBand;
+    SETUP_FREQUENCY_BAND_ENUM FrequencyBand;
     uint8_t Ortho;
     uint8_t Except;
     uint16_t BindScan_mask;

@@ -28,7 +28,7 @@ static uint8_t build(const tBand* bands, uint8_t nb, uint8_t band_low, tAutoStep
         for (uint8_t m = 0; m < MODE_AUTO; m++) {
             if (!(bands[k].modes & (1 << m))) continue;
             int8_t p = (m == MODE_LR) ? bands[k].lr_power_dbm : bands[k].power_dbm;
-            tAutoStep st = { bands[k].band, m, mode_rate_hz(m), (int16_t)(p - mode_sensitivity_dbm(m) - band_offset_db(bands[k].band, band_low)) };
+            tAutoStep st = { bands[k].band, m, mode_rate_hz(m), (int16_t)(p - mode_sensitivity_dbm(m, bands[k].band) - band_offset_db(bands[k].band, band_low)) };
             auto_ladder_add(all, &n, st);
         }
     }

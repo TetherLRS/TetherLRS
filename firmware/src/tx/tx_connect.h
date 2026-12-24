@@ -196,7 +196,7 @@ void power_update(void)
         }
     }
     rfpower.Set(Setup.Tx[Config.ConfigId].Power);
-    rfpower.Dynamic(Setup.Common[Config.ConfigId].DynPower, connected(), rssi, lq, sx.ReceiverSensitivity_dbm());
+    rfpower.Dynamic(Setup.Common[Config.ConfigId].DynPower, connected(), rssi, lq, link_sensitivity_dbm());
 }
 
 
@@ -224,7 +224,7 @@ void bind_update(void)
         mode_auto_lost_mode = MODE_AUTO;
         band_auto_current = SETUP_FREQUENCY_BAND_NUM;
         bind.ConfigForBind();
-        fhss.SetToBind();
+        fhss.SetToBind(Config.frame_rate_ms);
         leds.SetToBind();
         for (uint8_t s = 0; s < RX_SLOT_NUM; s++) rxslot[s].connect_state = CONNECT_STATE_LISTEN;
         break;

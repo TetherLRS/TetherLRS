@@ -61,8 +61,8 @@ void radios_idle(void)
 
 void radios_tune(void)
 {
-    sx.SetRfFrequency(fhss.GetCurrFreq());
-    sx2.SetRfFrequency(fhss.GetCurrFreq2());
+    sx.SetRfFrequency(radio_freq_reg(ANTENNA_1, fhss.CurrKHz(ANTENNA_1)));
+    sx2.SetRfFrequency(radio_freq_reg(ANTENNA_2, fhss.CurrKHz(ANTENNA_2)));
 }
 
 
@@ -157,17 +157,17 @@ tRegulatory regulatory;
 // true: the radios that send may do so now, each on its own channel
 bool transmit_go(uint8_t antenna, uint8_t len1, uint8_t len2)
 {
-    uint32_t freq[2] = { fhss.GetCurrFreq(), fhss.GetCurrFreq2() };
+    uint32_t khz[2] = { fhss.CurrKHz(ANTENNA_1), fhss.CurrKHz(ANTENNA_2) };
     uint8_t len[2] = { len1, (Config.TransmitBoth) ? len2 : len1 };
-    return regulatory.TxGo((Config.TransmitBoth) ? 0x03 : (1 << antenna), freq, len);
+    return regulatory.TxGo((Config.TransmitBoth) ? 0x03 : (1 << antenna), khz, len);
 }
 
 
 // true: transmit_go() will listen on the channel first
 bool transmit_listens_first(uint8_t antenna)
 {
-    if ((Config.TransmitBoth || antenna == ANTENNA_1) && regulatory.CcaNeeded(ANTENNA_1, fhss.GetCurrFreq())) return true;
-    return (Config.TransmitBoth || antenna == ANTENNA_2) && regulatory.CcaNeeded(ANTENNA_2, fhss.GetCurrFreq2());
+    if ((Config.TransmitBoth || antenna == ANTENNA_1) && regulatory.CcaNeeded(ANTENNA_1, fhss.CurrKHz(ANTENNA_1))) return true;
+    return (Config.TransmitBoth || antenna == ANTENNA_2) && regulatory.CcaNeeded(ANTENNA_2, fhss.CurrKHz(ANTENNA_2));
 }
 
 

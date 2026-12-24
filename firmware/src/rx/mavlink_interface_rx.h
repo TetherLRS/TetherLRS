@@ -794,14 +794,14 @@ uint8_t tx_rssi1, tx_rssi2;
         flags |= MLRS_RADIO_LINK_STATS_FLAGS_TX_RECEIVE_ANTENNA2;
     }
     if (stats.received_transmit_antenna == ANTENNA_2) { // tx_transmit_antenna
-        flags |= MLRS_RADIO_LINK_STATS_FLAGS_TX_TRANSMIT_ANTENNA1;
-    } else {
         flags |= MLRS_RADIO_LINK_STATS_FLAGS_TX_TRANSMIT_ANTENNA2;
+    } else {
+        flags |= MLRS_RADIO_LINK_STATS_FLAGS_TX_TRANSMIT_ANTENNA1;
     }
 
     // frequencies
-    float freq1 = fhss.GetCurrFreq_Hz();
-    float freq2 = fhss.GetCurrFreq2_Hz();
+    float freq1 = 1000.0f * fhss.CurrKHz(ANTENNA_1);
+    float freq2 = 1000.0f * fhss.CurrKHz(ANTENNA_2);
 
 #if defined DEVICE_HAS_DUAL_SX126x_SX128x || defined DEVICE_HAS_DUAL_SX126x_SX126x // dual band device
     // Note: We must assume that for both the tx module and receiver the same antenna is used for the same band,
@@ -896,8 +896,8 @@ uint16_t tx_ser_data_rate, rx_ser_data_rate;
 
     payload.tx_ser_data_rate = tx_ser_data_rate;
     payload.rx_ser_data_rate = rx_ser_data_rate;
-    payload.tx_receive_sensitivity = -sx.ReceiverSensitivity_dbm();
-    payload.rx_receive_sensitivity = -sx.ReceiverSensitivity_dbm(); // is equal for Tx and Rx
+    payload.tx_receive_sensitivity = -link_sensitivity_dbm();
+    payload.rx_receive_sensitivity = -link_sensitivity_dbm(); // is equal for Tx and Rx
 
     if (autopilot.HasMlrsRadioLinkStats()) {
         fmav_msg_mlrs_radio_link_information_encode(

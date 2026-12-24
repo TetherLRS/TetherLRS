@@ -164,14 +164,12 @@ tReceived cycle_receive(void)
 // it too, and in dual band the other band's sequence may be out of step: such a frame does not count, its index does
 bool hop_index_right(void)
 {
-    uint8_t i = stats.received_fhss_index;
-    if (stats.received_fhss_index_band == 0) {
-        if (fhss.GetCurrI() != i) { fhss.SetCurrI(i); return false; }
-        connect_bands_seen |= 0x01;
-    } else {
-        if (fhss.GetCurrI2() != i) { fhss.SetCurrI2(i); return false; }
-        connect_bands_seen |= 0x02;
+    uint8_t antenna = (stats.received_fhss_index_band == 0) ? ANTENNA_1 : ANTENNA_2;
+    if (fhss.CurrI(antenna) != stats.received_fhss_index) {
+        fhss.SetCurrI(antenna, stats.received_fhss_index);
+        return false;
     }
+    connect_bands_seen |= (1 << antenna);
     return true;
 }
 
@@ -226,7 +224,7 @@ void connect_update(tReceived received)
             link_state = LINK_STATE_RECEIVE;
         }
         if (fhss.HopToNextBind()) {
-            bind.HopToNextBind(fhss.GetCurrBindSetupFrequencyBand());
+            bind.HopToNextBind(fhss.BindBand());
             link_state = LINK_STATE_RECEIVE;
         }
     }

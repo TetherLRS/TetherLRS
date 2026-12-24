@@ -95,7 +95,7 @@
 #endif //#if defined ESP8266 || defined ESP32
 
 #include "../common/mavlink/fmav.h"
-#include "../common/setup.h"
+#include "../common/config.h"
 #include "../common/common.h"
 #include "../common/arq.h"
 #include "../common/bond.h"
@@ -311,7 +311,7 @@ INITCONTROLLER_END
     if (power_update_cnt && --power_update_cnt == 0) {
         rfpower.Set(Setup.Rx.Power); // the dynamic power below works from it
         if (!bind.IsInBind()) {
-            rfpower.Dynamic(Setup.Common[0].DynPower, connected(), stats.received_rssi, stats.received_LQ_serial, sx.ReceiverSensitivity_dbm());
+            rfpower.Dynamic(Setup.Common[0].DynPower, connected(), stats.received_rssi, stats.received_LQ_serial, link_sensitivity_dbm());
         }
     }
 

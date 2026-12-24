@@ -8,12 +8,12 @@
 #include <cstdint>
 #include <vector>
 #include "setup_types.h"
+#include "modes.h"
 
 // what regulatory.h takes from the firmware
 #define USE_REGION_EU // as on LR11xx, SX126x and SX128x devices
 #define ANTENNA_1 0
 #define ANTENNA_2 1
-#define SX12XX_FREQ_MHZ_TO_REG(f) ((uint32_t)((f) * 1000.0 + 0.5)) // kHz, enough to order frequencies
 
 static uint32_t now_us = 0;
 uint32_t millis32(void) { return now_us / 1000; }
@@ -21,8 +21,6 @@ uint16_t micros16(void) { now_us += 5; return (uint16_t)now_us; } // each call t
 
 struct tSxCfg { uint8_t FrequencyBand; bool is_lora; };
 struct { uint8_t Region; uint8_t Mode; uint8_t CustomLbt; tSxCfg Sx; tSxCfg Sx2; } Config;
-// as setup.h: 500 kHz LoRa, 250 kHz FSK below 1 GHz, 800 kHz at 2.4 GHz
-uint16_t mode_bandwidth_khz(uint8_t mode, bool is_2p4) { (void)mode; return (is_2p4) ? 800 : (Config.Sx.is_lora) ? 500 : 250; }
 
 struct tSxStub {
     uint32_t toa_us = 13200;
@@ -62,15 +60,17 @@ static bool both(tRegulatory& r, uint32_t f1, uint32_t f2, uint8_t len1, uint8_t
     return r.TxGo(0x03, freq, lens);
 }
 
-static const uint32_t F1 = SX12XX_FREQ_MHZ_TO_REG(864.000);
-static const uint32_t F2 = SX12XX_FREQ_MHZ_TO_REG(866.500);
-static const uint32_t FLR = SX12XX_FREQ_MHZ_TO_REG(869.525);
+static uint32_t KHZ(double mhz) { return mhz * 1000.0 + 0.5; }
+static const uint32_t F1 = KHZ(864.000);
+static const uint32_t F2 = KHZ(866.500);
+static const uint32_t FLR = KHZ(869.525);
 
 static void eu868(bool lora = true)
 {
     Config.Region = REGION_EU;
-    Config.Sx.FrequencyBand = SX_FHSS_FREQUENCY_BAND_868_MHZ;
+    Config.Sx.FrequencyBand = SETUP_FREQUENCY_BAND_868_MHZ;
     Config.Sx.is_lora = lora;
+    Config.Mode = (lora) ? MODE_18HZ : MODE_FSK_50HZ;
     Config.Sx2 = Config.Sx;
     sx = tSxStub();
     sx2 = tSxStub();
@@ -158,7 +158,7 @@ int main()
     }
     {   // the EU LoRa plan as designed: 9 channels at 55 ms, nothing is ever blocked after the start
         tRegulatory r; eu868(); r.Init();
-        uint32_t f[9]; for (int k = 0; k < 9; k++) f[k] = SX12XX_FREQ_MHZ_TO_REG(863.375 + 0.6 * k);
+        uint32_t f[9]; for (int k = 0; k < 9; k++) f[k] = KHZ(863.375 + 0.6 * k);
         uint32_t blocked_late = 0, sent = 0;
         for (uint32_t n = 0; n < 2 * 3600 * 1000u / 55; n++) {
             now_us = n * 55 * 1000;
@@ -174,7 +174,7 @@ int main()
         uint32_t blocked_late = 0;
         for (uint32_t n = 0; n < 2 * 3600 * 1000u / 20; n++) {
             now_us = n * 20 * 1000;
-            bool ok = one(r, SX12XX_FREQ_MHZ_TO_REG(863.25 + 0.25 * (n % 21)), 91);
+            bool ok = one(r, KHZ(863.25 + 0.25 * (n % 21)), 91);
             if (!ok && now_us > 2000000) blocked_late++;
         }
         check("FSK 50 Hz plan: 21 channels, nothing blocked once running", blocked_late == 0);
@@ -229,7 +229,7 @@ int main()
         check("PSA FSK at 100 mW: -83 dBm clear, -82 dBm busy", clear && busy);
     }
     {   // 2.4 GHz: listen only above 10 dBm, ExpressLRS thresholds, no time limits
-        tRegulatory r; eu868(); Config.Sx.FrequencyBand = SX_FHSS_FREQUENCY_BAND_2P4_GHZ; r.Init();
+        tRegulatory r; eu868(); Config.Sx.FrequencyBand = SETUP_FREQUENCY_BAND_2P4_GHZ; r.Init();
         sx.power = 10;
         bool low = one(r, 2440000, 91) && one(r, 2440000, 91) && sx.rx_calls == 0;
         sx.power = 20; sx.rssi = -72;
@@ -263,7 +263,7 @@ int main()
         check("two radios: both listen, a busy radio 2 holds both, radio 1 books nothing", first && two_listened && held && f1_unbooked);
     }
     {   // dual band: the 2.4 GHz radio listens by its own rule
-        tRegulatory r; eu868(); Config.Sx2.FrequencyBand = SX_FHSS_FREQUENCY_BAND_2P4_GHZ; r.Init();
+        tRegulatory r; eu868(); Config.Sx2.FrequencyBand = SETUP_FREQUENCY_BAND_2P4_GHZ; r.Init();
         both(r, F1, 2440000, 91, 91);
         now_us += 100000000u;
         sx2.power = 20; sx2.rssi = -71;

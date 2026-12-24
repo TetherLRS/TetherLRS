@@ -40,13 +40,13 @@ uint16_t rx_link_data_max(void) { return 0; }
 tSetup Setup;
 tGlobalConfig Config;
 #include "../src/common/link_stats.h"
-#include "../src/common/setup_types.cpp"
 tStats stats;
 static int bootloader_cnt;
 void BootLoaderInit(void) { bootloader_cnt++; }
 struct { int cnt; void StartBind(void) { cnt++; } } bind;
-struct { int8_t RfPower_dbm(void) { return 0; } int8_t ReceiverSensitivity_dbm(void) { return -100; } } sx;
-struct { float GetCurrFreq_Hz(void) { return 0; } float GetCurrFreq2_Hz(void) { return 0; } } fhss;
+struct { int8_t RfPower_dbm(void) { return 0; } } sx;
+struct { uint32_t CurrKHz(uint8_t) { return 0; } } fhss;
+int8_t link_sensitivity_dbm(void) { return -100; }
 
 struct tTestSerial : tSerialBase
 {

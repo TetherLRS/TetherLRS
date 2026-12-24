@@ -26,12 +26,17 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `common/link_sender.h`, `common/arq.h` | what goes next, and until when it is sent again |
 | `common/share.h` | who gets how much of a cycle |
 | `common/crypto.h` | the keys and the sealing of a frame |
-| `common/fhss.h`, `common/regulatory.h` | the channels, and what a region allows on them |
-| `common/setup.h`, `common/setup_list.h` | the parameters, and what the link is set up to from them |
+| `common/modes.h` | the modes: their cycle, and their radio setting and sensitivity on each band |
+| `common/hardware.h` | what a board runs: its radios, bands and modes, and the options its settings have |
+| `common/fhss.h` | the channels of the bands, and the hop sequence of each radio |
+| `common/regulatory.h` | what a region allows on a channel: listening first, time on air |
+| `common/setup.h`, `common/setup_list.h` | the parameters: defaults, and what takes the place of a value the board has not |
+| `common/config.h` | what the link is set up to from the parameters |
 | `common/link_stats.h` | LQ, RSSI, bytes per second |
 
 `test/` has the tests that run on a computer; `test/test_link_cycle.cpp` runs both ends' sharing and acknowledgements
-against each other with frames lost at random.
+against each other with frames lost at random, and `test/test_setup.cpp` puts anything at all into the parameters of
+every kind of board.
 
 ## The cycle
 
@@ -107,6 +112,23 @@ dual band the two bands have rounds of different length, so the index of one say
 in turn, by chance, and the receiver waits until it has seen both.
 
 The link is lost when nothing came for 1.25 s.
+
+## Channels
+
+Frequencies are in kHz everywhere; the register value of the chip is worked out when it is tuned. A band is a row of
+`fhss_band[]`: where it starts, the distance of the channels, their number, and the one a bind uses, which no link does.
+The bind phrase draws the hop sequence from it: no channel twice in a round, none beside the one before it. Ortho takes
+one channel in three, and the last character of the phrase a WiFi channel to leave out. A region's plan or a custom one
+takes the place of the band's channels, and all of its own are in every round.
+
+## A new mode, a new band
+
+A mode is a value of `MODE_ENUM` and a row of `mode_table[]`, in the masks of `common/hardware.h` for the chips that run
+it, with a name in `common/setup_list.h` and a place in `mode_auto_base()`. Its airtime comes from the same row;
+`test/test_airtime.cpp` tells whether two frames fit the cycle.
+
+A band is a value of `SETUP_FREQUENCY_BAND_ENUM` and a row of `fhss_band[]`, with its number of hops in `fhss_num()`, its
+frequency in `band_mhz()`, and a name.
 
 ## Two radios
 

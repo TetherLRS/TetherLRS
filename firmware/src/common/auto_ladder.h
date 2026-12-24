@@ -14,6 +14,7 @@
 
 
 #include <inttypes.h>
+#include "modes.h"
 
 
 typedef struct {
@@ -57,42 +58,6 @@ int8_t band_offset_db(uint8_t band, uint8_t band_low)
     uint32_t f_low = band_mhz(band_low);
     if (f <= f_low) return 0;
     return db_from_x100((f * f * 100) / (f_low * f_low));
-}
-
-
-// frames a second, by mode
-uint8_t mode_rate_hz(uint8_t mode)
-{
-    switch (mode) {
-    case MODE_50HZ: return 50;
-    case MODE_31HZ: return 31;
-    case MODE_19HZ:
-    case MODE_19HZ_7X: return 19;
-    case MODE_FLRC_111HZ: return 111;
-    case MODE_FSK_50HZ: return 50;
-    case MODE_18HZ: return 18;
-    case MODE_LR: return 2;
-    case MODE_17HZ: return 17;
-    case MODE_8HZ: return 8;
-    }
-    return 19;
-}
-
-
-// the drivers' receiver sensitivities, by mode
-int8_t mode_sensitivity_dbm(uint8_t mode)
-{
-    switch (mode) {
-    case MODE_50HZ: return -105;
-    case MODE_31HZ: return -108;
-    case MODE_19HZ:
-    case MODE_19HZ_7X: return -112;
-    case MODE_FLRC_111HZ: return -104;
-    case MODE_FSK_50HZ: return -106;
-    case MODE_18HZ: return -112;
-    case MODE_17HZ: return -114;
-    }
-    return -117; // MODE_LR, MODE_8HZ
 }
 
 

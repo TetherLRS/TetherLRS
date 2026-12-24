@@ -141,7 +141,7 @@ void prepare_frame(uint8_t antenna)
 
     // the hop index of one band; with two the bands take turns, by chance
     uint8_t fhss_band = (Config.IsDualBand) ? fhss_band_next() : 0;
-    uint8_t fhss_index = (fhss_band) ? fhss.GetCurrI2() : fhss.GetCurrI();
+    uint8_t fhss_index = fhss.CurrI((fhss_band) ? ANTENNA_2 : ANTENNA_1);
 
     uint8_t lq_serial = stats.GetLQ_serial();
     if (Config.RxCount > 1) { // each receiver its own, as with the other fields of the status

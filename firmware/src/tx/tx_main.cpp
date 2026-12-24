@@ -112,7 +112,7 @@
 #endif //#if defined ESP8266 || defined ESP32
 
 #include "../common/mavlink/fmav.h"
-#include "../common/setup.h"
+#include "../common/config.h"
 #include "../common/common.h"
 #include "../common/arq.h"
 #include "../common/bond.h"

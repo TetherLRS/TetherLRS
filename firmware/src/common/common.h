@@ -411,8 +411,6 @@ STATIC_ASSERT(sizeof(((tSetup*)0)->peer_uid[0]) == 12, "hardware_uid = 12 len mi
 STATIC_ASSERT(sizeof(((tSetup*)0)->peer_uid[0]) == sizeof(((tTxBindFrame*)0)->tx_uid), "tx_uid len missmatch")
 STATIC_ASSERT(sizeof(((tSetup*)0)->peer_uid[0]) == sizeof(((tRxBindFrame*)0)->rx_uid), "rx_uid len missmatch")
 
-STATIC_ASSERT(sizeof(fhss_config) == sizeof(tFhssConfig) * SX_FHSS_FREQUENCY_BAND_NUM, "fhss_config size missmatch")
-
 STATIC_ASSERT(RFPOWER_LIST_NUM <= sizeof(((tRxCmdFrameRxSetupData *)0)->Power_list)/sizeof(int16_t), "too many power options")
 
 #endif // COMMON_H

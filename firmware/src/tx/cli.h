@@ -602,7 +602,9 @@ void tTxCli::print_customplan(tCommonSetup* const c)
     puts("  custom plan: "); puts(utoBCD_s(c->CustomFreqKHz)); puts(" kHz centre, "); puts(utoBCD_s(c->CustomSpanKHz)); puts(" kHz span, ");
     puts((c->CustomLbt) ? "LBT on, " : "no LBT, "); puts(utoBCD_s(c->CustomPowerMaxDbm)); puts(" dBm (");
     puts(utoBCD_s(cvt_power(c->CustomPowerMaxDbm))); putsn(" mW) max");
-    uint16_t bw = mode_bandwidth_khz(c->Mode, c->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ);
+    uint8_t mode = (c->Mode < MODE_AUTO) ? c->Mode : Config.Mode; // auto: the one in use
+    uint16_t bw = mode_radio(mode, c->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ)->bw_khz;
+    if (!bw) bw = 500; // a mode the band has not, the next start picks another
     uint16_t n = c->CustomSpanKHz / bw;
     if (n < 1) n = 1;
     if (n > FHSS_MAX_NUM) n = FHSS_MAX_NUM;
@@ -966,21 +968,9 @@ void tTxCli::print_device_version(void)
 
 void tTxCli::print_frequencies_do(void)
 {
-char s[32];
-char unit[32];
-static uint8_t cnt_max;
-
-    if (print_index == 0) {
-        if (Config.IsDualBand) { // fhss1 & fhss2
-            cnt_max = fhss.Cnt() + fhss.Cnt2();
-        } else
-        if (TRANSMIT_USE_ANTENNA2) { // only fhss2
-            print_index = fhss.Cnt();
-            cnt_max = fhss.Cnt() + fhss.Cnt2();
-        } else { // only fhss1
-            cnt_max = fhss.Cnt();
-        }
-    }
+    bool two_bands = Config.IsDualBand;
+    uint8_t cnt1 = fhss.Cnt(ANTENNA_1); // on one band both radios have the same list
+    uint8_t cnt_max = (two_bands) ? cnt1 + fhss.Cnt(ANTENNA_2) : cnt1;
 
     for (uint8_t count = 0; count < print_chunks_max; count++) { // only as many lines fit into tx buffer
         if (print_index >= cnt_max) {
@@ -988,34 +978,19 @@ static uint8_t cnt_max;
             return;
         }
 
-        if (print_index < fhss.Cnt()) {
-            uint8_t i = print_index;
-            if (i == 0) { puts("fhss1 (");puts(u8toBCD_s(fhss.Cnt()));putsn(")"); }
-            puts(u8toBCD_s(i));
-            puts("  ch: ");
-            puts(u8toBCD_s(fhss.ChList(i)));
-            puts("  f_reg: ");
-            puts(u32toBCD_s(fhss.FhssList(i)));
-            puts("  f: ");
-            u32toBCDstr(fhss.GetFreq_x1000(unit, i), s);
-            remove_leading_zeros(s);
-            puts(s);
-            putsn(unit);
-        } else {
-            uint8_t i = print_index - fhss.Cnt();
-            if (i == 0) { puts("fhss2 (");puts(u8toBCD_s(fhss.Cnt2()));putsn(")"); }
-            puts(u8toBCD_s(i));
-            puts("  ch: ");
-            puts(u8toBCD_s(fhss.ChList2(i)));
-            puts("  f_reg: ");
-            puts(u32toBCD_s(fhss.FhssList2(i)));
-            puts("  f: ");
-            u32toBCDstr(fhss.GetFreq2_x1000(unit, i), s);
-            remove_leading_zeros(s);
-            puts(s);
-            putsn(unit);
-            i++;
+        uint8_t antenna = (print_index < cnt1) ? ANTENNA_1 : ANTENNA_2;
+        uint8_t i = (antenna == ANTENNA_1) ? print_index : print_index - cnt1;
+        if (i == 0) {
+            puts((antenna == ANTENNA_1) ? "fhss1 (" : "fhss2 (");
+            puts(u8toBCD_s(fhss.Cnt(antenna)));
+            putsn(")");
         }
+        puts(u8toBCD_s(i));
+        puts("  ch: ");
+        puts(u8toBCD_s(fhss.Channel(antenna, i)));
+        puts("  f: ");
+        puts(utoBCD_s(fhss.KHz(antenna, i)));
+        putsn(" kHz");
 
         print_index++;
     }
@@ -1357,12 +1332,10 @@ uint8_t sik_param_idx(const char* const name)
 
 void sik_freq_range_khz(uint32_t* const fmin, uint32_t* const fmax)
 {
-    char unit[8];
     *fmin = UINT32_MAX;
     *fmax = 0;
-    for (uint8_t i = 0; i < fhss.Cnt(); i++) {
-        uint32_t f = fhss.GetFreq_x1000(unit, i);
-        if (unit[1] == 'M') f *= 1000; // SX128x reports MHz
+    for (uint8_t i = 0; i < fhss.Cnt(ANTENNA_1); i++) {
+        uint32_t f = fhss.KHz(ANTENNA_1, i);
         if (f < *fmin) *fmin = f;
         if (f > *fmax) *fmax = f;
     }
@@ -1391,7 +1364,7 @@ bool tTxCli::sik_get(uint8_t n, bool remote, uint32_t* const v)
         break;
     case SIK_S_MIN_FREQ: { uint32_t fmax; sik_freq_range_khz(v, &fmax); } break;
     case SIK_S_MAX_FREQ: { uint32_t fmin; sik_freq_range_khz(&fmin, v); } break;
-    case SIK_S_NUM_CHANNELS: *v = fhss.Cnt(); break;
+    case SIK_S_NUM_CHANNELS: *v = fhss.Cnt(ANTENNA_1); break;
     case SIK_S_DUTY_CYCLE: *v = (Config.Region == REGION_EU && Config.Mode == MODE_LR) ? 10 : 100; break;
     case SIK_S_LBT_RSSI: *v = (Config.Region == REGION_EU || (Config.Region == REGION_CUSTOM && Config.CustomLbt)) ? 1 : 0; break;
     case SIK_S_MAX_WINDOW: *v = Config.frame_rate_ms; break;

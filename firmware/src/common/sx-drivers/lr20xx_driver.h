@@ -115,11 +115,11 @@ const tSxFlrcConfiguration Lr20xxFlrcConfiguration[] = { // 2.4 GHz, FLRC 111 Hz
 #ifdef POWER_USE_DEFAULT_RFPOWER_CALC
 void lr20xx_rfpower_calc_default(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm, const int8_t gain_dbm_hf, const int8_t gain_dbm_lf, const uint8_t frequency_band)
 {
-    int8_t gain_dbm = (frequency_band == SX_FHSS_FREQUENCY_BAND_2P4_GHZ) ? gain_dbm_hf : gain_dbm_lf;
+    int8_t gain_dbm = (frequency_band == SETUP_FREQUENCY_BAND_2P4_GHZ) ? gain_dbm_hf : gain_dbm_lf;
 
     int16_t power_sx = ((int16_t)power_dbm - gain_dbm) * 2; // LR20xx power is in units of 0.5 dBm
 
-    if (frequency_band == SX_FHSS_FREQUENCY_BAND_2P4_GHZ) {
+    if (frequency_band == SETUP_FREQUENCY_BAND_2P4_GHZ) {
         if (power_sx < LR20XX_POWER_HF_MIN) power_sx = LR20XX_POWER_HF_MIN;
         if (power_sx > LR20XX_POWER_HF_MAX) power_sx = LR20XX_POWER_HF_MAX;
     } else {
@@ -256,11 +256,11 @@ class Lr20xxDriverCommon : public Lr20xxDriverBase
         _rfpower_calc(power_dbm, &sx_power, &actual_power_dbm);
 
         switch (gconfig->FrequencyBand) {
-        case SX_FHSS_FREQUENCY_BAND_2P4_GHZ:
+        case SETUP_FREQUENCY_BAND_2P4_GHZ:
             SetPaConfig2p4Ghz(sx_power);
             break;
-        case SX_FHSS_FREQUENCY_BAND_433_MHZ:
-        case SX_FHSS_FREQUENCY_BAND_70_CM_HAM:
+        case SETUP_FREQUENCY_BAND_433_MHZ:
+        case SETUP_FREQUENCY_BAND_70_CM_HAM:
             SetPaConfig433Mhz(sx_power);
             break;
         default:
@@ -297,7 +297,7 @@ class Lr20xxDriverCommon : public Lr20xxDriverBase
         SetRxTxFallbackMode(LR20XX_RX_TX_FALLBACK_MODE_FS);
         SetDefaultRxTxTimeout(0, 0);
 
-        if (gconfig->FrequencyBand == SX_FHSS_FREQUENCY_BAND_2P4_GHZ) {
+        if (gconfig->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ) {
             SetRxPath(LR20XX_RX_PATH_HF, LR20XX_RX_BOOST_4_HF);
         } else {
             SetRxPath(LR20XX_RX_PATH_LF, LR20XX_RX_BOOST_0_LF); // hm, table 3-17 says rx_boost = 7
@@ -311,12 +311,12 @@ class Lr20xxDriverCommon : public Lr20xxDriverBase
         // not so clear what to do, I guess setting a frequency is what it needs
         // datasheet says CalibFE() is done for the current frequency and rx path if no argument is given
         switch (gconfig->FrequencyBand) {
-        case SX_FHSS_FREQUENCY_BAND_915_MHZ_FCC: SetRfFrequency(915000000); break;
-        case SX_FHSS_FREQUENCY_BAND_868_MHZ: SetRfFrequency(865500000); break;
-        case SX_FHSS_FREQUENCY_BAND_866_MHZ_IN: SetRfFrequency(866000000); break;
-        case SX_FHSS_FREQUENCY_BAND_433_MHZ: SetRfFrequency(440000000); break;
-        case SX_FHSS_FREQUENCY_BAND_70_CM_HAM: SetRfFrequency(440000000); break;
-        case SX_FHSS_FREQUENCY_BAND_2P4_GHZ: SetRfFrequency(2440000000); break;
+        case SETUP_FREQUENCY_BAND_915_MHZ_FCC: SetRfFrequency(915000000); break;
+        case SETUP_FREQUENCY_BAND_868_MHZ: SetRfFrequency(865500000); break;
+        case SETUP_FREQUENCY_BAND_866_MHZ_IN: SetRfFrequency(866000000); break;
+        case SETUP_FREQUENCY_BAND_433_MHZ: SetRfFrequency(440000000); break;
+        case SETUP_FREQUENCY_BAND_70_CM_HAM: SetRfFrequency(440000000); break;
+        case SETUP_FREQUENCY_BAND_2P4_GHZ: SetRfFrequency(2440000000); break;
         default:
             while(1){} // protection
         }
@@ -461,7 +461,7 @@ class Lr20xxDriverCommon : public Lr20xxDriverBase
 
     //-- high/low band interface
 
-    virtual void _set_band(SX_FHSS_FREQUENCY_BAND_ENUM frequency_band) = 0;
+    virtual void _set_band(SETUP_FREQUENCY_BAND_ENUM frequency_band) = 0;
 
     //-- helper
 
@@ -560,7 +560,7 @@ class Lr20xxDriverCommon : public Lr20xxDriverBase
 
     uint8_t mode(void) {
         if (gconfig->modeIsLora()) return IS_LORA;
-        return (gconfig->FrequencyBand == SX_FHSS_FREQUENCY_BAND_2P4_GHZ) ? IS_FLRC : IS_GFSK;
+        return (gconfig->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ) ? IS_FLRC : IS_GFSK;
     }
 
     // for temporary workaround
@@ -643,9 +643,9 @@ class Lr20xxDriver : public Lr20xxDriverCommon
 
     //-- high/low band interface
 
-    void _set_band(SX_FHSS_FREQUENCY_BAND_ENUM frequency_band) override
+    void _set_band(SETUP_FREQUENCY_BAND_ENUM frequency_band) override
     {
-        sx_band(frequency_band == SX_FHSS_FREQUENCY_BAND_2P4_GHZ);
+        sx_band(frequency_band == SETUP_FREQUENCY_BAND_2P4_GHZ);
     }
 
     //-- init API functions
@@ -788,9 +788,9 @@ class Lr20xxDriver2 : public Lr20xxDriverCommon
 
     //-- high/low band interface
 
-    void _set_band(SX_FHSS_FREQUENCY_BAND_ENUM frequency_band) override
+    void _set_band(SETUP_FREQUENCY_BAND_ENUM frequency_band) override
     {
-        sx2_band(frequency_band == SX_FHSS_FREQUENCY_BAND_2P4_GHZ);
+        sx2_band(frequency_band == SETUP_FREQUENCY_BAND_2P4_GHZ);
     }
 
     //-- init API functions

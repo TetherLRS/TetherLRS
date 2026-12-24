@@ -229,41 +229,6 @@ void _copy_cmdframerxparameters_to_rxsetup(tCmdFrameRxParameters* const rx_param
 }
 
 
-// what this device's radios are, for the bind and setup data frames: radios on one band, a dual band pair has one per band
-uint8_t device_radio_count(void)
-{
-#if defined USE_SX2 && !defined DEVICE_HAS_DUAL_SX126x_SX128x && !defined DEVICE_HAS_DUAL_SX126x_SX126x
-    return 2;
-#else
-    return 1;
-#endif
-}
-
-uint8_t device_radio_bands(void)
-{
-    uint8_t bands = 0;
-#ifdef FREQUENCY_BAND_2P4_GHZ
-    bands |= (1 << SX_FHSS_FREQUENCY_BAND_2P4_GHZ);
-#endif
-#ifdef FREQUENCY_BAND_915_MHZ_FCC
-    bands |= (1 << SX_FHSS_FREQUENCY_BAND_915_MHZ_FCC);
-#endif
-#ifdef FREQUENCY_BAND_868_MHZ
-    bands |= (1 << SX_FHSS_FREQUENCY_BAND_868_MHZ);
-#endif
-#ifdef FREQUENCY_BAND_433_MHZ
-    bands |= (1 << SX_FHSS_FREQUENCY_BAND_433_MHZ);
-#endif
-#ifdef FREQUENCY_BAND_70_CM_HAM
-    bands |= (1 << SX_FHSS_FREQUENCY_BAND_70_CM_HAM);
-#endif
-#ifdef FREQUENCY_BAND_866_MHZ_IN
-    bands |= (1 << SX_FHSS_FREQUENCY_BAND_866_MHZ_IN);
-#endif
-    return bands;
-}
-
-
 #ifdef DEVICE_IS_TRANSMITTER
 
 // Tx: handle FRAME_CMD_RX_SETUPDATA from Rx
@@ -356,7 +321,7 @@ tRxCmdFrameRxSetupData rx_setupdata = {};
 
     rx_setupdata.cmd = FRAME_CMD_RX_SETUPDATA;
     rx_setupdata.link_pending = (mode_auto_pending < MODE_AUTO) ? (mode_auto_pending | (band_auto_pending << 4)) : MODE_AUTO;
-    rx_setupdata.Mode_allowed_mask_band2 = (Config.Band2 < SETUP_FREQUENCY_BAND_NUM) ? (mode_mask_for_band(Config.Band2, Config.Region) & ~(1 << MODE_AUTO)) : 0;
+    rx_setupdata.Mode_allowed_mask_band2 = (Config.Band2 < SETUP_FREQUENCY_BAND_NUM) ? mode_mask_for_band(Config.Band2, Config.Region) : 0;
 
     rx_setupdata.firmware_version_u16 = version_to_u16(VERSION);
     rx_setupdata.setup_layout_u16 = version_to_u16(SETUPLAYOUT);
@@ -376,8 +341,8 @@ tRxCmdFrameRxSetupData rx_setupdata = {};
     rx_setupdata.Diversity_allowed_mask = SetupMetaData.Rx_Diversity_allowed_mask;
     rx_setupdata.SerialPort_allowed_mask = SetupMetaData.Rx_SerialPort_allowed_mask;
     rx_setupdata.SerialOut2_allowed_mask = SetupMetaData.Rx_SerialOut2_allowed_mask;
-    rx_setupdata.radio_count = device_radio_count();
-    rx_setupdata.radio_bands = device_radio_bands();
+    rx_setupdata.radio_count = HW_RADIO_COUNT;
+    rx_setupdata.radio_bands = HW_RADIO_BANDS;
 
     memcpy(data, &rx_setupdata, sizeof(rx_setupdata));
     return sizeof(rx_setupdata);

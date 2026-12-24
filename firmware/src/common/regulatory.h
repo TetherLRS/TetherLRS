@@ -39,8 +39,7 @@ typedef enum {
 } REGULATORY_RULE_ENUM;
 
 
-uint16_t mode_bandwidth_khz(uint8_t mode, bool is_2p4); // setup.h
-uint32_t radio_toa_us(uint8_t antenna, uint8_t len);
+uint32_t radio_toa_us(uint8_t antenna, uint8_t len); // config.h
 
 
 class tRegulatory
@@ -54,12 +53,12 @@ class tRegulatory
     }
 
     // sending there means listening first
-    bool CcaNeeded(uint8_t antenna, uint32_t freq_reg) { return listens(antenna, rule(antenna, freq_reg)); }
+    bool CcaNeeded(uint8_t antenna, uint32_t khz) { return listens(antenna, rule(antenna, khz)); }
 
     // The radios of the mask send now, a bit each, a frame of that length on that channel. They are idle, may listen for
     // REGULATORY_CCA_TIME_US, all in the same window, and are idle again after it. True: go, the time is booked. One
     // held back holds the other too, so neither books time it does not use
-    bool TxGo(uint8_t antennas, const uint32_t freq_reg[2], const uint8_t len[2])
+    bool TxGo(uint8_t antennas, const uint32_t khz[2], const uint8_t len[2])
     {
         uint32_t tnow_ms = millis32();
         tTx tx[2];
@@ -68,12 +67,12 @@ class tRegulatory
             tx[a].slot = -1;
             tx[a].listen = false;
             if (!(antennas & (1 << a))) continue;
-            uint8_t r = rule(a, freq_reg[a]);
+            uint8_t r = rule(a, khz[a]);
             tx[a].toa_us = radio_toa_us(a, len[a]);
             tx[a].listen = listens(a, r);
             tx[a].threshold_dbm = threshold_dbm(a, r);
             if (r != REGULATORY_RULE_PSA && r != REGULATORY_RULE_DUTY10) continue;
-            tx[a].slot = find_slot(freq_reg[a], tnow_ms);
+            tx[a].slot = find_slot(khz[a], tnow_ms);
             if (tx[a].slot < 0 || !time_ok(tx[a].slot, r, tx[a].toa_us, tnow_ms)) { blocked_cnt++; allowed = false; } // the other channel's bucket fills too
         }
         if (!allowed) return false;
@@ -103,14 +102,12 @@ class tRegulatory
     // each radio by its own band: in dual band the second one is on 2.4 GHz
     uint8_t band(uint8_t antenna) { return (antenna == ANTENNA_2) ? Config.Sx2.FrequencyBand : Config.Sx.FrequencyBand; }
 
-    uint8_t rule(uint8_t antenna, uint32_t freq_reg)
+    uint8_t rule(uint8_t antenna, uint32_t khz)
     {
         if (Config.Region == REGION_CUSTOM) return (Config.CustomLbt) ? REGULATORY_RULE_LBT : REGULATORY_RULE_NONE;
         if (Config.Region != REGION_EU) return REGULATORY_RULE_NONE;
-        if (band(antenna) == SX_FHSS_FREQUENCY_BAND_2P4_GHZ) return REGULATORY_RULE_LBT;
-#ifdef SX12XX_FREQ_MHZ_TO_REG
-        if (freq_reg >= SX12XX_FREQ_MHZ_TO_REG(869.4) && freq_reg <= SX12XX_FREQ_MHZ_TO_REG(869.65)) return REGULATORY_RULE_DUTY10;
-#endif
+        if (band(antenna) == SETUP_FREQUENCY_BAND_2P4_GHZ) return REGULATORY_RULE_LBT;
+        if (khz >= 869400 && khz <= 869650) return REGULATORY_RULE_DUTY10;
         return REGULATORY_RULE_PSA;
     }
 
@@ -131,11 +128,11 @@ class tRegulatory
     {
         int8_t pwr_dbm = power_dbm(antenna);
         int16_t thr;
-        if (r == REGULATORY_RULE_LBT && band(antenna) == SX_FHSS_FREQUENCY_BAND_2P4_GHZ) { // ExpressLRS EU_CE_2400 for 25/50/100 mW
+        if (r == REGULATORY_RULE_LBT && band(antenna) == SETUP_FREQUENCY_BAND_2P4_GHZ) { // ExpressLRS EU_CE_2400 for 25/50/100 mW
             bool lora = (antenna == ANTENNA_2) ? Config.Sx2.is_lora : Config.Sx.is_lora;
             thr = ((pwr_dbm <= 14) ? -65 : (pwr_dbm <= 17) ? -68 : -71) - ((lora) ? 0 : 2);
         } else { // EN 300 220-2 tables 11 and 17: 10 log(OCW in kHz) - 117 dBm, +15 dB below 100 mW e.r.p., +11 dB up to 500 mW
-            uint16_t ocw_khz = mode_bandwidth_khz(Config.Mode, false); // 500 kHz LoRa, 250 kHz FSK, the narrow modes less
+            uint16_t ocw_khz = mode_radio(Config.Mode, false)->bw_khz; // 500 kHz LoRa, 250 kHz FSK, the narrow modes less
             int8_t ocw_db = (ocw_khz >= 500) ? 27 : (ocw_khz >= 250) ? 24 : 21;
             thr = ocw_db - 117 + ((pwr_dbm < 20) ? 15 : 11);
         }
@@ -171,14 +168,14 @@ class tRegulatory
 #endif
     }
 
-    int8_t find_slot(uint32_t freq_reg, uint32_t tnow_ms)
+    int8_t find_slot(uint32_t khz, uint32_t tnow_ms)
     {
         for (uint8_t i = 0; i < REGULATORY_FREQ_NUM; i++) {
-            if (freq[i] == freq_reg) return i;
+            if (freq[i] == khz) return i;
         }
         for (uint8_t i = 0; i < REGULATORY_FREQ_NUM; i++) {
             if (freq[i] != 0) continue;
-            freq[i] = freq_reg;
+            freq[i] = khz;
             credit_us[i] = 0;
             tupdate_ms[i] = tnow_ms;
             tx_seen[i] = false;
@@ -212,7 +209,7 @@ class tRegulatory
         return (credit_us[i] >= (int32_t)toa_us);
     }
 
-    uint32_t freq[REGULATORY_FREQ_NUM]; // 0 = slot free
+    uint32_t freq[REGULATORY_FREQ_NUM]; // kHz, 0 = slot free
     int32_t credit_us[REGULATORY_FREQ_NUM];
     uint32_t tupdate_ms[REGULATORY_FREQ_NUM];
     uint32_t tlast_tx_ms[REGULATORY_FREQ_NUM];

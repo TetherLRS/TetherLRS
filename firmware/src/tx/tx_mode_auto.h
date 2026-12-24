@@ -37,7 +37,7 @@ int16_t mode_auto_budget(uint8_t band, uint8_t mode)
 {
     uint8_t idx = region_power_idx_max(Config.Region, band, mode, Config.CustomPowerMaxDbm);
     if (Setup.Tx[Config.ConfigId].Power < idx) idx = Setup.Tx[Config.ConfigId].Power;
-    return rfpower_list[idx].dbm - mode_sensitivity_dbm(mode) - band_offset_db(band, band_auto_meeting());
+    return rfpower_list[idx].dbm - mode_sensitivity_dbm(mode, band) - band_offset_db(band, band_auto_meeting());
 }
 
 // the steps of Mode = auto, fastest first, each next one slower and with a better budget: the modes both ends can
@@ -50,7 +50,7 @@ uint8_t n = 0;
     for (uint8_t k = 0; k < 2; k++) {
         uint8_t band = (k == 0) ? Config.Band1 : Config.Band2;
         if (band >= SETUP_FREQUENCY_BAND_NUM) continue;
-        uint16_t modes = mode_mask_for_band(band, Config.Region) & ~(1 << MODE_AUTO);
+        uint16_t modes = mode_mask_for_band(band, Config.Region);
         if (k == 0 && SetupMetaData.rx_Mode_allowed_mask) modes &= SetupMetaData.rx_Mode_allowed_mask;
         if (k == 1) modes &= SetupMetaData.rx_Mode_allowed_mask_band2; // none, while the receiver has not told
         for (uint8_t m = 0; m < MODE_AUTO; m++) {
@@ -117,7 +117,7 @@ void mode_auto_update_1hz(void)
     int16_t rssi_min = (rssi_at_rx < rssi_at_tx) ? rssi_at_rx : rssi_at_tx;
     uint8_t lq_tx = stats.valid_frames_received.GetLQ();
     uint8_t lq = (lq_tx < stats.received_LQ_link) ? lq_tx : stats.received_LQ_link;
-    int16_t sens = mode_sensitivity_dbm(Config.Mode);
+    int16_t sens = link_sensitivity_dbm();
 
     // the margin a step would have: today's, less what its budget gives up
     if (up >= 0 && rssi_min - sens + steps[up].budget - cur_budget >= MODE_AUTO_UP_MARGIN_DB && lq >= MODE_AUTO_UP_LQ) {

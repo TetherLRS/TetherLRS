@@ -63,7 +63,7 @@ class tBindBase
     uint8_t bind_slot; // Tx: the slot the receiver binding now gets
     void StopBind(void) { if (is_in_binding) binding_stop_requested = true; }
     void ConfigForBind(void);
-    void HopToNextBind(uint16_t frequency_band); // SETUP_FREQUENCY_BAND_ENUM
+    void HopToNextBind(uint8_t band); // SETUP_FREQUENCY_BAND_ENUM
     void Tick_ms(void);
     void Do(void);
     uint8_t Task(void);
@@ -95,8 +95,7 @@ class tBindBase
     int8_t pressed_cnt;
 
   private:
-    tSxGlobalConfig* gconfig;
-    uint16_t mode_mask; // mask to handle toggling between 19 Hz and 19 Hz7x mode
+    uint16_t next_7x_mask; // bit per band: its next turn is the 7x form of 19 Hz
 };
 
 
@@ -112,6 +111,7 @@ void tBindBase::Init(void)
     button_tlast_ms = millis32();
     is_pressed = false;
     pressed_cnt = 0;
+    next_7x_mask = 0;
 
     memcpy(&TxSignature, BIND_SIGNATURE_TX_STR, 8);
     memcpy(&RxSignature, BIND_SIGNATURE_RX_STR, 8);
@@ -120,26 +120,15 @@ void tBindBase::Init(void)
     static bool powered_up = true;
     auto_bind_tmo_ms = (powered_up) ? 1000 * RX_BIND_MODE_AFTER_POWERUP_TIME_SEC : 0;
     powered_up = false;
-
-    mode_mask = 0;
 }
 
 
+// both ends: 19 Hz, which every chip has in one of its two forms, at the lowest power
 void tBindBase::ConfigForBind(void)
 {
-    // used by both the Tx and Rx, switch to 19Hz or 19Hz7x mode, select lowest possible power
-    // we have to distinguish between MODE_19HZ or MODE_19HZ_7X
-    // configure_mode() however does currently do the same for both cases
-    // for devices which can do both modes we need to toggle
-    if (Config.Mode == MODE_19HZ_7X) {
-        mode_mask = 0xFFFF;
-        configure_mode(MODE_19HZ_7X, Config.FrequencyBand);
-        mode_mask &=~ (1 << Config.FrequencyBand); // clear bit for current frequency band
-    } else {
-        mode_mask = 0;
-        configure_mode(MODE_19HZ, Config.FrequencyBand);
-        mode_mask |= (1 << Config.FrequencyBand); // set bit for current frequency band
-    }
+    bool is_7x = (Config.Mode == MODE_19HZ_7X);
+    configure_mode((is_7x) ? MODE_19HZ_7X : MODE_19HZ, Config.FrequencyBand);
+    next_7x_mask = (is_7x) ? ~(1 << Config.FrequencyBand) : (1 << Config.FrequencyBand);
     Config.TransmitBoth = Config.IsDualBand; // one band: one radio sends, both are on the bind channel
     Config.RxCount = 1; // one receiver at a time, no link header, no reply slots, no lanes
     Config.RxSlot = 0;
@@ -160,38 +149,20 @@ void tBindBase::ConfigForBind(void)
 }
 
 
-// used only by Rx
-// is called in rx main when fhss.HopToNextBind() returns true
-// the frequency band is obtained with fhss.GetCurrBindSetupFrequencyBand()
-void tBindBase::HopToNextBind(uint16_t frequency_band) // SETUP_FREQUENCY_BAND_ENUM
+// receiver, on to the next of its bands. Where it runs both forms of 19 Hz they take turns on each: a Tx with an SX127x
+// has only the 7x one
+void tBindBase::HopToNextBind(uint8_t band)
 {
-    // not nice
-    // we would need SetupMetaData.Mode_allowed_mask before it is adjusted for the selected frequency band
-    // could keep a copy of the un-adjusted SetupMetaData.Mode_allowed_mask
-    // for the moment reconstruct the info by explicit defines
-#if defined DEVICE_HAS_LR11xx || defined DEVICE_HAS_LR20xx
-    // if both 19Hz and 19Hz7X are set, we need to cycle with toggles
-    if (frequency_band == SETUP_FREQUENCY_BAND_2P4_GHZ) {
-        configure_mode(MODE_19HZ, frequency_band);
-    } else {
-        if (mode_mask & (1 << frequency_band)) {
-            configure_mode(MODE_19HZ_7X, frequency_band);
-            mode_mask &=~ (1 << frequency_band); // clear bit
-        } else {
-            configure_mode(MODE_19HZ, frequency_band);
-            mode_mask |= (1 << frequency_band); // set bit
-        }
+    uint16_t modes = mode_mask_for_band(band, REGION_FREE);
+    uint8_t mode = (modes & MODE_BIT(19HZ)) ? MODE_19HZ : MODE_19HZ_7X;
+    if ((modes & MODE_BIT(19HZ)) && (modes & MODE_BIT(19HZ_7X))) {
+        if (next_7x_mask & (1 << band)) mode = MODE_19HZ_7X;
+        next_7x_mask ^= (1 << band);
     }
-#endif
+    configure_mode(mode, band);
 
-    // not nice
-    // for dualband receivers with two different SXes we need to swap active RF stage
-#if defined DEVICE_HAS_DUAL_SX126x_SX128x
-    if (frequency_band == SETUP_FREQUENCY_BAND_2P4_GHZ) {
-        configure_diversity(DIVERSITY_ANTENNA2);
-    } else {
-        configure_diversity(DIVERSITY_ANTENNA1);
-    }
+#ifdef DEVICE_HAS_DUAL_SX126x_SX128x // a radio per band: the one of this band
+    configure_diversity((band == SETUP_FREQUENCY_BAND_2P4_GHZ) ? DIVERSITY_ANTENNA2 : DIVERSITY_ANTENNA1);
 #endif
 
     config_rf();
@@ -331,8 +302,8 @@ void tBindBase::do_transmit(uint8_t antenna)
     txBindFrame.CustomSpanKHz = Setup.Common[Config.ConfigId].CustomSpanKHz;
     txBindFrame.CustomLbt = Setup.Common[Config.ConfigId].CustomLbt;
     txBindFrame.CustomPowerMaxDbm = Setup.Common[Config.ConfigId].CustomPowerMaxDbm;
-    txBindFrame.radio_count = device_radio_count();
-    txBindFrame.radio_bands = device_radio_bands();
+    txBindFrame.radio_count = HW_RADIO_COUNT;
+    txBindFrame.radio_bands = HW_RADIO_BANDS;
     memcpy(txBindFrame.tx_uid, Config.Uid, 12); // send own uid to receiver // must both be 12 bytes
     // several receivers share the static key: the random of the first bind stays for the others
     uint64_t tx_random = Config.BindRandom;
@@ -410,8 +381,8 @@ void tBindBase::do_transmit(uint8_t antenna)
     rxBindFrame.firmware_version = VERSION;
     strbufstrcpy(rxBindFrame.device_name_20, DEVICE_NAME, 20);
 
-    rxBindFrame.radio_count = device_radio_count();
-    rxBindFrame.radio_bands = device_radio_bands();
+    rxBindFrame.radio_count = HW_RADIO_COUNT;
+    rxBindFrame.radio_bands = HW_RADIO_BANDS;
     memcpy(rxBindFrame.rx_uid, Config.Uid, 12); // send own uid to transmitter // must both be 12 bytes
 
     rxBindFrame.crc = fmav_crc_calculate((uint8_t*)&rxBindFrame, FRAME_TX_RX_LEN - 2);

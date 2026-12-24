@@ -118,21 +118,6 @@
 // sets various internal values
 // user must not modify
 
-
-
-#define FHSS_NUM_433_MHZ                2  // 2 since 1 is needed for bind
-#define FHSS_NUM_70_CM_HAM              18 // to match 2.4 GHz at 31 Hz
-#define FHSS_NUM_70_CM_HAM_19HZ         12 // to match 2.4 GHz at 19 Hz
-#define FHSS_NUM_868_MHZ                6  // it's a very narrow band
-#define FHSS_NUM_915_MHZ_FCC            25 // https://www.ecfr.gov/current/title-47/chapter-I/subchapter-A/part-15/subpart-C/subject-group-ECFR2f2e5828339709e/section-15.247#p-15.247(a)(1)(i)
-#define FHSS_NUM_866_MHZ_IN             3  // 3 since 1 is needed for bind
-#define FHSS_NUM_2P4_GHZ                24
-#define FHSS_NUM_2P4_GHZ_31HZ           18
-#define FHSS_NUM_2P4_GHZ_19HZ           12 // was 24, but a cycle takes then 1.3 sec! would need long disconnect
-#define FHSS_NUM_868_EU_LORA            9  // all channels of the plan, see fhss.h
-#define FHSS_NUM_868_EU_FSK             21
-#define FHSS_NUM_869_LR                 1
-
 #define FRAME_TX_RX_LEN                 91 // half a cycle: the longest frame while both ends have data; every bind frame
 #ifdef DEVICE_HAS_SX127x // every frame of its mode has the same length
 #define FRAME_LEN_MAX                   FRAME_TX_RX_LEN
