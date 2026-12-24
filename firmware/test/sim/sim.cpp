@@ -1,0 +1,628 @@
+//*******************************************************
+// Copyright (c) TetherLRS project
+// GPL3
+// https://www.gnu.org/licenses/gpl-3.0.html
+//*******************************************************
+// Link simulation: the scenarios. See README.md
+//*******************************************************
+
+#include "world.h"
+
+
+//-------------------------------------------------------
+// Helpers
+//-------------------------------------------------------
+
+typedef std::vector<std::pair<const char*, const char*>> tSettings;
+
+
+static void check(bool ok, const char* what)
+{
+    printf("  %-4s %s\n", (ok) ? "ok" : "BAD", what);
+    if (!ok) failures++;
+}
+
+
+static void check_ms(int ms, int ms_max, const char* what)
+{
+    if (ms < 0) { printf("  BAD  %s: not in %d ms\n", what, ms_max); failures++; return; }
+    printf("  ok   %s: after %d ms\n", what, ms);
+}
+
+
+static void set(int n, const tSettings& settings)
+{
+    for (auto& s : settings) {
+        if (!W.node[n].fn->set(s.first, s.second)) { printf("  no setting %s = %s\n", s.first, s.second); failures++; }
+    }
+    W.node[n].fn->store();
+    run_ms(1500);
+}
+
+
+static bool all_up(void)
+{
+    for (int n = 1; n < W.num; n++) if (!get(0, "slot", n - 1) || !get(n, "connected")) return false;
+    return get(0, "setup");
+}
+
+
+// the radios with these settings, bound to each other as a user does it, and connected
+static void bind_all(const tSettings& tx_settings, const tSettings& rx_settings = {})
+{
+    power_on(0);
+    run_ms(1500); // a radio needs about a second to start
+    set(0, tx_settings);
+
+    for (int n = 1; n < W.num; n++) {
+        power_on(n);
+        run_ms(1500);
+        if (rx_settings.size()) set(n, rx_settings);
+        get(0, "start_bind", n - 1);
+        get(n, "start_bind");
+        run_ms(200);
+        int ms = run_until_true(20000, [&] { return !get(0, "bind") && !get(n, "bind") && get(0, "slot", n - 1) && get(n, "connected"); });
+        if (ms < 0) { printf("  BAD  receiver %d did not bind\n", n); failures++; }
+        if (n + 1 < W.num) power_off(n); // one at a time
+    }
+    for (int n = 1; n < W.num; n++) power_on(n);
+    check_ms(run_until_true(20000, all_up), 20000, "bound and connected");
+}
+
+
+// for a while a device at each end sends, then all of it must be there; bytes a second
+static void data_both_ways(int up, int down, int seconds, const char* what, int receivers = 0)
+{
+    if (!receivers) receivers = W.num - 1;
+    tFeed gcs = { 0, 0, 115200, (uint32_t)up, 40 };
+    std::vector<tFeed> fc;
+    for (int n = 1; n <= receivers; n++) fc.push_back({ n, (uint8_t)(n % 4), 115200, (uint32_t)down, 60 });
+    feeds.push_back(&gcs);
+    for (auto& f : fc) feeds.push_back(&f);
+
+    std::vector<tTake> takes;
+    for (int n = 1; n <= receivers; n++) { takes.push_back(tTake(n, &gcs)); takes.push_back(tTake(0, &fc[n - 1])); }
+    run_ms(seconds * 1000);
+    for (auto f : feeds) f->bytes_per_s = 0;
+    run_ms(3000);
+    feeds.clear();
+    for (size_t i = 0; i < takes.size(); i++) {
+        char s[100];
+        snprintf(s, sizeof(s), "%s, receiver %d %s", what, (int)i / 2 + 1, (i & 1) ? "to ground" : "from ground");
+        takes[i].Whole(s);
+    }
+}
+
+
+// more data than the link takes: how much of it arrives, in bytes a second
+static void data_most(int seconds, int* up, int* down)
+{
+    tFeed gcs = { 0, 0, 115200, 9000, 64 };
+    tFeed fc = { 1, 1, 115200, 9000, 64 };
+    feeds = { &gcs, &fc };
+    run_ms(2000);
+    size_t up_from = W.node[1].out.size(), down_from = W.node[0].out.size();
+    run_ms(seconds * 1000);
+    *up = (W.node[1].out.size() - up_from) / seconds;
+    *down = (W.node[0].out.size() - down_from) / seconds;
+    feeds.clear();
+    run_ms(2000);
+}
+
+
+static void set_path(float db) { for (int n = 1; n < W.num; n++) W.path_db[0][n] = W.path_db[n][0] = db; }
+
+static void set_loss(float loss) { for (int n = 1; n < W.num; n++) W.loss[0][n] = W.loss[n][0] = loss; }
+
+
+// what a device on the ground radio's serial port types and reads; +++ first, then the commands
+static std::string type(int n, const char* text, int ms)
+{
+    tNode* node = &W.node[n];
+    size_t from = node->out.size();
+    int64_t t = std::max(W.now, node->in_free);
+    for (const char* c = text; *c; c++, t += 86806) node->in.push_back({ t, 115200, (uint8_t)*c });
+    node->in_free = t;
+    run_ms(ms);
+    std::string s;
+    for (size_t i = from; i < node->out.size(); i++) s += node->out[i].c;
+    return s;
+}
+
+
+static bool has(const std::string& s, const char* what) { return s.find(what) != std::string::npos; }
+
+
+//-------------------------------------------------------
+// Scenarios
+//-------------------------------------------------------
+
+static void s_defaults(void)
+{
+    world_init(1, 1);
+    power_on(0);
+    power_on(1);
+    check_ms(run_until_true(20000, all_up), 20000, "connected out of the box");
+    check(get(0, "scheme") == 1, "not bound: one radio at a time"); // the peer's radios come with the bind
+    data_both_ways(400, 800, 10, "data");
+}
+
+
+static void s_bind(void)
+{
+    world_init(1, 2);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Auto" } });
+    check(get(0, "scheme") == 3 && get(1, "scheme") == 3, "both have two radios: dual bonded by itself");
+    check(get(0, "lanes") == 2, "two lanes");
+    data_both_ways(1000, 2000, 10, "data");
+}
+
+
+template <int MODE> static void s_mode(void) // each mode, one radio at a time
+{
+    static const char* const names[] = { "Fast", "Medium", "Long", "Turbo" };
+    world_init(1, 10 + MODE);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", names[MODE] }, { "Radio Scheme", "single" } });
+    check(get(0, "mode") == MODE && get(1, "mode") == MODE, names[MODE]);
+    int up, down;
+    data_most(10, &up, &down);
+    printf("       at most %d bytes/s to the receiver and %d from it at once\n", up, down);
+    check(all_up(), "too much data does not take the link down");
+    data_both_ways(up / 3, down / 3, 10, "a third of it");
+}
+
+
+static void s_loss(void) // frames that do not arrive cost time, never data
+{
+    world_init(1, 20);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Medium" }, { "Radio Scheme", "single" } });
+    set_loss(0.1);
+    data_both_ways(300, 600, 20, "one of 10 frames lost");
+    set_loss(0.3);
+    data_both_ways(200, 300, 20, "three of 10 frames lost");
+    set_loss(0.5);
+    run_ms(20000);
+    set_loss(0);
+    check_ms(run_until_true(5000, all_up), 5000, "half of them lost for a while, then connected");
+    data_both_ways(400, 800, 5, "data");
+}
+
+
+static void s_range(void) // out of range and back
+{
+    world_init(1, 21);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
+    for (int i = 0; i < 3; i++) {
+        set_path(200);
+        check_ms(run_until_true(5000, [] { return !get(0, "connected") && !get(1, "connected"); }), 5000, "out of range, both say so");
+        run_ms(1000 + 7000 * i);
+        set_path(90);
+        check_ms(run_until_true(5000, all_up), 5000, "back");
+        data_both_ways(400, 800, 3, "data");
+    }
+}
+
+
+static void s_old_data(void) // what was sent while there was no link is too old to be sent on once it is back
+{
+    static const char* const levels[] = { "off", "lvl 2" };
+    for (int privacy = 0; privacy < 2; privacy++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 23 + privacy);
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Privacy", levels[privacy] } });
+        tFeed gcs = { 0, 0, 115200, 100, 20 }, fc = { 1, 1, 115200, 100, 20 };
+        feeds = { &gcs, &fc };
+        for (int i = 0; i < 4; i++) {
+            tTake at_fc(1, &gcs), at_gcs(0, &fc);
+            set_path(200);
+            run_ms(3000 + 4000 * i);
+            set_path(80);
+            run_ms(3000);
+            at_fc.Do(); at_gcs.Do();
+            char s[100];
+            snprintf(s, sizeof(s), "privacy %s, %d s without a link: at most %.0f ms old from ground, %.0f to it", levels[privacy], 3 + 4 * i, at_fc.late_max / 1e6, at_gcs.late_max / 1e6);
+            check(std::max(at_fc.late_max, at_gcs.late_max) < 2000 * MS && at_fc.got > 200 && at_gcs.got > 200, s);
+        }
+        set_path(200);
+        gcs.bytes_per_s = 1000; // more than the queues hold
+        run_ms(5000);
+        feeds.clear();
+        run_ms(1100);
+        check(has(type(0, "+++", 1500), "OK"), "without a link, after much data: +++ opens the command line");
+    }
+}
+
+
+// how long a receiver takes to be back after 3 s out of range: 12 times, each at another point of the hops
+static void back_times(const char* what, int ms_max)
+{
+    int sum = 0, most = 0, num = 0;
+    for (int i = 0; i < 12; i++) {
+        W.path_db[0][1] = W.path_db[1][0] = 200;
+        run_ms(3000 + 137 * i);
+        W.path_db[0][1] = W.path_db[1][0] = 80;
+        int ms = run_until_true(30000, all_up);
+        if (ms < 0) ms = 30000;
+        sum += ms; num++;
+        most = std::max(most, ms);
+    }
+    char s[100];
+    snprintf(s, sizeof(s), "%s: back after %d ms on average, %d at most", what, sum / num, most);
+    check(most <= ms_max, s);
+}
+
+
+template <int NUM> static void s_back(void)
+{
+    static const char* const names[] = { "", "1", "2" };
+    static const char* const schemes[] = { "single", "dual redund", "dual bonded" };
+    static const char* const levels[] = { "off", "lvl 1" };
+    for (int privacy = 0; privacy < 2; privacy++) {
+        for (int i = 0; i < 4 - NUM; i++) {
+            for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+            world_init(NUM, 80 + i);
+            bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", names[NUM] }, { "Radio Scheme", schemes[i] }, { "Privacy", levels[privacy] } });
+            char s[80];
+            snprintf(s, sizeof(s), "%d receivers, %s, privacy %s", NUM, schemes[i], levels[privacy]);
+            back_times(s, 1500);
+        }
+    }
+}
+
+
+static void s_restart(void) // the power of either end goes and comes back
+{
+    world_init(1, 22);
+    bind_all({ { "Bind Phrase", "simula" }, { "Privacy", "lvl 3" } });
+    for (int i = 0; i < 6; i++) {
+        int n = i & 1;
+        power_off(n);
+        run_ms((i < 4) ? 300 : 5000);
+        power_on(n);
+        check_ms(run_until_true(15000, all_up), 15000, (n) ? "the receiver restarted, connected" : "the ground radio restarted, connected");
+        data_both_ways(400, 800, 3, "data");
+    }
+}
+
+
+template <int LEVEL> static void s_privacy(void)
+{
+    static const char* const names[] = { "off", "lvl 1", "lvl 2", "lvl 3" };
+    world_init(1, 30 + LEVEL);
+    bind_all({ { "Bind Phrase", "simula" }, { "Privacy", names[LEVEL] } });
+    set_loss(0.1);
+    data_both_ways(500, 1000, 10, names[LEVEL]);
+}
+
+
+static void s_auto(void) // Mode = Auto goes down the ladder as the signal fades, and up again
+{
+    world_init(1, 40);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Auto" } });
+    tFeed gcs = { 0, 0, 115200, 200, 40 }, fc = { 1, 1, 115200, 300, 60 };
+    feeds = { &gcs, &fc };
+    tTake at_fc(1, &gcs), at_gcs(0, &fc);
+
+    int64_t down_ms = 0;
+    int lowest = -1, modes = 0, last = -1;
+    for (int db = 90; db <= 128; db++) {
+        set_path(db);
+        for (int i = 0; i < 20; i++) {
+            run_ms(100);
+            if (!get(0, "connected")) down_ms += 100;
+            int mode = get(0, "mode");
+            if (mode != last) { printf("       %3d dB: mode %d\n", db, mode); last = mode; modes++; }
+        }
+        if (get(0, "connected")) lowest = db;
+    }
+    printf("       the link held to %d dB, %d ms without it on the way\n", lowest, (int)down_ms);
+    check(modes >= 2, "it changed the mode");
+    check(lowest >= 119, "it got about as far as Long does");
+    for (int db = 128; db >= 80; db--) {
+        set_path(db);
+        for (int i = 0; i < 20; i++) {
+            run_ms(100);
+            int mode = get(0, "mode");
+            if (mode != last) { printf("       %3d dB: mode %d\n", db, mode); last = mode; }
+        }
+    }
+    check_ms(run_until_true(60000, all_up), 60000, "back in range");
+    run_ms(10000);
+    for (auto f : feeds) f->bytes_per_s = 0;
+    run_ms(3000);
+    feeds.clear();
+    at_fc.Do(); at_gcs.Do();
+    printf("       lost from ground:%s; to it:%s\n", at_fc.gaps.c_str(), at_gcs.gaps.c_str());
+    check(!at_fc.spoiled && !at_gcs.spoiled && at_fc.gap_num == 1 && at_gcs.gap_num == 1, "once, out of range: the changes of the mode lost nothing");
+    data_both_ways(500, 1000, 5, "data");
+}
+
+
+// near and far in turn, with frames lost: every change of the mode is agreed on, and no data is lost with it
+template <int LOSS> static void s_auto_steps(void)
+{
+    world_init(1, 41 + LOSS);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Auto" } });
+    tFeed gcs = { 0, 0, 115200, 200, 40 }, fc = { 1, 1, 115200, 300, 60 };
+    feeds = { &gcs, &fc };
+    tTake at_fc(1, &gcs), at_gcs(0, &fc);
+    int last = get(0, "mode"), modes = 0, away_ms = 0, away_most = 0, away = 0;
+    for (int k = 0; k < 36000; k++) {
+        int s = (k / 100) % 180; // up in 20 s, there for 70 s, down in 20 s, there for 70 s
+        set_path((s < 20) ? 70 + 2 * s : (s < 90) ? 112 : (s < 110) ? 112 - 2 * (s - 90) : 70);
+        set_loss((s < 90) ? LOSS / 100.0 : 0.02); // with more the link is not good enough to go up
+        run_ms(10);
+        if (!get(0, "connected") || !get(1, "connected")) { away_ms += 10; away += 10; away_most = std::max(away_most, away); continue; }
+        away = 0;
+        if (get(0, "mode") != last) modes++;
+        last = get(0, "mode");
+    }
+    printf("       %d changes of the mode, %d ms without a link on average, %d at most\n", modes, away_ms / std::max(modes, 1), away_most);
+    check(modes >= 6, "it changes the mode");
+    check(away_most < 1500, "each time the link is back soon");
+    for (auto f : feeds) f->bytes_per_s = 0;
+    run_ms(5000);
+    feeds.clear();
+    at_fc.Whole("from ground"); at_gcs.Whole("to ground");
+}
+
+
+template <int NUM> static void s_receivers(void) // several receivers; one goes away and comes back
+{
+    static const char* const names[] = { "", "1", "2", "3", "4" };
+    world_init(NUM, 50 + NUM);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", names[NUM] } });
+    printf("       a cycle of %d ms\n", get(0, "cycle_ms"));
+    data_both_ways(200, 200, 10, "data");
+    set_loss(0.1);
+    data_both_ways(150, 150, 15, "one of 10 frames lost");
+    set_loss(0);
+
+    power_off(NUM);
+    check_ms(run_until_true(5000, [] { return !get(0, "slot", NUM - 1); }), 5000, "the last one is off, the ground radio says so");
+    bool others = true;
+    for (int n = 1; n < NUM; n++) if (!get(0, "slot", n - 1) || !get(n, "connected")) others = false;
+    check(others, "the others stay connected");
+    run_ms(3000);
+    power_on(NUM);
+    check_ms(run_until_true(20000, all_up), 20000, "it is back");
+    data_both_ways(200, 200, 5, "data");
+}
+
+
+static void s_receivers_far(void) // one of them is far away: what goes to all waits for it, not for ever
+{
+    world_init(3, 60);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", "3" } });
+    for (int i = 0; i < 4; i++) {
+        W.path_db[0][2] = W.path_db[2][0] = (i & 1) ? 70 : 200;
+        run_ms(4000);
+        check(get(0, "slot", 0) && get(0, "slot", 2), "the near ones are connected");
+        check(get(0, "slot", 1) == (i & 1), (i & 1) ? "the far one is back" : "the far one is lost");
+        if (i & 1) data_both_ways(150, 150, 5, "data");
+    }
+}
+
+
+static void s_bonded(void) // two lanes; then one antenna, one channel is bad
+{
+    world_init(1, 70);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Radio Scheme", "dual bonded" } });
+    check(get(0, "lanes") == 2, "two lanes");
+    int up, down;
+    data_most(10, &up, &down);
+    printf("       at most %d bytes/s to the receiver and %d from it at once\n", up, down);
+    data_both_ways(up / 3, down / 3, 10, "a third of it");
+    set_loss(0.1);
+    data_both_ways(up / 5, down / 5, 15, "one of 10 frames lost");
+    set_loss(0);
+    for (int radio = 0; radio < 2; radio++) {
+        W.antenna_db[1][radio] = 60;
+        run_ms(8000);
+        check(get(0, "connected") && get(1, "connected"), (radio) ? "the receiver's second antenna is off: connected" : "the receiver's first antenna is off: connected");
+        check(get(0, "lanes") == 1, "one frame on both radios");
+        data_both_ways(200, 200, 5, "data");
+        W.antenna_db[1][radio] = 0;
+        check_ms(run_until_true(30000, [] { return get(0, "lanes") == 2; }), 30000, "the antenna is back, two lanes");
+        data_both_ways(up / 3, down / 3, 5, "data");
+    }
+}
+
+
+static void s_bonded_turbo(void) // the shortest cycle
+{
+    world_init(1, 77);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Turbo" } });
+    check(get(0, "lanes") == 2, "two lanes");
+    data_both_ways(2000, 2000, 10, "data");
+    set_loss(0.1);
+    data_both_ways(2000, 2000, 20, "one of 10 frames lost");
+}
+
+
+static void s_redundant(void) // the same frame on two channels
+{
+    world_init(1, 71);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Radio Scheme", "dual redund" } });
+    check(get(0, "scheme") == 2, "dual redundant");
+    data_both_ways(400, 800, 5, "data");
+    set_loss(0.3);
+    data_both_ways(300, 500, 15, "three of 10 frames lost");
+    set_loss(0);
+    W.antenna_db[1][0] = 60;
+    data_both_ways(300, 500, 10, "the receiver's first antenna is off");
+    W.antenna_db[1][0] = 0;
+    W.antenna_db[0][1] = 60;
+    data_both_ways(300, 500, 10, "the ground radio's second antenna is off");
+}
+
+
+static void s_wifi(void) // three access points beside the ground radio, on the air a third of the time
+{
+    world_init(1, 72);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
+    set_path(105);
+    W.jammer = { { 0, 2402, 2422, -70, 30 * MS, 10 * MS }, { 0, 2427, 2447, -65, 23 * MS, 8 * MS }, { 0, 2452, 2472, -75, 37 * MS, 12 * MS } };
+    run_ms(5000);
+    check(all_up(), "connected");
+    data_both_ways(200, 300, 20, "data");
+}
+
+
+static void s_europe(void) // listen before talk: frames are held back, none is lost
+{
+    world_init(1, 73);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Region", "EU" } });
+    data_both_ways(300, 400, 10, "data");
+    W.jammer = { { -1, 2427, 2447, -60, 23 * MS, 8 * MS } };
+    run_ms(2000);
+    check(all_up(), "a busy channel: connected");
+    data_both_ways(200, 300, 15, "data");
+}
+
+
+static void s_clocks(void) // the crystals at their worst, and a pause without a frame
+{
+    world_init(1, 74);
+    W.node[0].host.drift = 40e-6;
+    W.node[1].host.drift = -40e-6;
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Turbo" } });
+    data_both_ways(400, 800, 10, "80 ppm apart");
+    for (int i = 0; i < 5; i++) {
+        set_path(200);
+        run_ms(300 + 100 * i);
+        set_path(70);
+        run_ms(500);
+    }
+    check_ms(run_until_true(5000, all_up), 5000, "after short pauses connected");
+    data_both_ways(400, 800, 5, "data");
+}
+
+
+static void s_settings(void) // changed over the air, from the ground radio's command line
+{
+    world_init(1, 75);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
+    run_ms(1100);
+    check(has(type(0, "+++", 1500), "OK"), "+++ opens the command line");
+    check(has(type(0, "p mode = medium;", 500), "Mode"), "mode");
+    check(has(type(0, "p rx_ser_link_mode = mavlink;", 500), "mavlink"), "the receiver's serial link mode");
+    type(0, "pstore;", 1000);
+    check_ms(run_until_true(15000, [] { return all_up() && get(0, "mode") == 1 && get(1, "mode") == 1; }), 15000, "both restarted in Medium");
+    run_ms(1100);
+    check(has(type(0, "+++", 1500), "OK"), "+++ again");
+    std::string s = type(0, "pl rx;", 2000);
+    check(has(s, "Rx Ser Link Mode = mavlink"), "the receiver has stored it");
+    s = type(0, "stats;", 3000);
+    check(s.size() > 50, "stats");
+}
+
+
+static void s_silent(void) // Tx Downlink = off: the receiver takes what comes and never sends
+{
+    static const char* const levels[] = { "off", "lvl 2" };
+    for (int privacy = 0; privacy < 2; privacy++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 76 + privacy);
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Privacy", levels[privacy] } });
+        set(0, { { "Tx Downlink", "off" } });
+        run_ms(5000);
+        int sent = W.node[1].sent;
+        for (int i = 0; i < 2; i++) {
+            check(get(1, "connected"), "the receiver has a link");
+            tFeed gcs = { 0, 0, 115200, 400, 40 };
+            tTake at_fc(1, &gcs);
+            feeds = { &gcs };
+            run_ms(5000);
+            gcs.bytes_per_s = 0;
+            run_ms(500);
+            feeds.clear();
+            at_fc.Whole("data");
+            power_off(1); // it comes back without having heard of the ground radio's setting
+            power_on(1);
+            check_ms(run_until_true(5000, [] { return get(1, "connected"); }), 5000, "the receiver restarted, connected");
+        }
+        check(W.node[1].sent == sent, "it never sends");
+    }
+}
+
+
+static void s_stranger(void) // the receiver of another ground radio, with the same Bind Phrase, does not disturb
+{
+    static const char* const levels[] = { "off", "lvl 1", "lvl 2", "lvl 3" };
+    for (int privacy = 1; privacy < 4; privacy++) {
+        for (int n = 0; n < 3; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(2, 78 + privacy);
+        W.num = 2;
+        bind_all({ { "Bind Phrase", "simula" }, { "Privacy", levels[privacy] } });
+        W.node[2].host.nvs_len = W.node[1].host.nvs_len; // it goes to another plane, and the ground radio starts afresh
+        memcpy(W.node[2].host.nvs, W.node[1].host.nvs, sizeof(W.node[1].host.nvs));
+        for (int n = 0; n < 2; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        bind_all({ { "Bind Phrase", "simula" }, { "Privacy", levels[privacy] } });
+
+        W.num = 3;
+        int sent = W.node[2].sent;
+        power_on(2);
+        run_ms(5000);
+        data_both_ways(400, 800, 10, "the other one is on", 1);
+        check(get(0, "connected") && get(1, "connected"), "connected all the time");
+        printf("       the other one: %s, %d frames sent\n", get(2, "connected") ? "connected" : "no link", W.node[2].sent - sent);
+        if (privacy > 1) check(!get(2, "connected") && W.node[2].sent == sent, "it stays silent");
+    }
+}
+
+
+static void s_restart2(void) // with several receivers the ground radio's frames go on while one still has the old keys
+{
+    static const char* const levels[] = { "off", "lvl 1", "lvl 2" };
+    for (int privacy = 0; privacy < 3; privacy++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(2, 90 + privacy);
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", "2" }, { "Privacy", levels[privacy] } });
+        for (int k = 0; k < 3; k++) {
+            int sum = 0, most = 0;
+            for (int i = 0; i < 6; i++) {
+                power_off(k);
+                run_ms(300 + 517 * i);
+                power_on(k);
+                run_ms(50);
+                int ms = run_until_true(20000, all_up);
+                if (ms < 0) ms = 20000;
+                sum += ms; most = std::max(most, ms);
+                run_ms(1500);
+            }
+            char s[120];
+            snprintf(s, sizeof(s), "privacy %s, %s restarted: all back after %d ms on average, %d at most", levels[privacy],
+                     (k) ? (k == 1) ? "receiver 1" : "receiver 2" : "the ground radio", sum / 6, most);
+            check(most <= 3000, s);
+            data_both_ways(200, 200, 3, "data");
+        }
+    }
+}
+
+
+static const struct { const char* name; void (*run)(void); } scenarios[] = {
+    { "defaults", s_defaults }, { "bind", s_bind },
+    { "fast", s_mode<0> }, { "medium", s_mode<1> }, { "long", s_mode<2> }, { "turbo", s_mode<3> },
+    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "clocks", s_clocks },
+    { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> },
+    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "settings", s_settings },
+    { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
+    { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
+};
+
+
+int main(int argc, char** argv)
+{
+    if (argc < 3) { for (auto& s : scenarios) printf("%s\n", s.name); return 0; }
+    lib_dir = argv[1];
+    for (auto& s : scenarios) {
+        if (strcmp(s.name, argv[2])) continue;
+        s.run();
+        printf("%s: %s, %.0f s simulated, %d frames sent, %d spoiled\n", s.name, (failures) ? "FAILED" : "ok", W.now / 1e9, W.sent, W.spoiled);
+        fflush(stdout);
+        _exit(failures != 0); // the radios' own objects are not taken apart
+    }
+    printf("no scenario %s\n", argv[2]);
+    return 1;
+}

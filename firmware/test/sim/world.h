@@ -1,0 +1,474 @@
+//*******************************************************
+// Copyright (c) TetherLRS project
+// GPL3
+// https://www.gnu.org/licenses/gpl-3.0.html
+//*******************************************************
+// Link simulation: the radios' power switches, the air between them, and what is on their serial ports
+//*******************************************************
+// Each radio is its own copy of the library made of node.cpp, so it has its own globals, and runs as a coroutine. The one
+// furthest behind in time runs, until it is a little ahead of the next: what one hears is always decided already.
+#ifndef WORLD_H
+#define WORLD_H
+#pragma once
+
+
+#include <dlfcn.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ucontext.h>
+#include <unistd.h>
+#include <algorithm>
+#include <deque>
+#include <string>
+#include <vector>
+#include "sim.h"
+
+
+#define SIM_NODES       5 // a ground radio and four receivers
+#define SIM_AHEAD_NS    50000
+#define SIM_STACK       (512 * 1024)
+
+#define NOISE_DBM       -102.5f // in the bandwidth of LoRa, with the receiver's own
+
+
+static const int64_t MS = 1000000;
+
+static const bool trace = getenv("SIM_TRACE"); // every frame, and what each radio listens for
+
+static std::string lib_dir = ".";
+static int failures;
+
+
+
+//-------------------------------------------------------
+// Random numbers, the same in each run
+//-------------------------------------------------------
+
+static uint64_t rng = 1;
+
+static uint32_t rnd(void) // xorshift
+{
+    rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+    return rng >> 16;
+}
+
+static double rnd1(void) { return rnd() / 4294967296.0; }
+
+
+//-------------------------------------------------------
+// World
+//-------------------------------------------------------
+
+struct tOutByte { int64_t t; uint32_t baud; uint8_t c; };
+
+struct tNode
+{
+    tSimHost host; // the first: the callbacks get it
+    bool on;
+    bool is_tx;
+    void* lib;
+    const tSimNode* fn;
+    ucontext_t ctx;
+    std::vector<char> stack;
+    int starts;
+    int sent; // frames
+    std::vector<tSimByte> in;
+    int64_t in_free; // the line has room for the next byte
+    std::vector<tOutByte> out;
+};
+
+struct tJammer
+{
+    int node; // whom it reaches, -1: all
+    double mhz1, mhz2;
+    float dbm; // as received
+    int64_t period, on; // ns
+};
+
+struct tWorld
+{
+    int64_t now;
+    int num;
+    tNode node[SIM_NODES];
+    ucontext_t ctx;
+    std::deque<tSimFrame> air;
+    int air_num;
+
+    // the way between two radios
+    float path_db[SIM_NODES][SIM_NODES];
+    float antenna_db[SIM_NODES][SIM_RADIO_NUM]; // what a bad antenna loses
+    float loss[SIM_NODES][SIM_NODES]; // frames lost for no reason, 0 .. 1
+    std::vector<tJammer> jammer;
+
+    int sent, heard, spoiled, collided;
+};
+
+static tWorld W;
+
+
+static float air_dbm(const tSimFrame* f, int node, int radio)
+{
+    return f->dbm - W.path_db[f->node][node] - W.antenna_db[f->node][f->radio] - W.antenna_db[node][radio];
+}
+
+
+static float snr_needed(uint8_t sf) { return (sf == SIM_FLRC) ? -1.5f : -2.5f * (sf - 4); }
+
+
+static bool jams(const tJammer* j, int node, double hz, int64_t t0, int64_t t1)
+{
+    if ((j->node >= 0 && j->node != node) || hz < j->mhz1 * 1e6 || hz > j->mhz2 * 1e6) return false;
+    return (t0 % j->period < j->on) || (t0 / j->period != t1 / j->period);
+}
+
+
+static float noise_dbm(int node, double hz, int64_t t0, int64_t t1)
+{
+    double mw = pow(10, NOISE_DBM / 10);
+    for (auto& j : W.jammer) if (jams(&j, node, hz, t0, t1)) mw += pow(10, j.dbm / 10);
+    return 10 * log10(mw);
+}
+
+
+// the frame the radio is locked on: the first one it could catch
+static const tSimFrame* air_locked(int node, int radio, int64_t now, const tSimListen* l, bool ended)
+{
+    const tSimFrame* first = nullptr;
+    for (auto& f : W.air) {
+        if ((ended) ? f.t1 != now : f.t1 <= now) continue;
+        if (f.node == node || f.sf != l->sf || f.sync != l->sync || f.fixed_len != l->fixed_len || fabs(f.hz - l->hz) > 100e3) continue;
+        if (l->since > f.t0 + f.preamble / 2) continue;
+        if (air_dbm(&f, node, radio) < NOISE_DBM + snr_needed(f.sf) - 4) continue;
+        if (!first || f.t0 < first->t0) first = &f;
+    }
+    return first;
+}
+
+
+//-- the callbacks
+
+static void w_yield(tSimHost* h) { swapcontext(&W.node[h->node].ctx, &W.ctx); }
+
+static void w_air_send(tSimHost* h, const tSimFrame* f)
+{
+    W.sent++;
+    W.node[f->node].sent++;
+    if (trace) printf("%10.3f  %d.%d sends %3d bytes, %.1f MHz, SF%d, %.0f dBm, %.2f ms\n", f->t0 / 1e6, f->node, f->radio, f->len, f->hz / 1e6, f->sf, f->dbm, (f->t1 - f->t0) / 1e6);
+    W.air.push_back(*f);
+    while (W.air.front().t1 < W.now - 1000 * MS) W.air.pop_front();
+    W.air_num++;
+    for (int i = 0; i < W.num; i++) W.node[i].host.air_num = W.air_num;
+}
+
+static int64_t w_air_next(tSimHost* h, int radio, const tSimListen* l)
+{
+    if (trace && l->since > h->now) printf("%10.3f  %d.%d listens at %.1f MHz, SF%d, fixed %d\n", h->now / 1e6, h->node, radio, l->hz / 1e6, l->sf, l->fixed_len);
+    const tSimFrame* f = air_locked(h->node, radio, h->now, l, false);
+    return (f) ? f->t1 : INT64_MAX;
+}
+
+static bool w_air_heard(tSimHost* h, int radio, const tSimListen* l, int64_t end, tSimHeard* to)
+{
+    const tSimFrame* f = air_locked(h->node, radio, end, l, true);
+    if (!f) return false;
+
+    float dbm = air_dbm(f, h->node, radio);
+    float noise = noise_dbm(h->node, f->hz, f->t0, f->t1);
+    double margin = dbm - noise - snr_needed(f->sf);
+    bool bad = (rnd1() < 1 / (1 + exp(2.5 * margin))) || (rnd1() < W.loss[f->node][h->node]);
+
+    for (auto& o : W.air) {
+        if (&o == f || o.t1 <= f->t0 || o.t0 >= f->t1) continue;
+        bool own = (o.node == h->node); // its other radio sends right beside this one
+        if (own || (fabs(o.hz - f->hz) < 500e3 && air_dbm(&o, h->node, radio) > dbm - 6)) { W.collided++; bad = true; }
+    }
+
+    if (trace) printf("%10.3f  %d.%d heard %d: %s, %.0f dBm over %.0f\n", end / 1e6, h->node, radio, f->node, (bad) ? "spoiled" : "whole", dbm, noise);
+    to->rssi = std::min(dbm, -5.0f);
+    to->snr = std::min(dbm - noise, 12.0f);
+    to->len = f->len;
+    memcpy(to->data, f->data, f->len);
+    if (!bad) { W.heard++; return true; }
+
+    W.spoiled++;
+    if (rnd() & 1) return false; // not even its header
+    for (int i = 0; i < 3; i++) to->data[rnd() % f->len] ^= 1 + rnd() % 255;
+    return true;
+}
+
+static float w_air_rssi(tSimHost* h, int radio, double hz)
+{
+    double mw = pow(10, noise_dbm(h->node, hz, h->now, h->now) / 10);
+    for (auto& f : W.air) {
+        if (f.node == h->node || f.t0 > h->now || f.t1 < h->now || fabs(f.hz - hz) > 500e3) continue;
+        mw += pow(10, air_dbm(&f, h->node, radio) / 10);
+    }
+    return 10 * log10(mw);
+}
+
+static uint32_t w_random(tSimHost*) { return rnd(); }
+
+static bool w_uart_in(tSimHost* h, uint32_t i, tSimByte* b)
+{
+    auto& in = W.node[h->node].in;
+    if (i >= in.size()) return false;
+    *b = in[i];
+    return true;
+}
+
+static void w_uart_out(tSimHost* h, uint8_t c, int64_t t, uint32_t baud) { W.node[h->node].out.push_back({ t, baud, c }); }
+
+static void w_fail(tSimHost* h, const char* what)
+{
+    printf("  FAILED: radio %d at %.3f s: %s\n", h->node, h->now / 1e9, what);
+    if (++failures > 20) exit(1);
+}
+
+
+//-------------------------------------------------------
+// Power switches
+//-------------------------------------------------------
+
+static void node_main(int n)
+{
+    tNode* node = &W.node[n];
+    node->fn->start(&node->host);
+    for (;;) node->fn->loop();
+}
+
+
+static void node_unload(int n)
+{
+    dlclose(W.node[n].lib);
+    W.node[n].on = false;
+}
+
+
+static void node_load(int n, int reset_reason)
+{
+    tNode* node = &W.node[n];
+    // a library is loaded once by its name, so each start has a copy
+    static int copies;
+    char from[300], to[300], cmd[700];
+    snprintf(from, sizeof(from), "%s/%s.so", lib_dir.c_str(), (node->is_tx) ? "tx" : "rx");
+    snprintf(to, sizeof(to), "%s/run-%d-%d.so", lib_dir.c_str(), getpid(), copies++);
+    snprintf(cmd, sizeof(cmd), "cp %s %s", from, to);
+    if (system(cmd)) { printf("no %s\n", from); exit(1); }
+    node->lib = dlopen(to, RTLD_NOW | RTLD_LOCAL);
+    unlink(to);
+    if (!node->lib) { printf("%s\n", dlerror()); exit(1); }
+    node->fn = ((tSimNodeEntry)dlsym(node->lib, "sim_node"))();
+
+    tSimHost* h = &node->host;
+    h->now = h->boot = std::max(W.now, h->now);
+    h->reset_reason = reset_reason;
+    h->restart = false;
+    h->air_num = W.air_num;
+
+    node->stack.resize(SIM_STACK);
+    getcontext(&node->ctx);
+    node->ctx.uc_stack.ss_sp = node->stack.data();
+    node->ctx.uc_stack.ss_size = SIM_STACK;
+    node->ctx.uc_link = nullptr;
+    makecontext(&node->ctx, (void (*)(void))node_main, 1, n);
+    node->on = true;
+    node->starts++;
+}
+
+
+static void power_on(int n)
+{
+    if (W.node[n].on) return;
+    W.node[n].host.rtc_valid = false;
+    node_load(n, 1); // ESP_RST_POWERON
+}
+
+
+static void power_off(int n) { if (W.node[n].on) node_unload(n); }
+
+
+static void world_init(int receivers, uint64_t seed)
+{
+    rng = seed * 0x9E3779B97F4A7C15ULL + 1;
+    for (int i = 0; i < 10; i++) rnd();
+    W.num = 1 + receivers;
+    for (int n = 0; n < W.num; n++) {
+        tNode* node = &W.node[n];
+        node->is_tx = (n == 0);
+        tSimHost* h = &node->host;
+        h->node = n;
+        h->drift = (rnd1() - 0.5) * 40e-6; // 20 ppm either way
+        for (int i = 0; i < 6; i++) h->mac[i] = rnd();
+        h->yield = w_yield; h->air_send = w_air_send; h->air_next = w_air_next; h->air_heard = w_air_heard;
+        h->air_rssi = w_air_rssi; h->random = w_random; h->uart_in = w_uart_in; h->uart_out = w_uart_out; h->fail = w_fail;
+        for (int m = 0; m < SIM_NODES; m++) W.path_db[n][m] = W.path_db[m][n] = 70;
+    }
+}
+
+
+//-------------------------------------------------------
+// Serial data
+//-------------------------------------------------------
+// A byte's upper bits say whose it is, the lower ones follow from its number: what is lost, doubled or out of order shows
+
+static uint8_t data_byte(uint8_t tag, uint32_t n) { uint32_t x = n * 2654435761u; x = (x ^ (x >> 15)) * 0x85EBCA6Bu; return (tag << 6) | (x >> 26); }
+
+
+struct tFeed // a device that sends
+{
+    int node;
+    uint8_t tag;
+    uint32_t baud;
+    uint32_t bytes_per_s; // 0: off
+    uint32_t burst; // bytes at once
+    int64_t next;
+    std::vector<int64_t> sent; // when each byte was
+
+    void Until(int64_t t)
+    {
+        if (!bytes_per_s) return;
+        if (next < W.now) next = W.now;
+        for (; next < t; next += 1000000000LL * burst / bytes_per_s) {
+            tNode* node_ = &W.node[node];
+            int64_t at = std::max(next, node_->in_free);
+            for (uint32_t i = 0; i < burst; i++) {
+                node_->in.push_back({ at, baud, data_byte(tag, sent.size()) });
+                sent.push_back(at);
+                at += 10000000000LL / baud;
+            }
+            node_->in_free = at;
+        }
+    }
+};
+
+static std::vector<tFeed*> feeds;
+
+
+struct tTake // the device at the other end; counts from its making on
+{
+    int node;
+    tFeed* from;
+    size_t pos; // in the node's output
+    uint32_t first; // of the feed's bytes
+    uint32_t got = 0, lost = 0, spoiled = 0; // spoiled: not in the feed, or too late
+    int64_t late_sum = 0, late_max = 0;
+    std::string gaps; // where
+    int gap_num = 0;
+
+    tTake(int _node, tFeed* _from) : node(_node), from(_from), pos(W.node[_node].out.size()), first(_from->sent.size()) {}
+
+    void Do(void)
+    {
+        std::vector<tOutByte> in;
+        for (auto& out = W.node[node].out; pos < out.size(); pos++) if (out[pos].c >> 6 == from->tag) in.push_back(out[pos]);
+
+        std::vector<int64_t> lates;
+        uint32_t n = first + got + lost;
+        size_t whole = 0; // bytes since the last gap
+        for (size_t i = 0; i < in.size(); i++) {
+            if (n >= from->sent.size() || in[i].c != Byte(n)) { // eight that follow each other tell where it goes on
+                uint32_t skip = 1;
+                for (; n + skip < from->sent.size(); skip++) {
+                    size_t k = 0;
+                    while (k < 8 && i + k < in.size() && n + skip + k < from->sent.size() && in[i + k].c == Byte(n + skip + k)) k++;
+                    if (k == 8 || (k && i + k == in.size())) break;
+                }
+                if (n + skip >= from->sent.size()) { spoiled++; continue; }
+                char s[40];
+                snprintf(s, sizeof(s), " %u at %.0f ms", skip, in[i].t / 1e6);
+                gaps += s;
+                gap_num++;
+                lost += skip;
+                n += skip;
+                // one after the gap can have looked like the next one before it
+                for (size_t k = 1; k <= whole && in[i - k].c == Byte(n - k); k++) lates[lates.size() - k] = in[i - k].t - from->sent[n - k];
+                whole = 0;
+            }
+            lates.push_back(in[i].t - from->sent[n++]);
+            whole++;
+            got++;
+        }
+        for (auto late : lates) { late_sum += late; late_max = std::max(late_max, late); }
+    }
+
+    uint8_t Byte(uint32_t n) { return data_byte(from->tag, n); }
+
+    // all of it, in order; false for any difference
+    bool Whole(const char* what)
+    {
+        Do();
+        uint32_t sent = from->sent.size() - first;
+        bool ok = (got == sent && !lost && !spoiled);
+        printf("  %-4s %s: %u of %u bytes, %.0f ms late, %.0f at most\n", (ok) ? "ok" : "BAD", what, got, sent,
+               (got) ? late_sum / 1e6 / got : 0, late_max / 1e6);
+        if (lost || spoiled) printf("       lost:%s; %u spoiled\n", gaps.c_str(), spoiled);
+        if (!ok) failures++;
+        return ok;
+    }
+};
+
+
+//-------------------------------------------------------
+// Time
+//-------------------------------------------------------
+
+static void run_until(int64_t t)
+{
+    for (;;) {
+        int first = -1;
+        int64_t next = t;
+        for (int n = 0; n < W.num; n++) {
+            if (!W.node[n].on) continue;
+            int64_t now = W.node[n].host.now;
+            if (first < 0 || now < W.node[first].host.now) {
+                if (first >= 0) next = std::min(next, W.node[first].host.now);
+                first = n;
+            } else {
+                next = std::min(next, now);
+            }
+        }
+        if (first < 0 || W.node[first].host.now >= t) break;
+        tNode* node = &W.node[first];
+        W.now = node->host.now;
+        node->host.limit = std::min(next + SIM_AHEAD_NS, t);
+        swapcontext(&W.ctx, &node->ctx);
+        if (node->host.restart) {
+            node->fn->rtc_save();
+            node->host.rtc_valid = true;
+            node_unload(first);
+            node_load(first, 3); // ESP_RST_SW
+        }
+    }
+    W.now = t;
+}
+
+
+static void run_ms(int64_t ms)
+{
+    int64_t end = W.now + ms * MS;
+    while (W.now < end) {
+        int64_t t = std::min(end, W.now + 20 * MS);
+        for (auto f : feeds) f->Until(t);
+        run_until(t);
+    }
+}
+
+
+static int get(int n, const char* what, int i = 0) { return W.node[n].fn->get(what, i); }
+
+
+// runs until it is so, at most that long; how long it took in ms, or -1
+template <class F> static int run_until_true(int ms, F is)
+{
+    int64_t start = W.now;
+    while (!is()) {
+        if (W.now - start >= ms * MS) return -1;
+        run_ms(10);
+    }
+    return (W.now - start) / MS;
+}
+
+
+#endif // WORLD_H

@@ -28,6 +28,8 @@ jobs:
             firmware/src/modules/fastmavlink
       - name: Firmware host tests
         run: firmware/test/run_tests.sh
+      - name: Simulation of the link, both ends' firmware on a simulated air
+        run: SIM_JOBS=$(nproc) firmware/test/sim/run.sh
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
