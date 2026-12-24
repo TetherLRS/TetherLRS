@@ -6,11 +6,12 @@
   import ParamsPage from '$lib/components/ParamsPage.svelte';
   import LinkPage from '$lib/components/LinkPage.svelte';
   import FirmwarePage from '$lib/components/FirmwarePage.svelte';
+  import FlightsPage from '$lib/components/FlightsPage.svelte';
   import TerminalPage from '$lib/components/TerminalPage.svelte';
   import ReportPage from '$lib/components/ReportPage.svelte';
   import { note } from '$lib/journal';
 
-  const titles = { device: 'Device', params: 'Parameters', link: 'Link', terminal: 'Terminal', firmware: 'Firmware', report: 'Report a problem' };
+  const titles = { device: 'Device', params: 'Parameters', link: 'Link', flights: 'Flights', terminal: 'Terminal', firmware: 'Firmware', report: 'Report a problem' };
 </script>
 
 <svelte:window
@@ -32,6 +33,8 @@
         <ParamsPage />
       {:else if app.page === 'link'}
         <LinkPage />
+      {:else if app.page === 'flights'}
+        <FlightsPage />
       {:else if app.page === 'terminal'}
         <TerminalPage />
       {:else if app.page === 'firmware'}

@@ -1,0 +1,254 @@
+<script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+  import { app } from '$lib/app.svelte';
+  import { lengthText, lostSpans, rowAt, shownRows, timeMarks, timeText, type Flight } from '$lib/device/flights';
+  import { saveFile } from '$lib/save';
+  import FlightChart from './FlightChart.svelte';
+  import Hint from './Hint.svelte';
+  import Icon from './Icon.svelte';
+
+  // the flights the ground radio has written down, and one of them drawn
+  let picked = $state<number | undefined>();
+  let at = $state<number | undefined>(); // seconds, under the pointer
+
+  const list = $derived(app.flights.list);
+  const flight = $derived(list.find((f) => f.number === picked));
+  const record = $derived(picked === undefined ? undefined : app.flights.records[picked]);
+  const rows = $derived(record ? shownRows(record.rows) : []);
+  const span = $derived<[number, number]>([rows[0]?.s ?? 0, rows[rows.length - 1]?.s ?? 1]);
+  const lost = $derived(lostSpans(rows));
+  const atRow = $derived(at === undefined ? undefined : rowAt(rows, at));
+  const onat = (s: number | undefined) => (at = s);
+
+  async function show(number: number) {
+    picked = number;
+    at = undefined;
+    await app.loadFlight(number);
+  }
+
+  async function load() {
+    await app.loadFlights();
+    const next = list.find((f) => f.number === picked) ?? list[0];
+    if (next) await show(next.number);
+  }
+
+  onMount(load);
+  onDestroy(() => (app.flights.loading = undefined)); // what is on its way stops
+
+  const worst = (f: Flight) => `LQ ${f.lq} % · ${f.rssi} dBm`.replace('-', '−') + (f.losses ? ` · lost ${f.losses}×` : '');
+  const busy = $derived(app.state === 'busy');
+</script>
+
+<div class="page">
+  <section class="card list">
+    <header>
+      <h2>Flights<Hint text="The ground radio writes them down by itself, a line a second: signal, link quality, data, power. A flight begins when a receiver is connected and ends a minute after the link is lost. It has a number and no date, as the radio has no clock. Old flights make room for new ones." /></h2>
+      <button class="btn" onclick={load} disabled={busy} title="Ask the radio again"><Icon name="refresh" size={16} />Refresh</button>
+    </header>
+    {#if app.flights.why}
+      <p class="caption">{app.flights.why}</p>
+    {:else if !app.flights.asked}
+      <p class="caption">Asking the ground radio…</p>
+    {:else if !list.length}
+      <p class="caption">No flight yet. The next one is written down by itself, once a receiver was connected for 10 seconds.</p>
+    {:else}
+      <ul>
+        {#each list as f (f.number)}
+          <li>
+            <button class="item" class:selected={picked === f.number} onclick={() => show(f.number)}>
+              <span class="name">Flight {f.number}{#if f.now}<span class="now">now</span>{/if}</span>
+              <span class="length">{lengthText(f.seconds)}</span>
+              <span class="caption worst" title="The worst moment, both ways">{worst(f)}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+
+  {#if picked !== undefined}
+    <section class="card detail">
+      <header>
+        <h2>Flight {picked}</h2>
+        {#if atRow}
+          <span class="caption">{timeText(atRow.s)} · {atRow.mode}, {atRow.band}</span>
+        {:else if record && flight}
+          <span class="caption">{lengthText(flight.seconds)}, {flight.losses === 0 ? 'the link was never lost' : `the link was lost ${flight.losses === 1 ? 'once' : `${flight.losses} times`}`}</span>
+        {/if}
+        <button class="btn" onclick={() => record && saveFile(record.csv, `tetherlrs-flight-${picked}.csv`, 'text/csv')} disabled={!record}><Icon name="save" size={16} />Save as CSV</button>
+      </header>
+
+      {#if record && rows.length}
+        <FlightChart title="Signal" unit="dBm" {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.rssi }, { name: 'Aircraft', second: true, get: (r) => r.rxRssi }]} />
+        <FlightChart title="Link quality" unit="%" floor={0} ceil={100} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.lq }, { name: 'Aircraft', second: true, get: (r) => r.rxLq }]} />
+        <FlightChart title="Longest time without a frame" unit="ms" floor={0} least={200} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.gapMs }]} />
+        <FlightChart title="Data" unit="B/s" floor={0} least={200} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Down', get: (r) => r.down }, { name: 'Up', second: true, get: (r) => r.up }]} />
+        <FlightChart title="Transmit power" unit="dBm" least={10} {rows} {span} {lost} at={atRow} {onat} lines={[{ name: 'Ground', get: (r) => r.dbm }]} />
+        <div class="time caption">
+          <div>{#each timeMarks(span[0], span[1]) as t}<span style="left: {((t - span[0]) / Math.max(1, span[1] - span[0])) * 100}%">{timeText(t)}</span>{/each}</div>
+        </div>
+        {#if record.events.length}
+          <div class="events">
+            <h3>What happened</h3>
+            <table>
+              <tbody>
+                {#each record.events as e}
+                  <tr onpointerenter={() => (at = e.s)} onpointerleave={() => (at = undefined)}><td class="when">{timeText(e.s)}</td><td>{e.text}</td></tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      {:else if app.flights.failed === picked}
+        <p class="caption">It did not come whole. <button class="btn" onclick={() => show(picked!)}>Try again</button></p>
+      {:else}
+        <p class="caption">Reading the flight from the radio{flight && app.flights.lines ? `: ${Math.min(99, Math.round((app.flights.lines / (flight.seconds + (flight.now ? 0 : 60))) * 100))} %` : '…'}</p>
+        <progress max={flight ? flight.seconds + (flight.now ? 0 : 60) : 1} value={app.flights.lines ?? 0}></progress>
+      {/if}
+    </section>
+  {/if}
+</div>
+
+<style>
+  .page {
+    display: grid;
+    gap: var(--space-3);
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    padding-bottom: var(--space-6);
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-5) var(--space-5);
+  }
+  .list {
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-3);
+  }
+  @container content (min-width: 760px) {
+    .page {
+      grid-template-columns: 264px minmax(0, 1fr);
+    }
+    .list ul {
+      max-height: calc(100vh - 190px);
+    }
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 32px;
+  }
+  header h2 {
+    display: inline-flex;
+    align-items: center;
+  }
+  header .btn {
+    margin-left: auto;
+  }
+  .list header,
+  .list > p {
+    padding: 0 var(--space-2);
+  }
+  p {
+    margin: 0;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 216px;
+    overflow-y: auto;
+  }
+  .item {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    row-gap: 2px;
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    border: none;
+    border-radius: var(--r-control);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+  .item:hover {
+    background: var(--hover);
+  }
+  .item.selected {
+    background: var(--selected);
+  }
+  .item.selected::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 14px;
+    bottom: 14px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .now {
+    margin-left: var(--space-2);
+    padding: 0 6px;
+    border-radius: var(--r-control);
+    background: var(--ok-bg);
+    color: var(--ok);
+    font-size: 12px;
+  }
+  .length {
+    font-variant-numeric: tabular-nums;
+  }
+  .worst {
+    grid-column: 1 / -1;
+  }
+  .time {
+    padding-left: calc(64px + var(--space-3));
+    margin-top: calc(-1 * var(--space-2));
+  }
+  .time > div {
+    position: relative;
+    height: 16px;
+  }
+  .time span {
+    position: absolute;
+    transform: translateX(-50%);
+  }
+  .events {
+    border-top: 1px solid var(--stroke);
+    padding-top: var(--space-4);
+  }
+  h3 {
+    margin: 0 0 var(--space-2);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+  td {
+    padding: var(--space-1) var(--space-2);
+  }
+  tr:hover {
+    background: var(--hover);
+  }
+  .when {
+    width: 72px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  progress {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+</style>

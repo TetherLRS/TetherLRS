@@ -1,6 +1,8 @@
 // A pretend TetherLRS Tx (DAKEFPV 915 Pro as ground radio) behind a Web Serial style port. It answers like the
 // firmware's CLI (src/tx/cli.h), with the SiK-style escape, so the tool can be tried without hardware.
 
+import { demoFlight, demoFlights } from './demo-flights';
+
 const GUARD_MS = 1000;
 
 type Kind = 'list' | 'value' | 'phrase';
@@ -33,6 +35,7 @@ export class DemoSerialPort {
   private line = '';
   private statsTimer?: ReturnType<typeof setInterval>;
   private scanTimer?: ReturnType<typeof setInterval>;
+  private flightTimer?: ReturnType<typeof setTimeout>;
   private params: DemoParam[];
   private linkKey = false;
   private plan = { centre: 869525, span: 250, lbt: 1, dbm: 27 };
@@ -103,6 +106,7 @@ export class DemoSerialPort {
   async close(): Promise<void> {
     clearInterval(this.statsTimer);
     clearInterval(this.scanTimer);
+    clearTimeout(this.flightTimer);
     clearTimeout(this.plusTimer);
     try {
       this.out?.close();
@@ -178,6 +182,12 @@ export class DemoSerialPort {
     }
     if (this.scanTimer !== undefined) {
       this.scanEnd();
+      return;
+    }
+    if (this.flightTimer !== undefined) {
+      clearTimeout(this.flightTimer);
+      this.flightTimer = undefined;
+      this.putsn('  stopped');
       return;
     }
     if (ch !== '\r' && ch !== '\n' && ch !== ',' && ch !== ';') {
@@ -312,6 +322,16 @@ export class DemoSerialPort {
         this.scanLine(pass++);
         if (pass === 180) this.scanEnd();
       }, 330);
+    } else if (line === 'flights') {
+      for (const l of demoFlights()) this.putsn(l);
+    } else if (/^flight( \d+)?$/.test(line)) {
+      const lines = demoFlight(+(line.slice(7) || 3), 'DAKEFPV 900 MAX 1W TX');
+      const some = () => {
+        this.flightTimer = undefined;
+        for (const l of lines.splice(0, 60)) this.putsn(l); // as fast as 115200 baud
+        if (lines.length) this.flightTimer = setTimeout(some, 200);
+      };
+      some();
     } else if (line === 'exit' || line === 'ato') {
       this.putsn('  back to data');
       this.command = false;
@@ -320,7 +340,7 @@ export class DemoSerialPort {
     } else if (line === 'h' || line === 'help' || line === '?') {
       for (const l of ['  help, h, ?      -> this help page', '  v               -> print device and version', '  pl              -> list all parameters',
         '  p name          -> get parameter value', '  p name = value  -> set parameter value', '  pstore          -> store parameters',
-        '  log, log rx     -> what happened to this radio, to the receiver', '  scan            -> how loud it is on each channel, the link stops meanwhile', '  listfreqs       -> lists frequencies used in fhss scheme', '  ATI5, ATSn=v... -> SiK AT commands, RT... for the receiver']) this.putsn(l);
+        '  log, log rx     -> what happened to this radio, to the receiver', '  flights         -> the last flights, a line each', '  flight [number] -> how the link was in it, second by second (CSV)', '  scan            -> how loud it is on each channel, the link stops meanwhile', '  listfreqs       -> lists frequencies used in fhss scheme', '  ATI5, ATSn=v... -> SiK AT commands, RT... for the receiver']) this.putsn(l);
     } else if (/^linkkey\s*$/.test(line)) {
       this.putsn(this.linkKey ? '  link key: set' : '  link key: not set');
     } else if (/^linkkey\s*=/.test(line)) {

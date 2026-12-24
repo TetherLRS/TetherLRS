@@ -17,6 +17,7 @@ import {
   type Param,
   type ParamOptions,
 } from './cli-parse';
+import { parseFlight, parseFlights, type Flight, type FlightRecord } from './flights';
 import { parseScanLine, type ScanPass } from './scan';
 
 export const TX_BAUDS = [115200, 57600, 230400]; // the default first, then SiK's 57600
@@ -166,6 +167,41 @@ export class TxSession {
         await sleep(50);
       }
       return result ?? { ok: false, message: 'the ground radio does not answer' };
+    } finally {
+      off();
+      this.link.take();
+    }
+  }
+
+  // the flights the ground radio has written down; a text says why there are none
+  async flights(): Promise<Flight[] | string> {
+    return parseFlights(await this.command('flights', 700, 20000));
+  }
+
+  // one of them, second by second; it comes at the serial port's speed. undefined: it did not come whole, or was stopped
+  async flight(number: number, onLines: (lines: number) => void, stop: () => boolean): Promise<FlightRecord | undefined> {
+    let text = '';
+    let last = performance.now();
+    const off = this.link.onText((t) => {
+      text += t;
+      last = performance.now();
+    });
+    try {
+      this.link.take();
+      await this.link.write(`flight ${number}\r`);
+      while (this.link.isOpen && performance.now() - last < 3000) {
+        const tail = text.slice(-60);
+        if (/end, \d+ lines\r?\n/.test(tail) || /err: .*\n/.test(tail)) break;
+        if (stop()) {
+          await this.link.write('x'); // any character ends it
+          await this.link.waitQuiet(200, 1000);
+          return undefined;
+        }
+        onLines(text.split('\n').length);
+        await sleep(100);
+      }
+      const r = parseFlight(text);
+      return r?.whole ? r : undefined;
     } finally {
       off();
       this.link.take();

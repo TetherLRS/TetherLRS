@@ -5,6 +5,7 @@ import { TX_BAUDS, TxSession } from './device/tx';
 import { RX_BAUDS, RxSession } from './device/rx';
 import type { CustomPlan, DeviceVersion, Param, ParamOptions, RxInfo } from './device/cli-parse';
 import { runLoopback, type BenchmarkOptions, type BenchmarkProgress, type BenchmarkResult } from './device/benchmark';
+import type { Flight, FlightRecord } from './device/flights';
 import { addPass, type ScanBand } from './device/scan';
 import { resumeHistory, type History } from './link-metrics';
 import { isDesktop, rememberRx, rememberTx, type PortEntry } from './serial/ports';
@@ -13,7 +14,7 @@ import { journal, note } from './journal';
 import { buildReport, systemOf, type ReportParts } from './report';
 import { version as TOOL_VERSION } from '../../package.json';
 
-export type Page = 'device' | 'params' | 'link' | 'terminal' | 'firmware' | 'report';
+export type Page = 'device' | 'params' | 'link' | 'flights' | 'terminal' | 'firmware' | 'report';
 // the pages that show the link live: between them the stats stream goes on, so the graphs keep their minute
 export const statsPage = (p: Page) => p === 'device' || p === 'link';
 export type ConnState = 'idle' | 'connecting' | 'connected' | 'busy';
@@ -46,6 +47,17 @@ function saveSource(base: string): void {
   }
 }
 
+// the ground radio's flight record
+interface Flights {
+  list: Flight[]; // the newest first
+  why?: string; // there is none
+  asked?: boolean;
+  loading?: number; // the flight that is coming, and how many of its lines have
+  lines?: number;
+  records: Record<number, FlightRecord>; // those that came
+  failed?: number;
+}
+
 class App {
   page = $state<Page>('device');
   state = $state<ConnState>('idle');
@@ -70,6 +82,8 @@ class App {
   scan = $state<{ running: boolean; ending?: boolean; bands: ScanBand[]; error?: string }>({ running: false, bands: [] });
   private scanStop = false;
   private scanRun?: Promise<void>;
+  flights = $state<Flights>({ list: [], records: {} });
+  private flightsRun?: Promise<void>;
 
   firmwareBase = $state(savedSource());
   manifest = $state<Manifest | undefined>();
@@ -216,6 +230,7 @@ class App {
     this.customPlan = undefined;
     this.bench = { running: false };
     this.scan = { running: false, bands: [] };
+    this.flights = { list: [], records: {} };
   }
 
   // the Tx was unplugged: nothing more can go to it, so everything goes back without a word to the port
@@ -239,6 +254,7 @@ class App {
     this.customPlan = undefined;
     this.bench = { running: false };
     this.scan = { running: false, bands: [] };
+    this.flights = { list: [], records: {} };
     this.error = `${this.entry?.label ?? 'The radio'} was unplugged.`;
   }
 
@@ -430,6 +446,37 @@ class App {
     if (this.tx && statsPage(this.page)) await this.startStats();
   }
 
+  // the flights the ground radio has, asked for when their page opens
+  loadFlights(): Promise<void> {
+    return this.withoutStats(async () => {
+      if (!this.tx) return;
+      const r = await this.tx.flights();
+      const now = this.flights.list.find((f) => f.now)?.number;
+      const records = { ...this.flights.records };
+      if (now !== undefined) delete records[now]; // it went on
+      this.flights = { list: typeof r === 'string' ? [] : r, why: typeof r === 'string' ? r : undefined, asked: true, records };
+    });
+  }
+
+  // one of them, second by second; asked for another one meanwhile, the first one stops
+  async loadFlight(number: number): Promise<void> {
+    if (this.flights.records[number] || this.flights.loading === number) return;
+    this.flights.loading = number;
+    this.flights.failed = undefined;
+    this.flights.lines = 0;
+    await this.flightsRun;
+    if (this.flights.loading !== number) return;
+    this.flightsRun = this.withoutStats(async () => {
+      if (!this.tx) return;
+      const r = await this.tx.flight(number, (n) => { if (this.flights.loading === number) this.flights.lines = n; }, () => this.flights.loading !== number);
+      if (r) this.flights.records = { ...this.flights.records, [number]: $state.snapshot(r) as FlightRecord };
+      if (this.flights.loading !== number) return;
+      this.flights.loading = undefined;
+      if (!r) this.flights.failed = number;
+    }).catch((e) => this.fail(e)).finally(() => (this.flightsRun = undefined));
+    await this.flightsRun;
+  }
+
   async loadOptions(name: string): Promise<ParamOptions | undefined> {
     return this.exclusive(async () => {
       if (!this.tx || !this.connected || this.streaming || this.saving) return undefined;
@@ -525,7 +572,8 @@ class App {
 
   // the lines a command answers, without its echo and the ">" line; the receiver's log comes over the air, with pauses
   private async ask(c: string): Promise<string[]> {
-    const out = await this.tx!.command(c, c === 'log rx' ? 3200 : 300, c === 'log rx' ? 20000 : 6000);
+    const [quiet, most] = c === 'log rx' ? [3200, 20000] : /^flights?\b/.test(c) ? [700, 120000] : [300, 6000];
+    const out = await this.tx!.command(c, quiet, most);
     const lines = out.replace(/\r/g, '').split('\n').filter((l, i) => !(i === 0 && l.startsWith(c)) && l !== '>');
     return lines.filter((l, i, a) => l !== '' || i < a.length - 1);
   }
