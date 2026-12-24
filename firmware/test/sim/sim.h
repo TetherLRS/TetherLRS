@@ -14,7 +14,9 @@
 
 
 #define SIM_RADIO_NUM  2
-#define SIM_FLRC       0 // in the place of a spreading factor
+#define SIM_FLRC       0 // in the place of a spreading factor: 650 kb/s
+#define SIM_FLRC_1300  1
+#define SIM_IS_LORA(sf) ((sf) > SIM_FLRC_1300)
 #define SIM_SLOT_SIZE  0x140000 // of the flash's two places for a firmware
 #define SIM_SPARE_SIZE 0x80000 // and of the rest of it, smaller than it is
 #define SIM_ID_AT      0xB0 // what tells an image from others, in it

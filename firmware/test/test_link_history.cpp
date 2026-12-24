@@ -64,7 +64,7 @@ static char* utoBCD_s(uint32_t n) { static char s[12]; snprintf(s, sizeof(s), "%
 
 #include "setup_types.h"
 #include "common_types.h"
-void mode_str_to_strbuf(char* const s, uint8_t mode, uint8_t len) { strncpy(s, (mode == MODE_50HZ) ? "Fast" : "Long", len); }
+void mode_str_to_strbuf(char* const s, uint8_t mode, uint8_t len) { strncpy(s, (mode == MODE_FAST) ? "Fast" : "Long", len); }
 void frequency_band_str_to_strbuf(char* const s, uint8_t band, uint8_t len) { strncpy(s, (band) ? "868M" : "2.4G", len); }
 #include "link_history.h"
 
@@ -226,13 +226,20 @@ int main(void)
     check("a hang is told in the session after it", events == 2 && strstr(first, "restart after a hang"));
 
     tHistorySecond f = {};
-    f.time_s = 12; f.rssi = 56; f.rssi_rx = 0; f.lq = 100; f.lq_rx = 98; f.snr = -8; f.power_dbm = -3; f.up = 32; f.down = 95; f.fresh = 97; f.gap = 4; f.receivers = 5;
+    f.time_s = 12; f.mode_band = MODE_FAST; f.rssi = 56; f.rssi_rx = 0; f.lq = 100; f.lq_rx = 98; f.snr = -8; f.power_dbm = -3; f.up = history_rate_code(1024); f.down = history_rate_code(19600); f.fresh = 97; f.gap = 4; f.receivers = 5;
     history_second_text(s, &f);
     puts(s);
-    check("a line", !strcmp(s, "12,-56,,100,98,-8,-3,Fast,2.4G,1024,3040,97,40,2"));
+    bool rates = history_rate(history_rate_code(1)) == 16 && history_rate(history_rate_code(100000)) == 64512;
+    for (uint32_t v = 0; v <= 64000; v++) {
+        uint32_t r = history_rate(history_rate_code(v));
+        if ((v < 512) ? r < v || r - v > 15 : abs((int)(r - v)) * 100 > (int)v * 5) rates = false;
+        if (v && r < history_rate(history_rate_code(v - 1))) rates = false;
+    }
+    check("the rates in a byte", rates);
+    check("a line", !strcmp(s, "12,-56,,100,98,-8,-3,Fast,2.4G,1024,19456,97,40,2"));
     f.receivers = 0;
     history_second_text(s, &f);
-    check("without a link", !strcmp(s, "12,,,0,0,,-3,Fast,2.4G,1024,3040,97,40,0"));
+    check("without a link", !strcmp(s, "12,,,0,0,,-3,Fast,2.4G,1024,19456,97,40,0"));
     int columns = 1, fields = 1;
     for (const char* c = HISTORY_COLUMNS; *c; c++) columns += *c == ',';
     for (const char* c = s; *c; c++) fields += *c == ',';

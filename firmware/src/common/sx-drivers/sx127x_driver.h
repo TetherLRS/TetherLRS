@@ -23,7 +23,7 @@
 // https://www.thethingsnetwork.org/forum/t/should-private-lorawan-networks-use-a-different-sync-word/34496/15
 
 
-// It runs one mode, 19 Hz 7x: SF6 has no header on this chip, all frames are equally long
+// It runs one mode, Long 7x: SF6 has no header on this chip, all frames are equally long
 class Sx127xDriver : public tRadioChip<Sx127xDriverBase>
 {
   public:
@@ -50,7 +50,7 @@ class Sx127xDriver : public tRadioChip<Sx127xDriverBase>
 
     bool isOk(void) { return (GetFirmwareRev() == 0x12); }
 
-    void Configure(void)
+    void Configure(bool calibrate) // one mode, one band: always the first time
     {
         bool is_low = (gconfig->FrequencyBand == SETUP_FREQUENCY_BAND_433_MHZ || gconfig->FrequencyBand == SETUP_FREQUENCY_BAND_70_CM_HAM);
         low_frequency_mode = (is_low) ? SX1276_LOW_FREQUENCY_MODE_ON : SX1276_LOW_FREQUENCY_MODE_OFF;

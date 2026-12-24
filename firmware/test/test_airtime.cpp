@@ -23,10 +23,10 @@ int main(void)
 {
     char s[120];
     struct { uint8_t mode; uint8_t len; int us; } timed[] = {
-        { MODE_50HZ, 9, 1831 }, { MODE_50HZ, 91, 8291 }, { MODE_50HZ, 173, 14750 },
-        { MODE_31HZ, 9, 3338 }, { MODE_31HZ, 91, 14130 }, { MODE_31HZ, 127, 18855 }, { MODE_31HZ, 173, 24920 },
-        { MODE_19HZ, 9, 5957 }, { MODE_19HZ, 91, 24389 }, { MODE_19HZ, 173, 42978 },
-        { MODE_FLRC_111HZ, 9, 508 }, { MODE_FLRC_111HZ, 91, 2526 }, { MODE_FLRC_111HZ, 127, 3413 },
+        { MODE_FAST, 9, 1831 }, { MODE_FAST, 91, 8291 }, { MODE_FAST, 173, 14750 },
+        { MODE_MEDIUM, 9, 3338 }, { MODE_MEDIUM, 91, 14130 }, { MODE_MEDIUM, 127, 18855 }, { MODE_MEDIUM, 173, 24920 },
+        { MODE_LONG, 9, 5957 }, { MODE_LONG, 91, 24389 }, { MODE_LONG, 173, 42978 },
+        { MODE_TURBO, 9, 508 }, { MODE_TURBO, 91, 2526 }, { MODE_TURBO, 127, 3413 },
     };
     for (auto& t : timed) {
         int us = mode_toa_us(t.mode, true, t.len);
@@ -36,15 +36,19 @@ int main(void)
 
     // from the tick: 0.75 ms to the ground's frame, 1 ms to the answer, and what is left for the processing
     struct { const char* name; uint8_t mode; bool is_2p4; int period_ms; } modes[] = {
-        { "50 Hz", MODE_50HZ, true, 20 }, { "31 Hz, 2.4 GHz", MODE_31HZ, true, 32 }, { "31 Hz, sub-GHz", MODE_31HZ, false, 32 },
-        { "19 Hz, 2.4 GHz", MODE_19HZ, true, 53 }, { "19 Hz, sub-GHz", MODE_19HZ, false, 53 }, { "19 Hz 7x", MODE_19HZ_7X, false, 53 },
-        { "FLRC", MODE_FLRC_111HZ, true, 9 }, { "FSK", MODE_FSK_50HZ, false, 20 }, { "18 Hz", MODE_18HZ, false, 55 },
-        { "17 Hz", MODE_17HZ, false, 60 }, { "8 Hz", MODE_8HZ, false, 120 }, { "LR", MODE_LR, false, 560 },
+        { "Turbo+", MODE_TURBO_PLUS, true, 6 }, { "Turbo", MODE_TURBO, true, 9 }, { "Fast+, 2.4 GHz", MODE_FAST_PLUS, true, 11 },
+        { "Fast+, sub-GHz", MODE_FAST_PLUS, false, 11 }, { "Fast, 2.4 GHz", MODE_FAST, true, 20 }, { "Fast, sub-GHz", MODE_FAST_FSK, false, 20 },
+        { "Medium, 2.4 GHz", MODE_MEDIUM, true, 32 }, { "Medium, sub-GHz", MODE_MEDIUM, false, 32 },
+        { "Long, 2.4 GHz", MODE_LONG, true, 53 }, { "Long, sub-GHz", MODE_LONG, false, 53 }, { "Long 7x", MODE_LONG_7X, false, 53 },
+        { "Long, EU", MODE_LONG_EU, false, 55 }, { "Long+", MODE_LONG_PLUS, false, 60 }, { "XLong", MODE_XLONG, false, 120 },
+        { "XLong, EU", MODE_XLONG_EU, false, 560 },
     };
     for (auto& m : modes) {
-        uint8_t half = (m.mode == MODE_FLRC_111HZ) ? FRAME_TX_RX_LEN_FLRC : FRAME_TX_RX_LEN;
+        uint8_t half = mode_table[m.mode].half;
+        check(m.name, mode_table[m.mode].period_ms == m.period_ms && half <= FRAME_HALF_LEN_MAX && mode_table[m.mode].cap <= FRAME_LEN_MAX);
         int worst = 0; // the two frames can share the bytes in any way
         for (int len = 9; len <= half; len++) {
+            if (2 * half - len > mode_table[m.mode].cap) continue;
             int us = mode_toa_us(m.mode, m.is_2p4, len) + mode_toa_us(m.mode, m.is_2p4, 2 * half - len);
             if (us > worst) worst = us;
         }

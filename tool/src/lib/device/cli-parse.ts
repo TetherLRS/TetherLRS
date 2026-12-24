@@ -60,7 +60,11 @@ export interface RxSlotStat {
 
 export const SCHEMES = ['auto', 'single', 'dual redundant', 'dual bonded', 'dual band'];
 export const BANDS = ['2.4 GHz', '915 MHz US', '868 MHz', '433 MHz', '430 MHz ham', '866 MHz India', '915 MHz + 2.4 GHz', '868 MHz + 2.4 GHz'];
-export const MODES = ['Fast', 'Medium', 'Long', 'Turbo', 'Fast', 'Long 7x', 'Long', 'XLong', 'Long+', 'XLong', 'Auto'];
+export const MODES = ['Turbo+', 'Turbo', 'Fast+', 'Fast', 'Fast', 'Medium', 'Long', 'Long 7x', 'Long', 'Long+', 'XLong', 'XLong', 'Auto']; // MODE_ENUM, from the fastest
+const MODES_1 = ['50 Hz', '31 Hz', '19 Hz', 'FLRC', 'FSK', '19 Hz 7x', '18 Hz', 'LR', '17 Hz', '8 Hz', 'auto']; // of a 1.0 radio
+
+// the speed in use as the radio itself calls it
+export const modeName = (mode: number, version?: string) => (version?.startsWith('v1.') ? MODES_1 : MODES)[mode] ?? String(mode);
 
 // one line of rxlist: "  *0: DAKEFPV 900 NANOPRO, v2.0-dev, LQ 098 %, RSSI -061 dBm", "   1: not connected",
 // "  *0: setup pending, LQ ..." for one whose setup data has not come yet; * marks the selected one

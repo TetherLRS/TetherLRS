@@ -28,6 +28,7 @@ uint16_t CLOCK_PERIOD_10US; // does not change while isr is enabled, so no need 
 uint16_t CLOCK_SHIFT_10US; // from the frame's end to doPostReceive and the reply: RX_ANSWER_US, plus this receiver's slot
 volatile uint16_t clock_mark_10us[2]; // when each radio's interrupt came last
 volatile uint16_t clock_wait_10us; // the next doPostReceive alone comes so much later
+volatile uint16_t clock_later_10us; // the next tick is not one yet but on the way to it: too far away for 16 bit at once
 
 
 //-------------------------------------------------------
@@ -43,9 +44,15 @@ void CLOCK_IRQHandler(void)
 {
     if (LL_TIM_IsActiveFlag_CC1(CLOCK_TIMx)) { // this is at about when RX was or was supposed to be received
         LL_TIM_ClearFlag_CC1(CLOCK_TIMx);
-        CLOCK_TIMx->CCR3 = CLOCK_TIMx->CCR1 + CLOCK_SHIFT_10US + clock_wait_10us; // next doPostReceive
-        clock_wait_10us = 0;
-        CLOCK_TIMx->CCR1 = CLOCK_TIMx->CCR1 + CLOCK_PERIOD_10US; // next tick
+        if (clock_later_10us) {
+            CLOCK_TIMx->CCR3 = CLOCK_TIMx->CCR1 - 1; // none until then
+            CLOCK_TIMx->CCR1 = CLOCK_TIMx->CCR1 + clock_later_10us;
+            clock_later_10us = 0;
+        } else {
+            CLOCK_TIMx->CCR3 = CLOCK_TIMx->CCR1 + CLOCK_SHIFT_10US + clock_wait_10us; // next doPostReceive
+            clock_wait_10us = 0;
+            CLOCK_TIMx->CCR1 = CLOCK_TIMx->CCR1 + CLOCK_PERIOD_10US; // next tick
+        }
         //LED_GREEN_ON;
     }
     if (LL_TIM_IsActiveFlag_CC3(CLOCK_TIMx)) { // this is so much after RX was or was supposed to be received
@@ -67,6 +74,7 @@ class tRxClock
     void SetPeriod(uint16_t period_ms);
     void SetShift(uint32_t shift_us);
     void Reset(void);
+    void Change(uint16_t period_ms, uint32_t shift_us, int32_t later_us);
     void Heard(uint8_t antenna, int32_t late_us, bool nominal = false);
     void Wait(int32_t us) { clock_wait_10us = us / 10; } // the next frame may end so much later than the nominal one
     int32_t Off(uint8_t antenna, int32_t late_us);
@@ -83,6 +91,7 @@ void tRxClock::Init(uint16_t period_ms, uint32_t shift_us)
     doPostReceive = false;
     cycles_missed = 0;
     clock_wait_10us = 0;
+    clock_later_10us = 0;
 
     init_isr_off();
     enable_isr();
@@ -109,6 +118,23 @@ void tRxClock::Reset(void)
 }
 
 
+// another mode, once this cycle's doPostReceive came: the next frame's nominal end is that much later than it was due
+void tRxClock::Change(uint16_t period_ms, uint32_t shift_us, int32_t later_us)
+{
+    __disable_irq();
+    CLOCK_PERIOD_10US = period_ms * 100;
+    CLOCK_SHIFT_10US = shift_us / 10;
+    uint32_t CNT = CLOCK_TIMx->CNT;
+    int32_t next_10us = (uint16_t)(CLOCK_TIMx->CCR1 - CNT) + later_us / 10;
+    if (next_10us < 2) next_10us = 2;
+    clock_later_10us = (next_10us > 40000) ? next_10us / 2 : 0;
+    CLOCK_TIMx->CCR1 = CNT + next_10us - clock_later_10us;
+    CLOCK_TIMx->CCR3 = CNT - 1;
+    clock_wait_10us = 0;
+    __enable_irq();
+}
+
+
 // a frame ended at that radio's mark, late_us before one of half a cycle would have: the clock counts from that nominal end,
 // where the next frame is due a period later. The answer goes at once, or with nominal it waits for that end too
 void tRxClock::Heard(uint8_t antenna, int32_t late_us, bool nominal)
@@ -129,6 +155,7 @@ void tRxClock::Heard(uint8_t antenna, int32_t late_us, bool nominal)
     LL_TIM_ClearFlag_CC1(CLOCK_TIMx); // important to do
     LL_TIM_ClearFlag_CC3(CLOCK_TIMx);
     clock_wait_10us = 0;
+    clock_later_10us = 0;
     doPostReceive = false; // a frame that came at the last moment: its own is still to come
     __enable_irq();
 }

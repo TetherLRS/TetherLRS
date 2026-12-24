@@ -123,7 +123,7 @@ static void chip_event(int r) // its time has come
 static uint32_t chip_sync(const tChip* c) // of FLRC
 {
     const uint8_t* r = &c->reg[SX1280_REG_FLRC_SyncWordAddress1];
-    return (c->sf) ? 0 : (uint32_t)r[0] << 24 | r[1] << 16 | r[2] << 8 | r[3];
+    return (SIM_IS_LORA(c->sf)) ? 0 : (uint32_t)r[0] << 24 | r[1] << 16 | r[2] << 8 | r[3];
 }
 
 
@@ -145,8 +145,9 @@ static void chip_command(int r)
         c->implicit = (c->packet_type == SX1280_PACKET_TYPE_LORA && d[1] == SX1280_LORA_HEADER_IMPLICIT);
         break;
     case SX1280_CMD_SET_MODULATION_PARAMS:
-        c->sf = (c->packet_type == SX1280_PACKET_TYPE_LORA) ? d[0] >> 4 : SIM_FLRC;
-        if (d[1] != ((c->sf) ? SX1280_LORA_BW_800 : SX1280_FLRC_CR_1_2)) H->fail(H, "modulation the simulation does not know");
+        c->sf = (c->packet_type == SX1280_PACKET_TYPE_LORA) ? d[0] >> 4 : (d[0] == SX1280_FLRC_BR_1_300_BW_1_2) ? SIM_FLRC_1300 : SIM_FLRC;
+        if ((!SIM_IS_LORA(c->sf) && c->sf == SIM_FLRC && d[0] != SX1280_FLRC_BR_0_650_BW_0_6) ||
+            d[1] != ((SIM_IS_LORA(c->sf)) ? SX1280_LORA_BW_800 : (c->sf == SIM_FLRC) ? SX1280_FLRC_CR_1_2 : SX1280_FLRC_CR_3_4)) H->fail(H, "modulation the simulation does not know");
         break;
     case SX1280_CMD_SET_DIOIRQ_PARAMS: c->irq_mask = (d[0] << 8) | d[1]; c->dio_mask = (d[2] << 8) | d[3]; break;
     case SX1280_CMD_CLR_IRQ_STATUS: c->irq &=~ ((d[0] << 8) | d[1]); break;
@@ -162,8 +163,8 @@ static void chip_command(int r)
 
     case SX1280_CMD_SET_TX: {
         tSimFrame f;
-        tModeRadio radio = { c->sf, 800, 0 };
-        uint32_t toa_us = (c->sf) ? lora_toa_us(&radio, true, c->tx_len) : mode_toa_us(MODE_FLRC_111HZ, true, c->tx_len);
+        tModeRadio radio = { MODEM_LORA, c->sf, 800, 0 };
+        uint32_t toa_us = (SIM_IS_LORA(c->sf)) ? lora_toa_us(&radio, true, c->tx_len) : flrc_toa_us((c->sf == SIM_FLRC) ? 650 : 1300, c->tx_len);
         if (c->implicit) toa_us -= (8000UL << c->sf) / 812; // the header's symbols
         uint32_t tmo_us = ((d[1] << 8) | d[2]) * 125 / 2; // the period base is 62.5 us
         if (d[0] != SX1280_PERIODBASE_62p5_US) H->fail(H, "period base the simulation does not know");
@@ -174,7 +175,7 @@ static void chip_command(int r)
         f.radio = r;
         f.t0 = H->now + 60000; // the synthesizer locks and the PA ramps
         f.t1 = c->until;
-        f.preamble = (c->sf) ? (LORA_PREAMBLE * 1000000LL << c->sf) / 812.5 : 49000;
+        f.preamble = (SIM_IS_LORA(c->sf)) ? (LORA_PREAMBLE * 1000000LL << c->sf) / 812.5 : (c->sf == SIM_FLRC) ? 49000 : 24600;
         f.hz = c->hz;
         f.sf = c->sf;
         f.sync = chip_sync(c);
@@ -231,7 +232,7 @@ static uint8_t chip_answer(int r, int i) // the i-th byte of a transaction
     case SX1280_CMD_GET_IRQ_STATUS: return (n == 0) ? c->irq >> 8 : (n == 1) ? c->irq : 0;
     case SX1280_CMD_GET_RX_BUFFER_STATUS: return (n == 0) ? c->heard.len : 0;
     case SX1280_CMD_GET_PACKET_STATUS:
-        if (n == 0) return std::clamp(-2 * (c->heard.rssi - ((c->sf && c->heard.snr < 0) ? c->heard.snr : 0)), 0.0f, 240.0f);
+        if (n == 0) return std::clamp(-2 * (c->heard.rssi - ((SIM_IS_LORA(c->sf) && c->heard.snr < 0) ? c->heard.snr : 0)), 0.0f, 240.0f);
         return (n == 1) ? (uint8_t)(int8_t)std::clamp(4 * c->heard.snr, -120.0f, 50.0f) : 0;
     case SX1280_CMD_GET_RSSI_INST:
         return (n == 0 && c->mode == CHIP_RX) ? std::clamp(-2 * H->air_rssi(H, r, c->listen.hz), 0.0f, 255.0f) : 255;

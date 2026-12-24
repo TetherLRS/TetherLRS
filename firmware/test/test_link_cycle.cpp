@@ -11,8 +11,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <deque>
 #include <algorithm>
+#include <deque>
+#include <vector>
 #include <initializer_list>
 #define LINK_LANE_NUM 2
 #include "../src/common/link_sender.h"
@@ -283,12 +284,37 @@ int main(void)
         check("  but it waits for lane B's data", out.Len(1) && !out.Free(true, true));
     }
 
-    // bonded radios: two lanes that become one frame and lanes again, at random and with losses. The ground end sends
+    // one that does not arrive is cut, in order, and the next ones are short too until some arrive
     {
+        tLinkSender out; out.Init(); out.SetTries(ARQ_TRIES_FOREVER); out.SetCut(true);
+        tEnd e; fetching = &e;
+        e.Make(200, 0);
+        std::vector<uint8_t> all, in;
+        for (auto& b : e.queue) all.push_back(b.v);
+        std::vector<int> lens;
+        out.Load(false, 82, fetch);
+        for (int i = 0; i < 40 && out.Pending(0); i++) {
+            out.Sent(0);
+            bool has = (out.Len(0) <= 25 || i >= 20);
+            if (has) { in.insert(in.end(), out.Data(0), out.Data(0) + out.Len(0)); lens.push_back(out.Len(0)); }
+            out.Answer(0, has);
+            out.Load(false, 82, fetch);
+        }
+        check("a payload of 82 that does not arrive: cut until it does", in == all && lens.size() > 4 && lens[0] == 24 && *std::max_element(lens.begin(), lens.end()) > 40);
+
+        out.Init();
+        e.Make(82, 0);
+        out.Load(false, 82, fetch);
+        for (int i = 0; i < 20; i++) { out.Sent(0); if (i % 5) out.NoAnswer(0); else out.Answer(0, false); }
+        check("  never where several receivers wait for it", out.Len(0) == 82);
+    }
+
+    // bonded radios: two lanes that become one frame and lanes again, at random and with losses. The ground end sends
+    for (int lost_long : { 20, 90 }) { // of the frames with more than 40 bytes
         srand(13);
         static std::deque<uint8_t> in;
         struct R { static void emit(uint8_t* const d, uint8_t n) { for (int i = 0; i < n; i++) in.push_back(d[i]); } };
-        tLinkSender out; out.Init(); out.SetTries(ARQ_TRIES_FOREVER);
+        tLinkSender out; out.Init(); out.SetTries(ARQ_TRIES_FOREVER); out.SetCut(true);
         tArqReceiver rarq[2]; rarq[0].Init(); rarq[1].Init();
         tBondReorder order; order.Init(R::emit);
         tEnd e; fetching = &e;
@@ -306,7 +332,7 @@ int main(void)
             for (int l = 0; l < (single ? 1 : 2); l++) {
                 bool pend = out.Pending(l);
                 if (pend) out.Sent(l);
-                if (lost(20)) continue;
+                if (lost((pend && out.Len(l) > 40) ? lost_long : 20)) continue;
                 if (single != single_rx) { single_rx = single; if (!single) rarq[1] = rarq[0]; }
                 if (pend && rarq[l].Payload(out.arq[l].seq)) order.Accepted(l, out.arq[l].seq, out.Data(l), out.Len(l));
             }
@@ -316,8 +342,8 @@ int main(void)
             if (!lost(20) && single == single_rx) out.Answer(1, out.arq[1].Has(rarq[1].seq)); else out.NoAnswer(1);
             while (!in.empty()) { if (in.front() != want) wrong++; want = in.front() + 1; in.pop_front(); got++; }
         }
-        snprintf(s, sizeof(s), "lanes and one frame in turns, 20 %% lost: %ld bytes, %ld wrong, %ld payloads moved to lane A", got, wrong, moved);
-        check(s, wrong == 0 && got > 60000L * 60 && moved > 50);
+        snprintf(s, sizeof(s), "lanes and one frame in turns, 20 %% lost, %d of long ones: %ld bytes, %ld wrong, %ld moved to lane A", lost_long, got, wrong, moved);
+        check(s, wrong == 0 && got > 60000L * ((lost_long > 20) ? 8 : 60) && moved > 50);
     }
 
     printf("%s\n", fails ? "FAILED" : "all ok");

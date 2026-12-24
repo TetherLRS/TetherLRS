@@ -26,7 +26,7 @@ describe('a session with the demo Tx', () => {
     const params = await tx.params();
     expect(params.find((p) => p.name === 'Mode')?.text).toBe('Auto');
     expect(params.find((p) => p.name === 'RF Ortho')?.unavailable).toBe(true);
-    expect((await tx.options('Mode')).list?.map((o) => o.text)).toEqual(['Medium', 'Long', 'Fast', 'Long 7x', 'Long+', 'XLong', 'Auto']);
+    expect((await tx.options('Mode')).list?.map((o) => o.text)).toEqual(['Fast+', 'Fast', 'Medium', 'Long', 'Long 7x', 'Long+', 'XLong', 'Auto']);
     const ok = await tx.setParam('Tx Power', 2);
     expect(ok).toMatchObject({ ok: true, param: { text: '100 mW', index: 2 } });
     expect(await tx.setParam('Tx Power', 9)).toMatchObject({ ok: false, message: 'invalid value' });
@@ -40,7 +40,7 @@ describe('a session with the demo Tx', () => {
     await tx.enterCommandMode();
     expect(await tx.command('p tx power = 2')).toContain('err: invalid parameter name');
     expect(await tx.command('p TX_POWER = 2')).toContain('Tx Power = 100 mW [2]');
-    expect(await tx.command('p mode')).toContain('  2 = Long'); // no "=" lists the options too
+    expect(await tx.command('p mode')).toContain('  6 = Long'); // no "=" lists the options too
     await link.close();
   }, 10000);
 

@@ -120,7 +120,7 @@ class tChannelWatch
     void mark_used(uint8_t list) // what is in use, or will be
     {
         memset(used, 0, sizeof(used));
-        for (uint8_t i = 0; i < fhss->Cnt(list); i++) use(fhss->Channel(list, i));
+        for (uint8_t i = 0; i < fhss->Listed(list); i++) use(fhss->Channel(list, i));
         for (uint8_t n = 0; n < num; n++) if (swap[n].list == list) use(swap[n].ch);
     }
 

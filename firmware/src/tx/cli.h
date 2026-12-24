@@ -62,7 +62,7 @@ typedef enum {
 
 
 // helper, extracts value as string from optstr for parameters of type LIST
-// "50 Hz,31 Hz,19 Hz" etc
+// "Fast,Medium,Long" etc
 bool _param_get_listval_fromoptstr(char* const s, uint8_t param_idx, uint8_t value, uint8_t format)
 {
 int8_t seps[24];
@@ -367,7 +367,7 @@ class tTxCli
 {
   public:
     void Init(void);
-    void LinkRestarted(void); // the frame rate changed: as many lines per cycle as fit
+    void ModeChanged(void); // the frame rate too: as many lines per cycle as fit
     void Do(void);
 
   private:
@@ -476,14 +476,14 @@ void tTxCli::Init(void)
     sik_store_pending = false;
 #endif
 
-    LinkRestarted();
+    ModeChanged();
 
     print_index = 0;
     print_pl_flag = 0;
 }
 
 
-void tTxCli::LinkRestarted(void)
+void tTxCli::ModeChanged(void)
 {
     // 9 ms, 20 ms, 32 ms, 53 ms
     if (Config.frame_rate_ms < 19) {
@@ -1596,8 +1596,11 @@ bool rx_param_changed;
 // SiK AT commands, see sik_at.h
 //-------------------------------------------------------
 
-const uint16_t sik_mode_rates[] = { 4100, 2562, 1547, 9111, 4100, 1547, 1490, 146, 1367, 683, 1547 }; // downlink bytes/s, by MODE_ENUM, auto as its base
-static_assert(sizeof(sik_mode_rates)/sizeof(sik_mode_rates[0]) == MODE_NUM, "sik_mode_rates");
+uint16_t sik_mode_rate(uint8_t mode) // bytes a second each way, auto as its base
+{
+    const tMode* m = &mode_table[(mode < MODE_AUTO) ? mode : MODE_LONG];
+    return FRAME_BYTES_S(m->half, m->period_ms);
+}
 
 
 uint8_t sik_param_idx(const char* const name)
@@ -1633,7 +1636,7 @@ bool tTxCli::sik_get(uint8_t n, bool remote, uint32_t* const v)
     case SIK_S_SERIAL_SPEED:
         *v = ((remote) ? baudrate_of(Setup.Rx.SerialBaudrate) : Serials.baud) / 1000;
         break;
-    case SIK_S_AIR_SPEED: *v = sik_air_speed_from_rate(sik_mode_rates[Setup.Common[cid].Mode]); break;
+    case SIK_S_AIR_SPEED: *v = sik_air_speed_from_rate(sik_mode_rate(Setup.Common[cid].Mode)); break;
     case SIK_S_NETID: *v = sik_netid_from_bindphrase(Setup.Common[cid].BindPhrase); break;
     case SIK_S_TXPOWER:
         *v = (remote) ? SetupMetaData.rx_actual_power_dbm : rfpower_list[Setup.Tx[cid].Power].dbm;
@@ -1645,7 +1648,7 @@ bool tTxCli::sik_get(uint8_t n, bool remote, uint32_t* const v)
     case SIK_S_MIN_FREQ: { uint32_t fmax; sik_freq_range_khz(v, &fmax); } break;
     case SIK_S_MAX_FREQ: { uint32_t fmin; sik_freq_range_khz(&fmin, v); } break;
     case SIK_S_NUM_CHANNELS: *v = fhss.Cnt(ANTENNA_1); break;
-    case SIK_S_DUTY_CYCLE: *v = (Config.Region == REGION_EU && Config.Mode == MODE_LR) ? 10 : 100; break;
+    case SIK_S_DUTY_CYCLE: *v = (Config.Region == REGION_EU && Config.Mode == MODE_XLONG_EU) ? 10 : 100; break;
     case SIK_S_LBT_RSSI: *v = (Config.Region == REGION_EU || (Config.Region == REGION_CUSTOM && Config.CustomLbt)) ? 1 : 0; break;
     case SIK_S_MAX_WINDOW: *v = Config.frame_rate_ms; break;
     default: *v = 0; // ECC, OPPRESEND, MANCHESTER, RTSCTS
@@ -1671,7 +1674,9 @@ bool tTxCli::sik_set(uint8_t n, bool remote, uint32_t v)
         ok = param_set_val_fromint(&rx_param_changed, idx, sik_param_idx((remote) ? "RX_SER_BAUDRATE" : "TX_SER_BAUDRATE"));
         }break;
     case SIK_S_AIR_SPEED: {
-        int8_t mode = sik_pick_rate(v, sik_mode_rates, MODE_NUM, SetupMetaData.Mode_allowed_mask & ~(1 << MODE_AUTO)); // a rate, never auto
+        uint16_t rates[MODE_AUTO]; // a rate, never auto
+        for (uint8_t m = 0; m < MODE_AUTO; m++) rates[m] = sik_mode_rate(m);
+        int8_t mode = sik_pick_rate(v, rates, MODE_AUTO, SetupMetaData.Mode_allowed_mask);
         if (mode < 0) return false;
         if (mode == Setup.Common[cid].Mode) return true; // the closest is the one in use
         ok = param_set_val_fromint(&rx_param_changed, mode, sik_param_idx("MODE"));

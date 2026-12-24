@@ -37,7 +37,6 @@ uint8_t lq_serial_counted; // a bit per receiver
 bool frame_ready; // the cycle's frame is made
 bool frame_loaded; // and in the radio
 
-uint32_t cycle_sent_us; // the air time of this cycle's frame, 0: it was held back
 bool sent_marked; // this cycle's frame is out
 uint16_t sent_mark_us; // since then
 
@@ -55,8 +54,21 @@ uint8_t tx_read_payload(uint8_t* const payload, uint8_t len_max) { return sx_ser
 // the next payload once the last one is through: a command, or data from the serial port
 void load_payload(bool lanes, bool one_way)
 {
+    uint8_t len_max = (one_way) ? share.Conf().cap : share.Limit();
+    if (len_max > link_move.FrameLenMax()) len_max = link_move.FrameLenMax();
+    if (sender.HasRest()) { // of the payload before
+        sender.Load(lanes, len_max - frame_layout.empty, tx_read_payload);
+        return;
+    }
+
     bool cmd = link_task_cmd_due();
-    if (!sender.Free(lanes, cmd)) return;
+    if (!sender.Free(lanes, cmd || move_wanted)) return;
+
+    if (move_wanted) { // the link may not last without it
+        sender.LoadCmd(lanes, move_load(sender.Data(LINK_LANE_A)));
+        acked_slots = 0;
+        return;
+    }
 
     if (cmd) {
         // the changes of a multipoint link go to every receiver
@@ -67,19 +79,17 @@ void load_payload(bool lanes, bool one_way)
         return;
     }
 
-    if (link_restart_cnt) return; // no data into the last frames before a link restart, it would be lost
-
     if (connected() && !one_way && channel_watch.Due()) {
-        uint8_t* data = sender.Data(LINK_LANE_A);
-        data[0] = FRAME_CMD_SET_CHANNELS;
-        sender.LoadCmd(lanes, 1 + channel_watch.Pack(data + 1), status_slot | LINK_HDR_TX_ALL);
+        tTxCmdFrameSetChannels* f = (tTxCmdFrameSetChannels*)sender.Data(LINK_LANE_A);
+        f->cmd = FRAME_CMD_SET_CHANNELS;
+        sender.LoadCmd(lanes, sizeof(tTxCmdFrameSetChannels) + channel_watch.Pack(f->swap), status_slot | LINK_HDR_TX_ALL);
         acked_slots = 0;
         return;
     }
 
     if (rx_update.On() && slot_connected(rx_selected)) { // before the data: it comes from the CLI, which waits for it
         uint8_t* data = sender.Data(LINK_LANE_A);
-        uint8_t len = rx_update.Read(data + 1, share.Limit() - frame_layout.empty - 1);
+        uint8_t len = rx_update.Read(data + 1, len_max - frame_layout.empty - 1);
         if (len) {
             data[0] = FRAME_CMD_UPDATE_RX;
             sender.LoadCmd(lanes, 1 + len, rx_selected);
@@ -90,8 +100,7 @@ void load_payload(bool lanes, bool one_way)
 
     if (!connected() && !one_way) return;
 
-    uint8_t data_max = ((one_way) ? share.Conf().cap : share.Limit()) - frame_layout.empty;
-    if (sender.Load(lanes, data_max, tx_read_payload)) {
+    if (sender.Load(lanes, len_max - frame_layout.empty, tx_read_payload)) {
         stats.bytes_transmitted.Add(sender.Len(LINK_LANE_A) + ((lanes) ? sender.Len(LINK_LANE_B) : 0));
         acked_slots = 0;
     }
@@ -133,7 +142,7 @@ bool prepare_startup(tFrame* const frame, bool one_way)
     frame->tx.kind = FRAME_KIND_PLAIN;
     data[0] = FRAME_CMD_GET_RX_SETUPDATA_STARTUP;
     crypto.SealStartup(data + 1, link_task_slot, (one_way) ? CRYPTO_HELLO_ONE_WAY : rxslot[link_task_slot].hello,
-                       fhss.Cycle(), Config.StartupRandom);
+                       fhss.Time_ms(), Config.StartupRandom);
     link_task_sent = true;
     return frame_close(frame, LINK_LANE_A, 1 + CRYPTO_STARTUP_LEN);
 }
@@ -149,8 +158,9 @@ bool prepare_frame(uint8_t antenna)
     stats.last_transmit_antenna = antenna;
 
     bool to_the_end = (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT || rx_update.On());
-    sender.SetTries((one_way) ? 1 : link_tries(Config.Mode, to_the_end, Config.RxCount > 1 || lanes, stats.FreshFrames()));
+    sender.SetTries((one_way) ? 1 : link_tries(Config.Mode, to_the_end, Config.RxCount > 1, stats.FreshFrames()));
     if (!startup) load_payload(lanes, one_way);
+    clock_cmds_update();
 
     stats.FrameSent(!sender.Pending(LINK_LANE_A) || !sender.arq[LINK_LANE_A].tries);
 
@@ -360,17 +370,25 @@ void answers_update(void)
     }
 
     if (Config.Bonded) {
-        sender.Answer(LINK_LANE_A, rs->heard && sender.arq[LINK_LANE_A].Has(rs->ack));
+        if (rs->heard) sender.Answer(LINK_LANE_A, sender.arq[LINK_LANE_A].Has(rs->ack)); else sender.NoAnswer(LINK_LANE_A);
         // lane B's ack comes on its own frame, or in the one frame's link header; as long as the receiver's frames do not
         // go as this end's do, it has not heard of the change and its ack may be an old one
         bool answered = (bond_single) ? (rs->heard && rs->single) : (rxslot[1].heard && !rxslot[1].single);
         uint8_t ack_b = (bond_single) ? rs->ack_b : rxslot[1].ack;
         if (answered) sender.Answer(LINK_LANE_B, sender.arq[LINK_LANE_B].Has(ack_b)); else sender.NoAnswer(LINK_LANE_B);
 
-        if (!bond_single) { // nothing left to be acked: the lane is good both ways
-            if (!sender.Pending(LINK_LANE_A)) lane_ack_lq[0].Inc();
-            if (!sender.Pending(LINK_LANE_B)) lane_ack_lq[1].Inc();
+        // nothing left to be acked: the lane is good both ways
+        if (!cycle_sent_us) return;
+        if (bond_single) {
+            bond_single_cycle(rs->heard && rs->single && !rs->missed && link_rx_status[ANTENNA_1] == RX_STATUS_VALID && link_rx_status[ANTENNA_2] == RX_STATUS_VALID);
+        } else {
+            bond_cycle(rs->heard && !sender.Pending(LINK_LANE_A), rxslot[1].heard && !sender.Pending(LINK_LANE_B));
         }
+        return;
+    }
+
+    if (Config.RxCount <= 1) { // nothing heard, it may have it all the same
+        if (rs->heard) sender.Answer(LINK_LANE_A, sender.arq[LINK_LANE_A].Has(rs->ack)); else sender.NoAnswer(LINK_LANE_A);
         return;
     }
 

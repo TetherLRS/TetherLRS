@@ -110,10 +110,10 @@ uint8_t fhss_num(uint8_t band, uint8_t plan, uint8_t mode)
     if (plan == FHSS_PLAN_CUSTOM) return fhss_custom.num;
     if (plan != FHSS_PLAN_DEFAULT) return fhss_plan[plan].num;
     switch (band) {
-    case SETUP_FREQUENCY_BAND_2P4_GHZ: return (mode == MODE_19HZ) ? 12 : (mode == MODE_31HZ) ? 18 : 24;
+    case SETUP_FREQUENCY_BAND_2P4_GHZ: return (mode == MODE_LONG) ? 12 : (mode == MODE_MEDIUM) ? 18 : 24;
     case SETUP_FREQUENCY_BAND_915_MHZ_FCC: return 25; // FCC 15.247(a)(1)(i)
     case SETUP_FREQUENCY_BAND_868_MHZ: return 6; // a narrow band
-    case SETUP_FREQUENCY_BAND_70_CM_HAM: return (mode == MODE_19HZ || mode == MODE_19HZ_7X) ? 12 : 18;
+    case SETUP_FREQUENCY_BAND_70_CM_HAM: return (mode == MODE_LONG || mode == MODE_LONG_7X) ? 12 : 18;
     default: return fhss_band[band].channels.num - 1;
     }
 }
@@ -137,6 +137,7 @@ class tFhssSequence
 {
   public:
     // key: 32 bytes, or nullptr; which: of the link's sequences, two bands do not go alike
+    // The slow modes go through the first ones of the list only
     void Init(const tFhssGlobalConfig* const _c, const uint8_t* const _key = nullptr, uint8_t _which = 0)
     {
         c = _c;
@@ -154,16 +155,25 @@ class tFhssSequence
             if (MayUse(ch)) pool[left++] = ch;
         }
 
-        cnt = (c->Num < left) ? c->Num : left;
+        listed = fhss_num(c->FrequencyBand, c->Plan, MODE_FAST); // the most any mode has
+        if (listed < c->Num) listed = c->Num;
+        if (listed > left) listed = left;
         uint32_t seed = c->Seed;
         if (key) seed = key_stream(UINT32_MAX)[0] | ((uint32_t)stream[1] << 8) | ((uint32_t)stream[2] << 16);
-        for (uint8_t k = 0; k < cnt; k++) {
+        for (uint8_t k = 0; k < listed; k++) {
             uint8_t i = prng(&seed) % left;
             // not beside the one before, as long as there are others: what disturbs one is on the other too
             for (uint8_t n = 1; n < left && k > 0 && beside(pool[i], ch_list[k - 1]); n++) i = (i + 1) % left;
             ch_list[k] = pool[i];
             pool[i] = pool[--left];
         }
+        Resize();
+    }
+
+    // more or fewer of the same channels, those in the place of others among them
+    void Resize(void)
+    {
+        cnt = (c->Num < listed) ? c->Num : listed;
         for (uint8_t k = 0; k < cnt; k++) order[k] = k;
         round = 0;
         shuffled = false;
@@ -172,7 +182,7 @@ class tFhssSequence
     // its own channels, without the swaps
     void Restore(void) { Init(c, key, which); }
 
-    void Swap(uint8_t i, uint8_t ch) { if (i < cnt && MayUse(ch)) ch_list[i] = ch; }
+    void Swap(uint8_t i, uint8_t ch) { if (i < listed && MayUse(ch)) ch_list[i] = ch; }
 
     // what the i-th cycle of a round uses
     uint8_t At(uint32_t _round, uint8_t i)
@@ -182,6 +192,7 @@ class tFhssSequence
     }
 
     uint8_t Cnt(void) const { return cnt; }
+    uint8_t Listed(void) const { return listed; }
     uint8_t Channel(uint8_t i) const { return ch_list[i]; }
     uint32_t KHz(uint8_t i) const { return channels->khz(ch_list[i]); }
     uint8_t BandCnt(void) const { return channels->num; }
@@ -238,7 +249,8 @@ class tFhssSequence
     const tFhssGlobalConfig* c;
     const tFhssChannels* channels;
     uint8_t ch_list[FHSS_MAX_NUM];
-    uint8_t cnt;
+    uint8_t listed; // channels there
+    uint8_t cnt; // in use
     const uint8_t* key;
     uint8_t which;
     uint8_t parts;
@@ -255,35 +267,54 @@ class tFhssSequence
 // Two radios on one band: the 2nd trails by Offset (dual redundant, bonded), or is in step (diversity). In dual band
 // each has its own band's.
 // A receiver that does not know the cycle waits on one channel after the other until it hears the Tx.
+// The cycles count the time: a cycle's number is its beginning on the link's clock, in cycles of the mode in use. So
+// ends that change the mode, together or not, know where the other one is in either mode.
 
 class tFhss
 {
   public:
-    void Init(const tFhssGlobalConfig* const c, const tFhssGlobalConfig* const c2, const uint8_t* const key = nullptr)
+    void Init(const tFhssGlobalConfig* const c, const tFhssGlobalConfig* const c2, const uint8_t* const key = nullptr, uint16_t _period_ms = 1)
     {
         sequence[ANTENNA_1].Init(c, key);
-        round_len = Cnt(ANTENNA_1);
         keyed = (key != nullptr);
-        lists = 1;
 #ifdef USE_SX2
         one_band = (c2->FrequencyBand == c->FrequencyBand);
         sequence[ANTENNA_2].Init(c2, key, (one_band) ? 0 : 1);
-        if (!one_band) lists = 2;
-        offset = (c2->Offset) ? Cnt(ANTENNA_1) / 2 : 0; // of the hops in use, which can be fewer than Num
-        while (round_len < Cnt(ANTENNA_2)) round_len += Cnt(ANTENNA_1); // one number tells both places
 #endif
         bind_scan_mask = c->BindScan_mask;
         bind_band = c->FrequencyBand;
         is_in_binding = false;
         waiting = false;
         wait_i = 0;
-        SetCycle(0);
+        cycle = 0;
+        Resize(c2, _period_ms);
+    }
+
+    // another mode on the same channels, more or fewer of them
+    void Resize(const tFhssGlobalConfig* const c2, uint16_t _period_ms)
+    {
+        period_ms = _period_ms;
+        for (uint8_t a = 0; a < SEQUENCES; a++) sequence[a].Resize();
+        round_len = Cnt(ANTENNA_1);
+        lists = 1;
+#ifdef USE_SX2
+        if (!one_band) lists = 2;
+        offset = (c2->Offset) ? Cnt(ANTENNA_1) / 2 : 0; // of the hops in use, which can be fewer than Num
+        while (round_len < Cnt(ANTENNA_2)) round_len += Cnt(ANTENNA_1); // one number tells both places
+#endif
+        SetCycle(cycle);
     }
 
     //-- the link's cycles
 
     void HopToNext(void) { SetCycle(cycle + 1); }
     uint32_t Cycle(void) const { return cycle; }
+
+    // on the link's clock, in ms: when a cycle begins, and which one does at a time or next after it
+    uint32_t TimeOf(uint32_t _cycle) const { return _cycle * period_ms; }
+    uint32_t Time_ms(void) const { return TimeOf(cycle); }
+    uint32_t Next_ms(void) const { return TimeOf(cycle + 1); }
+    uint32_t CycleAt(uint32_t ms) const { return ms / period_ms + ((ms % period_ms) ? 1 : 0); }
 
     void SetCycle(uint32_t _cycle)
     {
@@ -298,7 +329,10 @@ class tFhss
     uint32_t Near(uint8_t told) const
     {
         if (keyed) return cycle + (int8_t)(told - (uint8_t)cycle);
-        return cycle - cycle % round_len + told % round_len;
+        int16_t off = told % round_len - (int16_t)(cycle % round_len);
+        if (2 * off > round_len) off -= round_len;
+        if (2 * off < -(int16_t)round_len || (off < 0 && cycle < (uint32_t)-off)) off += round_len;
+        return cycle + off;
     }
 
     // the receiver follows the Tx; true: it was in step
@@ -369,6 +403,7 @@ class tFhss
     }
 
     uint8_t Cnt(uint8_t antenna) { return of(antenna).Cnt(); }
+    uint8_t Listed(uint8_t antenna) { return of(antenna).Listed(); } // with those only faster modes use
     uint8_t Channel(uint8_t antenna, uint8_t i) { return of(antenna).Channel(i); }
     uint32_t KHz(uint8_t antenna, uint8_t i) { return of(antenna).KHz(i); }
 
@@ -441,6 +476,7 @@ class tFhss
     tFhssSequence sequence[SEQUENCES];
     bool keyed;
     uint32_t cycle;
+    uint16_t period_ms;
     uint8_t round_len; // cycles after which the places come again
     uint8_t curr_i[SEQUENCES];
     uint32_t curr_khz[SEQUENCES];

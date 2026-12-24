@@ -112,8 +112,7 @@
 #else
 #define FRAME_LEN_MAX                   173 // a cycle's 182 bytes less an answer without data
 #endif
-#define FRAME_TX_RX_LEN_FLRC            110 // FLRC frames are short beside the turnaround times: its cycle has room for 220
-#define FRAME_LEN_MAX_FLRC              127 // the chips' limit
+#define FRAME_HALF_LEN_MAX              127 // the fastest mode's half, see mode_table
 #define RX_SLOT_NUM                     4 // receivers one Tx can serve, a reply slot each
 #define BIND_SLOT_KEEP                  0xFF // a bind that leaves the receiver its own slot
 #define RX_ANSWER_US                    500 // from the end of a frame until the answer goes, which is made meanwhile: the Tx listens by then
@@ -122,21 +121,16 @@
 #define RX_SLOT_GUARD_US                2000 // between one reply and the next: the Tx re-arms, the Rx listens before talk
 #define BOND_LANE_LQ_MIN                70 // bonded radios: a lane under this for BOND_SINGLE_AFTER_S puts one frame on both
 #define BOND_SINGLE_AFTER_S             2
+#define BOND_LOST_MS                    200 // a lane that brings nothing for so long, and for BOND_LOST_CYCLES, does it at once
+#define BOND_LOST_CYCLES                8
+#define BOND_WELL_CYCLES                8 // at the start so many good ones in a row are enough for two lanes
 #define BOND_LANES_LQ_MIN               95 // both antennas above this for BOND_LANES_AFTER_S bring the two lanes back
 #define BOND_LANES_AFTER_S              10
 #define BOND_GRACE_S                    3 // seconds after a connect before the lanes are judged
-#define MODE_AUTO_UP_MARGIN_DB          10 // Mode = auto: the weaker end this far above the faster mode's sensitivity, with the power Dyn Power holds back added
-#define MODE_AUTO_UP_LQ                 97 // and both LQ at least this, for MODE_AUTO_UP_S seconds: a step up
-#define MODE_AUTO_UP_S                  10
-#define MODE_AUTO_DOWN_LQ               85 // an LQ under this, or the Tx's signal under MODE_AUTO_DOWN_MARGIN_DB over the mode's sensitivity, for MODE_AUTO_DOWN_S: a step down
-#define MODE_AUTO_DOWN_MARGIN_DB        5
-#define MODE_AUTO_DOWN_S                3
-#define MODE_AUTO_HOLD_S                20 // between two changes
-#define MODE_AUTO_REVERT_S              5 // without a link both ends go back to the base mode after this
-#define MODE_AUTO_REVERT_FRAMES         20 // and at least this many frames, at LR 11 s: time to connect in each turn
-#define MODE_AUTO_ANSWER_MISMATCH_MAX   3 // setup data answers that do not confirm the mode before the change is dropped
+#define MODE_AUTO_TURN_S                3 // Mode = auto without a link: so long at the meeting point, then elsewhere, see link_move.h
+#define MODE_AUTO_TURN_FRAMES           20 // and at least so many frames, in the EU's XLong 11 s: time to connect in each
 
-#define CONNECT_TMO_MS                  1250 // time to disconnect, was 500, then 750 to better handle 19 Hz mode, now 1250
+#define CONNECT_TMO_MS                  1250 // time to disconnect
 
 #define CONNECT_SYNC_CNT                5 // number of packets to connect
 

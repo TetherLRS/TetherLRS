@@ -49,7 +49,8 @@ class tTxMavlink
     void Init(void);
     void Do(void);
     void FrameLost(uint8_t slot);
-    void LinkRestarted(void); // the payloads start over, the compression is the mode's
+    void LinkRestarted(void); // the payloads start over
+    void ModeChanged(void) { fmavX_config_compression(mode_is_slow(Config.Mode)); }
 
     void putbuf(uint8_t slot, uint8_t* const buf, uint16_t len);
     uint16_t getbuf(uint8_t* const buf, uint16_t len_max) { return fifo_link_out.GetBuf(buf, len_max); }
@@ -186,7 +187,7 @@ void tTxMavlink::LinkRestarted(void)
     fifo_link_in.Flush();
     link_in_left = 0;
     for (uint8_t s = 0; s < RX_SLOT_NUM; s++) FrameLost(s);
-    fmavX_config_compression(mode_is_slow(Config.Mode));
+    ModeChanged();
 }
 
 

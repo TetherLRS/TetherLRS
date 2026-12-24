@@ -16,8 +16,8 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
 - **A serial link, both ways**: MAVLink (ArduPilot, PX4, INAV), MSP (INAV) or any data in transparent mode, between
   a ground station program and the flight controller. No RC channels: fly with your usual radio link, TetherLRS
   carries the telemetry, missions and commands.
-- **A speed for every distance**: Turbo (11 kB/s each way), Fast (4.1), Medium (2.5), Long (1.6) and XLong (0.7), on
-  LoRa, FSK and FLRC, with frequency hopping; 2.4 GHz, 915 MHz (US), 868 MHz, 866 MHz (India) and 433 MHz, on SX1280,
+- **A speed for every distance**: Turbo+ (20 kB/s each way), Turbo (11), Fast+ (9.2), Fast (4.1), Medium (2.6),
+  Long (1.5) and XLong (0.7), on LoRa, FSK and FLRC, with frequency hopping; 2.4 GHz, 915 MHz (US), 868 MHz, 866 MHz (India) and 433 MHz, on SX1280,
   SX127x and LR1121 radios.
 - **The air goes to whoever has data**: the two directions share every cycle by themselves, nothing to set. With data
   one way only it gets up to twice the speed, with data both ways half each.
@@ -30,8 +30,10 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
   every frame on both bands.
 - **Several receivers**: one ground radio serves up to four, each in its own reply slot with its own acknowledgements,
   named, watched and set from the tool.
-- **Automatic speed**: the ground radio goes faster while the link has margin to spare and slower when it gets poor, both ends meeting again at the start if a change goes wrong; LR1121 and LR2021 boards can take a second
-  band into it.
+- **Automatic speed**: the ground radio goes faster while the link has margin to spare and slower before the signal runs
+  out, within tenths of a second and without losing the link; LR1121 and LR2021 boards can take a second band into it.
+- **Beside other links**: where ExpressLRS, WiFi or others transmit, the link leaves the channels that are taken, tries which
+  speed gets most through, and cuts its frames shorter when they keep getting hit.
 - **A frequency plan of your own**: a custom region with a centre, a span, listen before talk and a power cap, with
   narrow modes for small slices of a band.
 - **MAVLink that fits the link**: mavlinkX compression, flow control through RADIO_STATUS, and optionally the

@@ -45,24 +45,25 @@ class Sx128xDriver : public tRadioChip<Sx128xDriverBase>
 
     void UseDcdc(void) { SetRegulatorMode(SX1280_REGULATOR_MODE_DCDC); }
 
-    void Configure(void)
+    void Configure(bool calibrate) // it has nothing to calibrate
     {
         // after a reset the chip is here already; a restart of the link comes from FS, the packet type wants STDBY_RC
         SetStandby(SX1280_STDBY_CONFIG_STDBY_RC);
         delay_us(1000);
 
-        SetPacketType((gconfig->is_lora) ? SX1280_PACKET_TYPE_LORA : SX1280_PACKET_TYPE_FLRC);
+        SetPacketType((is_lora()) ? SX1280_PACKET_TYPE_LORA : SX1280_PACKET_TYPE_FLRC);
         SetAutoFs(true);
         SetLnaGainMode(SX1280_LNAGAIN_MODE_HIGH_SENSITIVITY);
         UpdateRfPower();
 
-        if (gconfig->is_lora) {
-            SetModulationParams(gconfig->LoraSf << 4, SX1280_LORA_BW_800, SX1280_LORA_CR_LI_4_5); // the only bandwidth in use
+        if (is_lora()) {
+            SetModulationParams(gconfig->Rate << 4, SX1280_LORA_BW_800, SX1280_LORA_CR_LI_4_5); // the only bandwidth in use
             set_packet_params();
-        } else { // 650 kb/s
-            SetModulationParamsFLRC(SX1280_FLRC_BR_0_650_BW_0_6, SX1280_FLRC_CR_1_2, SX1280_FLRC_BT_1);
+        } else {
+            uint8_t cr = (gconfig->Rate == 1300) ? SX1280_FLRC_CR_3_4 : SX1280_FLRC_CR_1_2;
+            SetModulationParamsFLRC((gconfig->Rate == 1300) ? SX1280_FLRC_BR_1_300_BW_1_2 : SX1280_FLRC_BR_0_650_BW_0_6, cr, SX1280_FLRC_BT_1);
             set_packet_params();
-            SetSyncWordFLRC(gconfig->FlrcSyncWord, SX1280_FLRC_CR_1_2);
+            SetSyncWordFLRC(gconfig->FlrcSyncWord, cr);
         }
 
         SetBufferBaseAddress(0, 0);
@@ -125,7 +126,7 @@ class Sx128xDriver : public tRadioChip<Sx128xDriverBase>
     void GetPacketStatus(int8_t* const RssiSync, int8_t* const Snr)
     {
         int16_t rssi;
-        if (gconfig->is_lora) {
+        if (is_lora()) {
             Sx128xDriverBase::GetPacketStatus(&rssi, Snr);
         } else { // FLRC has no SNR
             GetPacketStatusFLRC(&rssi);
@@ -167,7 +168,7 @@ class Sx128xDriver : public tRadioChip<Sx128xDriverBase>
         actual_power_dbm = power_sx + gain_dbm - 18;
     }
 
-    // every frame tells its own length, in the packet's header; only the 19 Hz 7x mode has none, all its frames are
+    // every frame tells its own length, in the packet's header; only the Long 7x mode has none, all its frames are
     // equally long. For receiving it is the longest one
     void set_frame_len(uint8_t len)
     {
@@ -178,7 +179,7 @@ class Sx128xDriver : public tRadioChip<Sx128xDriverBase>
 
     void set_packet_params(void)
     {
-        if (gconfig->is_lora) {
+        if (is_lora()) {
             SetPacketParams(LORA_PREAMBLE, (gconfig->FrameLenFixed) ? SX1280_LORA_HEADER_DISABLE : SX1280_LORA_HEADER_ENABLE,
                             frame_len, SX1280_LORA_CRC_DISABLE, SX1280_LORA_IQ_NORMAL);
         } else {

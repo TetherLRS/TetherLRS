@@ -166,7 +166,16 @@ class tEventLog
     }
 
     void LinkLost(int8_t rssi, uint8_t slot = 0) { Add(EVENT_LINK_LOST, (uint8_t)(-rssi) | (slot << 8)); }
-    void LinkChanged(uint8_t mode, uint8_t band) { Add(EVENT_LINK_CHANGED, mode | (band << 4)); }
+    void LinkChanged(uint8_t mode, uint8_t band) // it can go to and fro: the last one of a minute stays
+    {
+        tEvent* last = Get(event_store.num - 1);
+        uint32_t since = millis32() / 100 - (last->time_lo | ((uint32_t)last->time_hi << 16));
+        if (last->what == EVENT_LINK_CHANGED && since < EVENT_REPEAT_MS / 100) {
+            event_store.next = (event_store.next + EVENT_LOG_NUM - 1) % EVENT_LOG_NUM;
+            event_store.num--;
+        }
+        Add(EVENT_LINK_CHANGED, mode | (band << 4));
+    }
 
     void FrameBroken(void) { counts.frames_broken++; }
     void FrameLocked(void) { counts.frames_locked++; }

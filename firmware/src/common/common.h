@@ -462,7 +462,7 @@ STATIC_ASSERT(sizeof(tTxFrameStatus) == FRAME_STATUS_LEN, "tTxFrameStatus len mi
 STATIC_ASSERT(sizeof(tRxFrameStatus) == FRAME_STATUS_LEN, "tRxFrameStatus len missmatch")
 STATIC_ASSERT(sizeof(tFrameStatus) == FRAME_STATUS_LEN, "tFrameStatus len missmatch")
 STATIC_ASSERT(sizeof(tFrame) == FRAME_LEN_MAX + 2, "tFrame len missmatch")
-STATIC_ASSERT(FRAME_TX_RX_LEN_FLRC <= FRAME_LEN_MAX || FRAME_LEN_MAX == FRAME_TX_RX_LEN, "an FLRC frame does not fit")
+STATIC_ASSERT(FRAME_HALF_LEN_MAX <= FRAME_LEN_MAX || FRAME_LEN_MAX == FRAME_TX_RX_LEN, "the fastest mode's frame does not fit")
 
 STATIC_ASSERT(sizeof(tTxBindFrame) == FRAME_TX_RX_LEN, "tTxBindFrame len missmatch")
 STATIC_ASSERT(sizeof(tRxBindFrame) == FRAME_TX_RX_LEN, "tRxBindFrame len missmatch")

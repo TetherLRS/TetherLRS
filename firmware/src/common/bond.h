@@ -21,7 +21,7 @@
 
 #define BOND_LANE_A  0
 #define BOND_LANE_B  1
-#define BOND_DATA_MAX  (FRAME_TX_RX_LEN_FLRC - FRAME_HEADER_LEN - FRAME_CRC_LEN) // bonded radios send half frames at most
+#define BOND_DATA_MAX  (FRAME_HALF_LEN_MAX - FRAME_HEADER_LEN - FRAME_CRC_LEN) // bonded radios send half frames at most
 
 
 class tBondReorder
@@ -29,6 +29,8 @@ class tBondReorder
   public:
     void Init(void (*_emit)(uint8_t* const data, uint8_t len));
     void Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, uint8_t len);
+    bool GiveUp(void);
+    void Drop(void);
 
   private:
     void (*emit)(uint8_t* const data, uint8_t len);
@@ -80,6 +82,25 @@ void tBondReorder::Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, u
     hold_len = len;
     hold_seq = seq_no;
     hold_valid = true;
+}
+
+
+// The frames get shorter: a lane A payload to come may be cut, and what is held of lane B would go out before the rest
+// of it. True: there was one, and the other end has to send it again
+bool tBondReorder::GiveUp(void)
+{
+    bool held = hold_valid;
+    hold_valid = false;
+    return held;
+}
+
+
+// the link is gone: the numbers of the next one are its own, a lane B payload would go by an old A's
+void tBondReorder::Drop(void)
+{
+    if (hold_valid) emit(hold, hold_len);
+    hold_valid = false;
+    out_a_valid = false;
 }
 
 

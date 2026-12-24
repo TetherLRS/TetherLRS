@@ -92,7 +92,7 @@ static const char* link_wrong(void) // nullptr: it can run
     if (!Config.Fhss.Num || Config.Fhss.Num > FHSS_MAX_NUM || !Config.Fhss2.Num || Config.Fhss2.Num > FHSS_MAX_NUM) return "no hops";
     if (Config.Region == REGION_EU && Config.FrequencyBand != SETUP_FREQUENCY_BAND_2P4_GHZ && Config.Fhss.Plan == FHSS_PLAN_DEFAULT) return "the EU without its plan";
     if (rfpower_list[Config.PowerIdxMax].dbm < Config.Sx.Power_dbm) return "more power than the region has";
-    if (Config.Region == REGION_EU && Config.Sx.Power_dbm > ((mode == MODE_LR) ? 27 : (Config.FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ) ? 18 : 14)) return "too much power for the EU";
+    if (Config.Region == REGION_EU && Config.Sx.Power_dbm > ((mode == MODE_XLONG_EU) ? 27 : (Config.FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ) ? 18 : 14)) return "too much power for the EU";
     if (!(Config.TransmitUseAntenna1 || Config.TransmitUseAntenna2) || !(Config.ReceiveUseAntenna1 || Config.ReceiveUseAntenna2)) return "no antenna";
     if (Config.Bonded && (Config.RxCount > 1 || HW_RADIO_COUNT < 2 || Config.Fhss.Num < 2 || !Config.Fhss2.Offset)) return "bonded";
     // a radio in use is in a band it runs in, set up for the mode
@@ -101,7 +101,7 @@ static const char* link_wrong(void) // nullptr: it can run
         bool used = (a == ANTENNA_1) ? (Config.TransmitUseAntenna1 || Config.ReceiveUseAntenna1) : (Config.TransmitUseAntenna2 || Config.ReceiveUseAntenna2);
         if (!used) continue;
         const tModeRadio* r = mode_radio(mode, sx.FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ);
-        if (!(HW_RADIO_BANDS & (1 << sx.FrequencyBand)) || !r->bw_khz || sx.is_lora != (r->sf != 0)) return "a radio in a band or a mode it has not";
+        if (!(HW_RADIO_BANDS & (1 << sx.FrequencyBand)) || !r->bw_khz || sx.Modem != r->modem || sx.Rate != r->rate) return "a radio in a band or a mode it has not";
         tFhssSequence q;
         q.Init((a == ANTENNA_1) ? &Config.Fhss : &Config.Fhss2);
         if (!q.Cnt() || (q.KHz(0) > 1000000) != (sx.FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ)) return "a radio which hops in another band";
@@ -187,10 +187,10 @@ int main(void)
         setup_init();
         return Setup.Common[0].Mode;
     };
-    if (HW_BANDS & BAND_BIT(BAND_868_MHZ) && HW_REGIONS & (1 << REGION_EU) && HW_MODES_SUB_GHZ & MODE_BIT(19HZ)) {
-        check("the EU chosen with Long set: its Long", start_with(SETUP_FREQUENCY_BAND_868_MHZ, REGION_EU, MODE_19HZ, 0) == MODE_18HZ);
-        check("  and left again: Long", start_with(SETUP_FREQUENCY_BAND_868_MHZ, REGION_FREE, MODE_18HZ, 0) == MODE_19HZ);
-        check("  Medium, which it has not: Long too, nothing that reaches less far", start_with(SETUP_FREQUENCY_BAND_868_MHZ, REGION_EU, MODE_31HZ, 0) == MODE_18HZ);
+    if (HW_BANDS & BAND_BIT(BAND_868_MHZ) && HW_REGIONS & (1 << REGION_EU) && HW_MODES_SUB_GHZ & MODE_BIT(LONG)) {
+        check("the EU chosen with Long set: its Long", start_with(SETUP_FREQUENCY_BAND_868_MHZ, REGION_EU, MODE_LONG, 0) == MODE_LONG_EU);
+        check("  and left again: Long", start_with(SETUP_FREQUENCY_BAND_868_MHZ, REGION_FREE, MODE_LONG_EU, 0) == MODE_LONG);
+        check("  Medium, which it has not: Long too, nothing that reaches less far", start_with(SETUP_FREQUENCY_BAND_868_MHZ, REGION_EU, MODE_MEDIUM, 0) == MODE_LONG_EU);
     }
     if (HW_BANDS & BAND_BIT(BAND_868_MHZ) && HW_REGIONS & (1 << REGION_CUSTOM)) {
         bool fits = true, there = true;

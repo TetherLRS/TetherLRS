@@ -163,6 +163,11 @@ tRxDroneCan dronecan;
 #include "rx_update.h"
 tRxUpdate rx_update;
 
+tLinkSender sender; // what goes up: lane A, and lane B of bonded radios
+tShareRx share;
+uint16_t tick_1hz_cycles;
+
+#include "../common/link_move.h"
 #include "rx_link.h"
 #include "rx_connect.h"
 
@@ -213,7 +218,6 @@ void systick_do(void)
     event_log.Tick_ms(serial_rx_full());
 
     if (connect_tmo_cnt) connect_tmo_cnt--;
-    if (link_change_ms) link_change_ms--;
 
     leds.Tick_ms(connected());
 
@@ -229,6 +233,10 @@ void link_state_do(void)
 {
     switch (link_state) {
     case LINK_STATE_RECEIVE:
+        if (link_move.go) {
+            if (!cycle_taken) link_change();
+            break; // the next cycle is listened for then
+        }
         fhss.HopToNext();
         hopped = true;
         radios_tune();
@@ -242,7 +250,7 @@ void link_state_do(void)
         // Rx Downlink off: beside a receiver that answers; a slot beyond Rx Count has no reply window either
         if ((rx_silent || Setup.Rx.Downlink == RX_DOWNLINK_OFF || Config.RxSlot >= Config.RxCount ||
              rx_keys == RX_KEYS_UNPROVEN) && !bind.IsInBind()) {
-            if (!link_change_ms) sx_serial.discard(); // or the autopilot's old data would go out once the downlink is back
+            sx_serial.discard(); // or the autopilot's old data would go out once the downlink is back
             if (rx_silent) share.Told(0); // the cycle is all the Tx's
         } else {
             answer_prepare(tdiversity.Antenna());
@@ -329,7 +337,7 @@ INITCONTROLLER_END
     if (radios_pending()) return; // a radio waits to be read, process immediately
 
     // the answer is on its way or the next frame is: the keys of the next ones
-    if (!bind.IsInBind() && crypto.Ahead(fhss.Cycle(), Config.Bonded, 1, FRAME_DATA_MAX)) return;
+    if (!bind.IsInBind() && crypto.Ahead(fhss.Time_ms(), fhss.Next_ms(), Config.Bonded, 1, FRAME_DATA_MAX)) return;
 
     if (power_update_cnt && --power_update_cnt == 0) {
         rfpower.Set(Setup.Rx.Power); // the dynamic power below works from it
@@ -361,16 +369,6 @@ INITCONTROLLER_END
         setup_store();
         event_log.Add(EVENT_STORED);
         GOTO_RESTARTCONTROLLER;
-    }
-
-    // Mode = auto: the link restarts with the mode the Tx chose, nothing stored; a bind takes its course first
-    if (doLinkRestart && !bind.IsInBind()) {
-        if (mode_auto_pending != MODE_AUTO) {
-            mode_auto_current = mode_auto_pending;
-            band_auto_current = band_auto_pending;
-            event_log.LinkChanged(mode_auto_current, band_auto_current);
-        }
-        link_restart();
     }
 
 }//end of main_loop

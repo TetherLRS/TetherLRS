@@ -27,7 +27,7 @@ static char* utoBCD_s(uint32_t n) { static char s[12]; snprintf(s, sizeof(s), "%
 
 #include "setup_types.h"
 #include "common_types.h"
-void mode_str_to_strbuf(char* const s, uint8_t mode, uint8_t len) { strncpy(s, (mode == MODE_50HZ) ? "Fast" : "Long", len); }
+void mode_str_to_strbuf(char* const s, uint8_t mode, uint8_t len) { strncpy(s, (mode == MODE_FAST) ? "Fast" : "Long", len); }
 void frequency_band_str_to_strbuf(char* const s, uint8_t band, uint8_t len) { strncpy(s, (band) ? "868M" : "2.4G", len); }
 #include "event_log.h"
 
@@ -61,7 +61,7 @@ int main(void)
     check("power on with noise in the memory: one event", event_log.Counts()->num == 1 && text_is(0, "  0.0 s: power on"));
 
     now_ms = 12345;
-    event_log.LinkUp(MODE_50HZ, 0);
+    event_log.LinkUp(MODE_FAST, 0);
     now_ms = 70000;
     event_log.LinkLost(-104);
     event_log.LinkLost(127, 2);
@@ -69,8 +69,8 @@ int main(void)
     check("and went", text_is(2, "  70.0 s: link lost, last heard at -104 dBm"));
     check("another receiver's, never heard", text_is(3, "  70.0 s: link lost, receiver 2"));
     check("the links lost are counted", event_log.Counts()->links_lost == 2);
-    event_log.LinkChanged(MODE_19HZ, 0);
-    event_log.LinkUp(MODE_19HZ, 0);
+    event_log.LinkChanged(MODE_LONG, 0);
+    event_log.LinkUp(MODE_LONG, 0);
     check("a changed speed is told once", event_log.Counts()->num == 5 && text_is(4, "  70.0 s: speed changed to Long, 2.4G"));
 
     start(REASON_WDT_RST);

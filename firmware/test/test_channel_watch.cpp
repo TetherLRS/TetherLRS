@@ -101,10 +101,10 @@ int main(void)
     for (int i = 0; i < 32; i++) key[i] = 7 * i;
 
     static const struct { const char* name; uint8_t band, plan, mode, ortho; int from, to; } cases[] = {
-        { "2.4 GHz, a WiFi channel", SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_50HZ, ORTHO_NONE, 0, 21 },
-        { "2.4 GHz, Long, a WiFi channel", SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_19HZ, ORTHO_NONE, 25, 46 },
-        { "915 MHz, 6 MHz of it", SETUP_FREQUENCY_BAND_915_MHZ_FCC, FHSS_PLAN_DEFAULT, MODE_19HZ, ORTHO_NONE, 10, 19 },
-        { "430 MHz, 5 MHz of it", SETUP_FREQUENCY_BAND_70_CM_HAM, FHSS_PLAN_DEFAULT, MODE_31HZ, ORTHO_NONE, 0, 8 },
+        { "2.4 GHz, a WiFi channel", SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_FAST, ORTHO_NONE, 0, 21 },
+        { "2.4 GHz, Long, a WiFi channel", SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_LONG, ORTHO_NONE, 25, 46 },
+        { "915 MHz, 6 MHz of it", SETUP_FREQUENCY_BAND_915_MHZ_FCC, FHSS_PLAN_DEFAULT, MODE_LONG, ORTHO_NONE, 10, 19 },
+        { "430 MHz, 5 MHz of it", SETUP_FREQUENCY_BAND_70_CM_HAM, FHSS_PLAN_DEFAULT, MODE_MEDIUM, ORTHO_NONE, 0, 8 },
     };
     for (auto& t : cases) {
         for (int keyed = 0; keyed < 2; keyed++) {
@@ -119,7 +119,7 @@ int main(void)
         }
     }
 
-    tFhssGlobalConfig c = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_50HZ);
+    tFhssGlobalConfig c = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_FAST);
     for (int loss : { 0, 20, 40, 60, 80, 100 }) {
         start(&c, &c);
         int swaps = rounds(400, 0, -1, loss);
@@ -144,17 +144,17 @@ int main(void)
     rounds(1, 50, 79, 0);
     check("a receiver that starts anew is told all of it", alike_and_right());
 
-    c = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_19HZ, ORTHO_2_3);
+    c = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_LONG, ORTHO_2_3);
     start(&c, &c);
     rounds(60, 0, 30, 0);
     check("Ortho: the spare ones are of its own third", alike_and_right());
 
     static const struct { const char* name; uint8_t band, plan, mode; } none[] = {
-        { "868 MHz EU LoRa", SETUP_FREQUENCY_BAND_868_MHZ, FHSS_PLAN_868_EU_LORA, MODE_19HZ },
-        { "868 MHz EU FSK", SETUP_FREQUENCY_BAND_868_MHZ, FHSS_PLAN_868_EU_FSK, MODE_FSK_50HZ },
-        { "868 MHz EU, one channel", SETUP_FREQUENCY_BAND_868_MHZ, FHSS_PLAN_868_EU_LORA + 2, MODE_19HZ },
-        { "433 MHz", SETUP_FREQUENCY_BAND_433_MHZ, FHSS_PLAN_DEFAULT, MODE_19HZ },
-        { "866 MHz India", SETUP_FREQUENCY_BAND_866_MHZ_IN, FHSS_PLAN_DEFAULT, MODE_19HZ },
+        { "868 MHz EU LoRa", SETUP_FREQUENCY_BAND_868_MHZ, FHSS_PLAN_868_EU_LORA, MODE_LONG },
+        { "868 MHz EU FSK", SETUP_FREQUENCY_BAND_868_MHZ, FHSS_PLAN_868_EU_FSK, MODE_FAST_FSK },
+        { "868 MHz EU, one channel", SETUP_FREQUENCY_BAND_868_MHZ, FHSS_PLAN_868_EU_LORA + 2, MODE_LONG },
+        { "433 MHz", SETUP_FREQUENCY_BAND_433_MHZ, FHSS_PLAN_DEFAULT, MODE_LONG },
+        { "866 MHz India", SETUP_FREQUENCY_BAND_866_MHZ_IN, FHSS_PLAN_DEFAULT, MODE_LONG },
     };
     for (auto& t : none) {
         c = config(t.band, t.plan, t.mode);
@@ -164,13 +164,13 @@ int main(void)
     }
 
 #ifdef USE_SX2
-    c = config(SETUP_FREQUENCY_BAND_915_MHZ_FCC, FHSS_PLAN_DEFAULT, MODE_19HZ);
-    tFhssGlobalConfig c2 = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_19HZ);
+    c = config(SETUP_FREQUENCY_BAND_915_MHZ_FCC, FHSS_PLAN_DEFAULT, MODE_LONG);
+    tFhssGlobalConfig c2 = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_LONG);
     start(&c, &c2, key);
     for (int r = 0; r < 20; r++) { rounds(2, 0, 9, 0, 0); rounds(2, 30, 51, 0, 1); }
     check("a band each: each has its own", !in_use(&tx, 0, 9, 0) && !in_use(&tx, 30, 51, 1) && alike_and_right(0) && alike_and_right(1));
 
-    c = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_50HZ);
+    c = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_FAST);
     c2 = c;
     c2.Offset = 1;
     start(&c, &c2, key);

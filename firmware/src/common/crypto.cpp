@@ -132,7 +132,7 @@ void tCrypto::SetReceiveKey(uint8_t slot, uint64_t random)
 //  0 ..  7:  8 bytes the Tx's transmit random, the group's; encrypted
 //  8 .. 15:  8 bytes the receiver's own random; encrypted
 // 16 .. 23:  8 bytes the random of the receiver's last RX_HELLO
-// 24 .. 27:  4 bytes the cycle it is sent in
+// 24 .. 27:  4 bytes the time of the cycle it is sent in
 // 28 .. 39: 12 bytes startup-random | a count
 // 40 .. 47:  8 bytes mac, over all of the above
 
@@ -266,7 +266,7 @@ uint8_t nonce[12];
 }
 
 
-bool tCrypto::Ahead(uint32_t cycle, bool lanes, uint8_t receivers, uint8_t data_len)
+bool tCrypto::Ahead(uint32_t cycle, uint32_t next, bool lanes, uint8_t receivers, uint8_t data_len)
 {
     if (!_level) return false;
     uint8_t blocks = (_encrypts) ? (32 + data_len + 63) / 64 : 1;
@@ -276,9 +276,9 @@ bool tCrypto::Ahead(uint32_t cycle, bool lanes, uint8_t receivers, uint8_t data_
         uint8_t lane = (lanes) ? i : 0;
         uint8_t slot = (lanes) ? 0 : i;
         if (i < ((lanes) ? 2 : receivers) && _key_rx_set[slot] &&
-            _ahead_block(&_ahead_rx[i], (_opened[slot].after(lane, cycle)) ? cycle : cycle + 1, _key_rx[slot], _role == TX, lane, blocks)) return true;
+            _ahead_block(&_ahead_rx[i], (_opened[slot].after(lane, cycle)) ? cycle : next, _key_rx[slot], _role == TX, lane, blocks)) return true;
         if (i < ((lanes) ? 2 : 1) && _key_tx_set &&
-            _ahead_block(&_ahead_tx[i], (_sealed.after(lane, cycle)) ? cycle : cycle + 1, _key_tx, _role == RX, lane, blocks)) return true;
+            _ahead_block(&_ahead_tx[i], (_sealed.after(lane, cycle)) ? cycle : next, _key_tx, _role == RX, lane, blocks)) return true;
     }
     return false;
 }

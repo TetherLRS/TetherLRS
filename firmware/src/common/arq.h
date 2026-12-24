@@ -20,7 +20,7 @@
 
 #define ARQ_SEQ_MASK        0x07
 #define ARQ_TRIES_FOREVER   0
-#define ARQ_TRIES_SHARED    9 // transparent data that several receivers or two lanes wait for together
+#define ARQ_TRIES_SHARED    9 // transparent data that several receivers wait for together
 
 
 class tArqSender

@@ -91,7 +91,7 @@ bool serial_link_up(void)
 
 
 // What comes in on the serial port without a link gets old and is dropped, so that nobody gets it once the link is back.
-// After a change of the mode the link is away for a moment only, and it is kept
+// When this end alone starts the link again it is away for a moment only, and it is kept
 uint16_t link_change_ms;
 
 bool serial_data_old(void) { return !serial_link_up() && !link_change_ms; }

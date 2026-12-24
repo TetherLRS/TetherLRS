@@ -1,7 +1,7 @@
 // The file a user attaches to a bug report: what the radios and the tool say, in one text. It is made here and saved by
 // the user, nothing sends it. Bind phrase, link key and whatever tells one device from another stay out of it.
 
-import { BANDS, MODES, type DeviceVersion, type LinkStats } from './device/cli-parse';
+import { BANDS, modeName, type DeviceVersion, type LinkStats } from './device/cli-parse';
 import type { Note } from './journal';
 import type { History } from './link-metrics';
 
@@ -53,14 +53,14 @@ const COLUMNS: [string, (s: LinkStats) => number | string | undefined][] = [
   ['down B/s', (s) => s.bytesRx],
 ];
 const row = (cells: (number | string | undefined)[]) => cells.map((c, i) => String(c ?? '-').padStart(Math.max(COLUMNS[i][0].length, 5) + 1)).join('');
-const inUse = (s: LinkStats) => (s.mode === undefined ? '' : `  ${MODES[s.mode] ?? s.mode}${s.band !== undefined ? `, ${BANDS[s.band] ?? s.band}` : ''}`);
+const inUse = (s: LinkStats, version?: string) => (s.mode === undefined ? '' : `  ${modeName(s.mode, version)}${s.band !== undefined ? `, ${BANDS[s.band] ?? s.band}` : ''}`);
 
 // a line a second, the newest last
-export function statsTable(stats: History): string {
+export function statsTable(stats: History, version?: string): string {
   const lines = [row(COLUMNS.map((c) => c[0]))];
   for (let i = (stats.length + 1) % 2; i < stats.length; i += 2) {
     const s = stats[i];
-    if (s) lines.push(row(COLUMNS.map((c) => c[1](s))) + inUse(s));
+    if (s) lines.push(row(COLUMNS.map((c) => c[1](s))) + inUse(s, version));
     else if (lines.at(-1) !== '  ...') lines.push('  ...'); // the stream was off
   }
   return lines.join('\n');
@@ -79,7 +79,7 @@ export function buildReport(r: ReportParts, phrases: string[] = []): string {
     ].join('\n'),
   ];
   for (const a of r.answers) parts.push(`== ${a.command}\n${a.text.trimEnd()}`);
-  if (r.stats.some((s) => s !== undefined)) parts.push(`== the link's last minute\n${statsTable(r.stats)}`);
+  if (r.stats.some((s) => s !== undefined)) parts.push(`== the link's last minute\n${statsTable(r.stats, v?.txVersion)}`);
   if (r.terminal.length) parts.push(`== terminal\n${r.terminal.join('\n')}`);
   parts.push(`== the tool\n${r.notes.map((x) => `${time(new Date(x.at))} ${x.text}`).join('\n') || 'nothing yet'}`);
   return withoutSecrets(parts.join('\n\n') + '\n', phrases);

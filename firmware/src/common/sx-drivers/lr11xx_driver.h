@@ -42,7 +42,7 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
 
     void UseDcdc(void) { SetRegMode(LR11XX_REGULATOR_MODE_DCDC); }
 
-    void Configure(void)
+    void Configure(bool calibrate) // the calibrations are the band's
     {
         // after a reset the chip is here already; a restart of the link comes from FS, and the image calibration
         // and the packet type want STDBY_RC
@@ -61,7 +61,7 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
 #endif
         SetDioIrqParams(LR11XX_IRQ_TX_DONE | LR11XX_IRQ_RX_DONE | LR11XX_IRQ_TIMEOUT, 0); // DIO1 only
 
-        switch (gconfig->FrequencyBand) {
+        if (calibrate) switch (gconfig->FrequencyBand) {
         case SETUP_FREQUENCY_BAND_915_MHZ_FCC: CalibImage(LR11XX_CAL_IMG_902_MHZ_1, LR11XX_CAL_IMG_902_MHZ_2); break;
         case SETUP_FREQUENCY_BAND_868_MHZ:
         case SETUP_FREQUENCY_BAND_866_MHZ_IN: CalibImage(LR11XX_CAL_IMG_863_MHZ_1, LR11XX_CAL_IMG_863_MHZ_2); break;
@@ -70,15 +70,16 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
         default: break; // none on 2.4 GHz
         }
 
-        SetPacketType((gconfig->is_lora) ? LR11XX_PACKET_TYPE_LORA : LR11XX_PACKET_TYPE_GFSK);
-        if (gconfig->is_lora) {
-            uint8_t bw = (gconfig->LoraBw_khz == 125) ? LR11XX_LORA_BW_125 : (gconfig->LoraBw_khz == 250) ? LR11XX_LORA_BW_250 :
-                         (gconfig->LoraBw_khz == 500) ? LR11XX_LORA_BW_500 : LR11XX_LORA_BW_800;
-            SetModulationParams(gconfig->LoraSf, bw, (is_2p4()) ? LR11XX_LORA_CR_LI_4_5 : LR11XX_LORA_CR_4_5, LR11XX_LORA_LDR_OFF);
-            if (Config.Mode == MODE_19HZ_7X) EnableSx127xCompatibility();
+        SetPacketType((is_lora()) ? LR11XX_PACKET_TYPE_LORA : LR11XX_PACKET_TYPE_GFSK);
+        if (is_lora()) {
+            uint8_t bw = (gconfig->Bw_khz == 125) ? LR11XX_LORA_BW_125 : (gconfig->Bw_khz == 250) ? LR11XX_LORA_BW_250 :
+                         (gconfig->Bw_khz == 500) ? LR11XX_LORA_BW_500 : LR11XX_LORA_BW_800;
+            SetModulationParams(gconfig->Rate, bw, (is_2p4()) ? LR11XX_LORA_CR_LI_4_5 : LR11XX_LORA_CR_4_5, LR11XX_LORA_LDR_OFF);
+            if (Config.Mode == MODE_LONG_7X) EnableSx127xCompatibility();
             set_packet_params();
-        } else { // 100 kb/s
-            SetModulationParamsGFSK(100000, LR11XX_GFSK_PULSESHAPE_BT_1, LR11XX_GFSK_BW_312000, 50000);
+        } else {
+            bool fast = (gconfig->Rate == 250); // or 100 kb/s
+            SetModulationParamsGFSK(gconfig->Rate * 1000UL, LR11XX_GFSK_PULSESHAPE_BT_1, (fast) ? LR11XX_GFSK_BW_467000 : LR11XX_GFSK_BW_312000, (fast) ? 93750 : 50000);
             set_packet_params();
             SetSyncWordGFSK(gconfig->FskSyncWord);
         }
@@ -152,7 +153,7 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
     void GetPacketStatus(int8_t* const RssiSync, int8_t* const Snr)
     {
         int16_t rssi;
-        if (gconfig->is_lora) {
+        if (is_lora()) {
             Lr11xxDriverBase::GetPacketStatus(&rssi, Snr);
         } else { // FSK has no SNR
             GetPacketStatusGFSK(&rssi);
@@ -194,7 +195,7 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
 #endif
     }
 
-    // every frame tells its own length, in the packet's header; only the 19 Hz 7x mode has none, all its frames are
+    // every frame tells its own length, in the packet's header; only the Long 7x mode has none, all its frames are
     // equally long. For receiving it is the longest one
     void set_frame_len(uint8_t len)
     {
@@ -205,11 +206,12 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
 
     void set_packet_params(void)
     {
-        if (gconfig->is_lora) {
+        if (is_lora()) {
             SetPacketParams(LORA_PREAMBLE, (gconfig->FrameLenFixed) ? LR11XX_LORA_HEADER_DISABLE : LR11XX_LORA_HEADER_ENABLE,
                             frame_len, LR11XX_LORA_CRC_DISABLE, LR11XX_LORA_IQ_NORMAL);
         } else {
-            SetPacketParamsGFSK(16, LR11XX_GFSK_PREAMBLE_DETECTOR_LENGTH_8BITS, 16, LR11XX_GFSK_ADDRESS_FILTERING_DISABLE,
+            uint8_t preamble = fsk_preamble_bits(gconfig->Rate); // half of it is enough to detect one
+            SetPacketParamsGFSK(preamble, (preamble > 16) ? LR11XX_GFSK_PREAMBLE_DETECTOR_LENGTH_16BITS : LR11XX_GFSK_PREAMBLE_DETECTOR_LENGTH_8BITS, 16, LR11XX_GFSK_ADDRESS_FILTERING_DISABLE,
                                 LR11XX_GFSK_PKT_VAR_LEN, frame_len, LR11XX_GFSK_CRC_OFF, LR11XX_GFSK_WHITENING_ENABLE);
         }
     }

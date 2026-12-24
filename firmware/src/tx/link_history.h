@@ -54,7 +54,7 @@ typedef struct
     int8_t snr;
     int8_t power_dbm;
     uint8_t mode_band; // mode, band << 4
-    uint8_t up; // in 32 bytes/s
+    uint8_t up; // bytes/s, see history_rate_code()
     uint8_t down;
     uint8_t fresh; // % of the frames sent that were not sent again
     uint8_t gap; // the longest time no frame came, in 10 ms
@@ -454,6 +454,23 @@ class tHistorySum
 };
 
 
+// bytes a second up to 64512 in a byte: by 16 below 512, then within 2 %
+uint8_t history_rate_code(uint32_t bytes_s)
+{
+    uint32_t v = (bytes_s + 15) / 16;
+    uint8_t e = 0;
+    while (((v + (1UL << e) / 2) >> e) >= 64) e++;
+    if (e > 6) return UINT8_MAX;
+    v = (v + (1UL << e) / 2) >> e;
+    return (v < 32) ? v : ((e + 1) << 5) | (v - 32);
+}
+
+uint32_t history_rate(uint8_t code)
+{
+    return (code < 32) ? code * 16 : (uint32_t)(32 + (code & 31)) << ((code >> 5) + 3);
+}
+
+
 #define HISTORY_COLUMNS  "s,rssi_ground,rssi_receiver,lq_ground,lq_receiver,snr_ground,power_dbm,mode,band,bytes_up,bytes_down,fresh,gap_ms,receivers"
 
 char* history_putfield(char* s, int32_t v)
@@ -481,8 +498,8 @@ void history_second_text(char* s, const tHistorySecond* const f)
     memset(name, 0, sizeof(name));
     frequency_band_str_to_strbuf(name, f->mode_band >> 4, 7);
     s = event_put(event_put(s, name), ",");
-    s = history_putfield(s, f->up * 32);
-    s = history_putfield(s, f->down * 32);
+    s = history_putfield(s, history_rate(f->up));
+    s = history_putfield(s, history_rate(f->down));
     s = history_putfield(s, f->fresh);
     s = history_putfield(s, f->gap * 10);
     uint8_t n = 0;

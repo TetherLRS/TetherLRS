@@ -19,7 +19,7 @@ interface DemoParam {
   unit?: string;
 }
 
-const MODES = ['Fast', 'Medium', 'Long', 'Turbo', 'Fast', 'Long 7x', 'Long', 'XLong', 'Long+', 'XLong', 'Auto'];
+const MODES = ['Turbo+', 'Turbo', 'Fast+', 'Fast', 'Fast', 'Medium', 'Long', 'Long 7x', 'Long', 'Long+', 'XLong', 'XLong', 'Auto'];
 const BANDS = ['2.4 GHz', '915 MHz US', '868 MHz', '433 MHz', '430 MHz ham', '866 MHz India', '915 MHz + 2.4 GHz', '868 MHz + 2.4 GHz'];
 
 export class DemoSerialPort {
@@ -53,8 +53,8 @@ export class DemoSerialPort {
     this.params = [
       { name: 'Bind Phrase', kind: 'phrase', value: 'tlrs.0' },
       {
-        name: 'Mode', kind: 'list', options: MODES, value: 10,
-        allowed: () => [...(band() === 2 && region() === 1 ? [4, 6, 7] : [1, 2, 4, 5, 8, 9]), ...(p('Rx Count').value === 0 ? [10] : [])],
+        name: 'Mode', kind: 'list', options: MODES, value: 12,
+        allowed: () => [...(band() === 2 && region() === 1 ? [4, 8, 11] : [2, 4, 5, 6, 7, 9, 10]), ...(p('Rx Count').value === 0 ? [12] : [])],
       },
       { name: 'RF Band', kind: 'list', options: BANDS, value: 2, allowed: () => (region() === 1 ? [2] : [1, 2]) },
       { name: 'RF Ortho', kind: 'list', options: ['off', '1/3', '2/3', '3/3'], value: 0, allowed: () => (band() === 1 ? [0, 1, 2, 3] : []) },
@@ -63,7 +63,7 @@ export class DemoSerialPort {
       { name: 'Dyn Power', kind: 'list', options: ['off', 'on'], value: 1 },
       { name: 'Radio Scheme', kind: 'list', options: ['auto', 'single', 'dual redund', 'dual bonded', 'dual band'], value: 0, allowed: () => [0, 1, 2, 3] },
       { name: 'Rx Count', kind: 'list', options: ['1', '2', '3', '4'], value: 0 },
-      { name: 'RF Band 2', kind: 'list', options: ['off', '2.4', '915 US', '868', '433', '430 ham', '866 IN'], value: 0, allowed: () => (p('Mode').value === 10 ? [0, 1] : [0]) },
+      { name: 'RF Band 2', kind: 'list', options: ['off', '2.4', '915 US', '868', '433', '430 ham', '866 IN'], value: 0, allowed: () => (p('Mode').value === 12 ? [0, 1] : [0]) },
       { name: 'Tx Power', kind: 'list', options: ['25 mW', '50 mW', '100 mW', '250 mW', '500 mW'], value: 0 },
       { name: 'Tx Diversity', kind: 'list', options: ['enabled', 'antenna1', 'antenna2', 'r:en. t:ant1', 'r:en. t:ant2'], value: 1, allowed: () => [1] },
       { name: 'Tx Ser Port', kind: 'list', options: ['serial', 'wbridge', 'serial2', 'com', 'usb'], value: 0, allowed: () => [0, 4] },
@@ -291,7 +291,7 @@ export class DemoSerialPort {
         const n = name >= 0 ? name : parseInt(v, 10); // an option's name first, as the firmware
         if (isNaN(n) || !this.allowed(p).includes(n)) return this.putsn('err: invalid value');
         p.value = n;
-        if (p.name === 'Rx Count' && n > 0 && this.find('MODE')!.value === 10) this.find('MODE')!.value = 2; // Auto takes one receiver
+        if (p.name === 'Rx Count' && n > 0 && this.find('MODE')!.value === 12) this.find('MODE')!.value = 6; // Auto takes one receiver
       }
       this.putsn('ConfigId:0');
       this.printParam(p);
@@ -427,8 +427,8 @@ export class DemoSerialPort {
     const scheme = this.find('RADIO_SCHEME')!.value as number;
     const sch = scheme === 1 ? 1 : scheme === 2 ? 2 : 3; // the demo pretends two radios on both ends: auto is bonded
     line += ` sch ${sch};`;
-    if (this.find('MODE')!.value === 10) { // Auto: Long in use, on the band set
-      line += ` mode ${p3(2)};`;
+    if (this.find('MODE')!.value === 12) { // Auto: Long in use, on the band set
+      line += ` mode ${p3(6)};`;
       if (this.find('RF_BAND_2')!.value !== 0) line += ` band ${this.find('RF_BAND')!.value};`;
     }
     if (sch === 3) line += ` lanes 2;`;

@@ -219,16 +219,18 @@ void frequency_band_str_to_strbuf(char* const s, uint8_t frequency_band, uint8_t
 void mode_str_to_strbuf(char* const s, uint8_t mode, uint8_t len)
 {
     switch (mode) {
-        case MODE_50HZ:
-        case MODE_FSK_50HZ: strbufstrcpy(s, "Fast", len); break;
-        case MODE_31HZ: strbufstrcpy(s, "Medium", len); break;
-        case MODE_19HZ:
-        case MODE_18HZ: strbufstrcpy(s, "Long", len); break;
-        case MODE_FLRC_111HZ: strbufstrcpy(s, "Turbo", len); break;
-        case MODE_19HZ_7X: strbufstrcpy(s, "Long7x", len); break;
-        case MODE_17HZ: strbufstrcpy(s, "Long+", len); break;
-        case MODE_LR:
-        case MODE_8HZ: strbufstrcpy(s, "XLong", len); break;
+        case MODE_TURBO_PLUS: strbufstrcpy(s, "Turbo+", len); break;
+        case MODE_TURBO: strbufstrcpy(s, "Turbo", len); break;
+        case MODE_FAST_PLUS: strbufstrcpy(s, "Fast+", len); break;
+        case MODE_FAST:
+        case MODE_FAST_FSK: strbufstrcpy(s, "Fast", len); break;
+        case MODE_MEDIUM: strbufstrcpy(s, "Medium", len); break;
+        case MODE_LONG:
+        case MODE_LONG_EU: strbufstrcpy(s, "Long", len); break;
+        case MODE_LONG_7X: strbufstrcpy(s, "Long7x", len); break;
+        case MODE_LONG_PLUS: strbufstrcpy(s, "Long+", len); break;
+        case MODE_XLONG_EU:
+        case MODE_XLONG: strbufstrcpy(s, "XLong", len); break;
         default: strbufstrcpy(s, "?", len);
     }
 }

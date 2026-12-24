@@ -8,7 +8,7 @@
 // Config: what is in use, worked out from the setup
 //*******************************************************
 // setup_configure_config() reads the setup at a start of the controller, and then calls setup_configure_link(), which
-// is also what a restart of the link alone does (Mode = auto's steps, a worn transmit key): it leaves the setup in RAM
+// is also what a restart of the link alone does (Mode = auto's steps): it leaves the setup in RAM
 // as it is, so changes not stored yet and the sessions on the serial ports survive it.
 #ifndef CONFIG_H
 #define CONFIG_H
@@ -31,9 +31,9 @@ void configure_radio_mode(tSxGlobalConfig* const sx, uint8_t mode, SETUP_FREQUEN
     const tModeRadio* r = mode_radio(mode, band == SETUP_FREQUENCY_BAND_2P4_GHZ);
     sx->FrequencyBand = band;
     bool unused = (r->bw_khz == 0); // the link does not use this radio in this mode: it waits in LoRa
-    sx->is_lora = (r->sf != 0 || unused);
-    sx->LoraSf = (unused) ? 5 : r->sf;
-    sx->LoraBw_khz = (!unused) ? r->bw_khz : (band == SETUP_FREQUENCY_BAND_2P4_GHZ) ? 800 : 500;
+    sx->Modem = r->modem;
+    sx->Rate = (unused) ? 5 : r->rate;
+    sx->Bw_khz = (!unused) ? r->bw_khz : (band == SETUP_FREQUENCY_BAND_2P4_GHZ) ? 800 : 500;
 }
 
 
@@ -90,7 +90,7 @@ uint8_t region_power_idx_max(uint8_t region, uint8_t band, uint8_t mode, int8_t 
         limit_dbm = custom_max_dbm; // the plan's own cap
     } else if (region == REGION_EU) {
         limit_dbm = (band == SETUP_FREQUENCY_BAND_2P4_GHZ) ? 18 : // 100 mW e.i.r.p. with a 2 dBi antenna
-                    (mode == MODE_LR) ? 27 : // 869.4-869.65 MHz: 500 mW e.r.p.
+                    (mode == MODE_XLONG_EU) ? 27 : // 869.4-869.65 MHz: 500 mW e.r.p.
                     14; // 863-868.6 MHz: 25 mW e.r.p., with a dipole
     }
 
@@ -106,9 +106,9 @@ uint8_t region_fhss_plan(uint8_t region, uint8_t band, uint8_t mode)
 {
     if (region == REGION_CUSTOM) return FHSS_PLAN_CUSTOM;
     if (band != SETUP_FREQUENCY_BAND_868_MHZ) return FHSS_PLAN_DEFAULT;
-    if (mode == MODE_LR) return FHSS_PLAN_869_LR;
+    if (mode == MODE_XLONG_EU) return FHSS_PLAN_869_LR;
     if (region != REGION_EU) return FHSS_PLAN_DEFAULT;
-    return (mode == MODE_FSK_50HZ) ? FHSS_PLAN_868_EU_FSK : FHSS_PLAN_868_EU_LORA;
+    return (mode == MODE_FAST_FSK) ? FHSS_PLAN_868_EU_FSK : FHSS_PLAN_868_EU_LORA;
 }
 
 
@@ -119,12 +119,10 @@ uint8_t region_fhss_plan(uint8_t region, uint8_t band, uint8_t mode)
 //-- Mode = auto: the mode in use lives here, not in the setup, so a change never wears the EEPROM
 
 uint8_t mode_auto_current = MODE_AUTO; // MODE_AUTO: not chosen yet, the base
-uint8_t mode_auto_pending = MODE_AUTO; // the mode the link is about to restart with, MODE_AUTO = none
 
 //-- RF Band 2: the band in use lives here as well
 
 uint8_t band_auto_current = SETUP_FREQUENCY_BAND_NUM; // none chosen yet: the meeting band
-uint8_t band_auto_pending = SETUP_FREQUENCY_BAND_NUM;
 
 // where Mode = auto starts and meets again: the lower of the two bands, which reaches further, at its base mode
 uint8_t band_auto_meeting(void)
@@ -143,39 +141,30 @@ bool mode_auto_at_meeting(void)
     return (Config.FrequencyBand == band_auto_meeting() && Config.Mode == mode_auto_meeting());
 }
 
-void mode_auto_to_meeting(void)
+// whether the mode in use reaches at least as far
+bool mode_auto_reaches_meeting(void)
 {
-    band_auto_current = band_auto_meeting();
-    mode_auto_current = mode_auto_meeting();
+    return mode_sensitivity_dbm(Config.Mode, Config.FrequencyBand) + band_offset_db(Config.FrequencyBand, band_auto_meeting()) <=
+           mode_sensitivity_dbm(mode_auto_meeting(), band_auto_meeting());
 }
 
-// without a link the meeting point and the mode the link went in take turns: ends left in different modes meet at
-// the base, and a link lost at range comes back in the mode that reached there, which the base may not
-uint8_t mode_auto_lost_mode = MODE_AUTO; // MODE_AUTO: linked, no turns
-uint8_t mode_auto_lost_band;
-
-// a turn's length: at least MODE_AUTO_REVERT_FRAMES frames
-uint8_t mode_auto_revert_s(void)
+// the meeting point's band has it: the base mode, or a slower one
+uint8_t mode_auto_farthest(void)
 {
-    uint32_t s = ((uint32_t)MODE_AUTO_REVERT_FRAMES * Config.frame_rate_ms + 999) / 1000;
-    return (s > MODE_AUTO_REVERT_S) ? s : MODE_AUTO_REVERT_S;
-}
-
-// the turn is over: true when the link restarts in the other place
-bool mode_auto_lost_next(void)
-{
-    if (mode_auto_lost_mode >= MODE_AUTO) { mode_auto_lost_mode = Config.Mode; mode_auto_lost_band = Config.FrequencyBand; }
-    if (!mode_auto_at_meeting()) {
-        mode_auto_to_meeting();
-        return true;
+    uint8_t band = band_auto_meeting();
+    uint16_t modes = mode_mask_for_band(band, Config.Region, Config.CustomSpanKHz);
+    uint8_t best = mode_auto_meeting();
+    for (uint8_t m = 0; m < MODE_AUTO; m++) {
+        if ((modes & (1 << m)) && mode_sensitivity_dbm(m, band) < mode_sensitivity_dbm(best, band)) best = m;
     }
-    if (mode_auto_lost_mode == Config.Mode && mode_auto_lost_band == Config.FrequencyBand) return false; // went at the base
-    // back only to a mode that reaches further than the base: after a fade at a fast one the base keeps the turns
-    int16_t lost_dbm = mode_sensitivity_dbm(mode_auto_lost_mode, mode_auto_lost_band) + band_offset_db(mode_auto_lost_band, Config.FrequencyBand);
-    if (lost_dbm >= mode_sensitivity_dbm(Config.Mode, Config.FrequencyBand)) return false;
-    mode_auto_current = mode_auto_lost_mode;
-    band_auto_current = mode_auto_lost_band;
-    return true;
+    return best;
+}
+
+// how long without a link in either, the same wherever the link is
+uint32_t mode_auto_turn_ms(void)
+{
+    uint32_t ms = (uint32_t)MODE_AUTO_TURN_FRAMES * mode_table[mode_auto_farthest()].period_ms;
+    return (ms > MODE_AUTO_TURN_S * 1000) ? ms : MODE_AUTO_TURN_S * 1000;
 }
 
 
@@ -267,8 +256,8 @@ void configure_fhss(void)
 void configure_radio_scheme(void)
 {
     Config.RadioScheme = RADIO_SCHEME_SINGLE;
-    // in the EU on 868 MHz the modes there fill the on-time limits with one radio sending (FSK 1.8 % per channel of
-    // PSA's 2.7 %, LR 9.4 % of 10 %): a second one would have frames held back every cycle, so one sends
+    // in the EU on 868 MHz the modes there fill the on-time limits with one radio sending (Fast 1.8 % per channel of
+    // PSA's 2.7 %, XLong 9.4 % of 10 %): a second one would have frames held back every cycle, so one sends
     bool eu_868 = (Config.Region == REGION_EU && Config.FrequencyBand == SETUP_FREQUENCY_BAND_868_MHZ);
     if (Config.IsDualBand) {
         Config.RadioScheme = RADIO_SCHEME_DUAL_BAND;
@@ -292,10 +281,9 @@ void configure_cycle(void)
     Config.ReplyNominal = (Config.RxCount > 1) || Config.Bonded || Config.IsDualBand;
     // in the EU below 1 GHz the on-time limits are full with half frames
     bool eu_sub_ghz = (Config.Region == REGION_EU && Config.FrequencyBand != SETUP_FREQUENCY_BAND_2P4_GHZ);
-    bool fixed = (Config.Mode == MODE_19HZ_7X); // LoRa SF6 as the SX127x has it
-    bool flrc = (Config.Mode == MODE_FLRC_111HZ);
-    uint8_t half = (flrc) ? FRAME_TX_RX_LEN_FLRC : FRAME_TX_RX_LEN;
-    uint8_t cap = (flrc) ? FRAME_LEN_MAX_FLRC : FRAME_LEN_MAX;
+    bool fixed = (Config.Mode == MODE_LONG_7X); // LoRa SF6 as the SX127x has it
+    uint8_t half = mode_table[Config.Mode].half;
+    uint8_t cap = mode_table[Config.Mode].cap;
     if (Config.ReplyNominal || eu_sub_ghz || fixed) cap = half;
     configure_frame_len(half, cap, fixed);
 
@@ -314,7 +302,7 @@ void configure_cycle(void)
 void configure_connect(void)
 {
     uint16_t tmo_ms = CONNECT_TMO_MS;
-    if (tmo_ms < 5 * Config.frame_rate_ms) tmo_ms = 5 * Config.frame_rate_ms; // LR needs a few frames
+    if (tmo_ms < 5 * Config.frame_rate_ms) tmo_ms = 5 * Config.frame_rate_ms; // the EU's XLong needs a few frames
     Config.connect_tmo_systicks = SYSTICK_DELAY_MS(tmo_ms);
 
     // a listening receiver stays on a channel for two rounds of the Tx: with a privacy level each has another order
@@ -362,7 +350,9 @@ void configure_sync_words(const tCommonSetup* const common)
 
     Config.FrameSyncWord = sync_word;
     Config.Sx.FskSyncWord = Config.Sx2.FskSyncWord = sync_word;
-    Config.Sx.FlrcSyncWord = Config.Sx2.FlrcSyncWord = bind_dblword + 0x11111111 * common->Ortho;
+    uint32_t flrc_word = bind_dblword + 0x11111111 * common->Ortho;
+    if ((flrc_word >> 16) == 0x8C38 || (flrc_word >> 16) == 0x630E) flrc_word ^= 0x01000000; // starts the SX128x cannot have
+    Config.Sx.FlrcSyncWord = Config.Sx2.FlrcSyncWord = flrc_word;
 }
 
 

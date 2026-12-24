@@ -48,14 +48,14 @@ class Sx126xDriver : public tRadioChip<Sx126xDriverBase>
 
     void UseCrystal(bool on) { has_crystal = on; }
 
-    void Configure(void)
+    void Configure(bool calibrate) // the calibration is the band's
     {
         // after a reset the chip is here already; a restart of the link comes from FS, and the packet type and the
         // image calibration want STDBY_RC
         SetStandby(SX126X_STDBY_CONFIG_STDBY_RC);
         delay_us(1000);
 
-        SetPacketType((gconfig->is_lora) ? SX126X_PACKET_TYPE_LORA : SX126X_PACKET_TYPE_GFSK);
+        SetPacketType((is_lora()) ? SX126X_PACKET_TYPE_LORA : SX126X_PACKET_TYPE_GFSK);
 
         SetTxClampConfig(); // workaround 15.2.2, datasheet p.105
 
@@ -66,7 +66,7 @@ class Sx126xDriver : public tRadioChip<Sx126xDriverBase>
         // image calibration per datasheet 9.2.1
         // default for SX1261/2 (E22/E77-900) is 902 to 928 MHz
         // default for SX1268 (E22/E77-400) is 470 to 510 MHz
-        switch (gconfig->FrequencyBand) {
+        if (calibrate) switch (gconfig->FrequencyBand) {
         case SETUP_FREQUENCY_BAND_868_MHZ:
         case SETUP_FREQUENCY_BAND_866_MHZ_IN: CalibrateImage(SX126X_CAL_IMG_863_MHZ_1, SX126X_CAL_IMG_863_MHZ_2); break;
         case SETUP_FREQUENCY_BAND_433_MHZ:
@@ -89,13 +89,14 @@ class Sx126xDriver : public tRadioChip<Sx126xDriverBase>
 
         UpdateRfPower();
 
-        if (gconfig->is_lora) {
-            uint8_t bw = (gconfig->LoraBw_khz == 125) ? SX126X_LORA_BW_125 : (gconfig->LoraBw_khz == 250) ? SX126X_LORA_BW_250 : SX126X_LORA_BW_500;
-            SetModulationParams(gconfig->LoraSf, bw, SX126X_LORA_CR_4_5);
+        if (is_lora()) {
+            uint8_t bw = (gconfig->Bw_khz == 125) ? SX126X_LORA_BW_125 : (gconfig->Bw_khz == 250) ? SX126X_LORA_BW_250 : SX126X_LORA_BW_500;
+            SetModulationParams(gconfig->Rate, bw, SX126X_LORA_CR_4_5);
             set_packet_params();
             // SetSymbNumTimeout() against false detection of a preamble (datasheet 14.5, p.103) fails with the corrected register byte
-        } else { // 100 kb/s
-            SetModulationParamsGFSK(100000, SX126X_GFSK_PULSESHAPE_BT_1, SX126X_GFSK_BW_312000, 50000);
+        } else {
+            bool fast = (gconfig->Rate == 250); // or 100 kb/s
+            SetModulationParamsGFSK(gconfig->Rate * 1000UL, SX126X_GFSK_PULSESHAPE_BT_1, (fast) ? SX126X_GFSK_BW_467000 : SX126X_GFSK_BW_312000, (fast) ? 93750 : 50000);
             set_packet_params();
             SetSyncWordGFSK(gconfig->FskSyncWord);
         }
@@ -160,7 +161,7 @@ class Sx126xDriver : public tRadioChip<Sx126xDriverBase>
     void GetPacketStatus(int8_t* const RssiSync, int8_t* const Snr)
     {
         int16_t rssi;
-        if (gconfig->is_lora) {
+        if (is_lora()) {
             Sx126xDriverBase::GetPacketStatus(&rssi, Snr);
             // mimic behavior of sx128x, sx1276
             // not in the datasheet, but suggested by data
@@ -199,7 +200,7 @@ class Sx126xDriver : public tRadioChip<Sx126xDriverBase>
 #endif
     }
 
-    // every frame tells its own length, in the packet's header; only the 19 Hz 7x mode has none, all its frames are
+    // every frame tells its own length, in the packet's header; only the Long 7x mode has none, all its frames are
     // equally long. For receiving it is the longest one
     void set_frame_len(uint8_t len)
     {
@@ -210,11 +211,12 @@ class Sx126xDriver : public tRadioChip<Sx126xDriverBase>
 
     void set_packet_params(void)
     {
-        if (gconfig->is_lora) {
+        if (is_lora()) {
             SetPacketParams(LORA_PREAMBLE, (gconfig->FrameLenFixed) ? SX126X_LORA_HEADER_DISABLE : SX126X_LORA_HEADER_ENABLE,
                             frame_len, SX126X_LORA_CRC_DISABLE, SX126X_LORA_IQ_NORMAL);
         } else {
-            SetPacketParamsGFSK(16, SX126X_GFSK_PREAMBLE_DETECTOR_LENGTH_8BITS, 16, SX126X_GFSK_ADDRESS_FILTERING_DISABLE,
+            uint8_t preamble = fsk_preamble_bits(gconfig->Rate); // half of it is enough to detect one
+            SetPacketParamsGFSK(preamble, (preamble > 16) ? SX126X_GFSK_PREAMBLE_DETECTOR_LENGTH_16BITS : SX126X_GFSK_PREAMBLE_DETECTOR_LENGTH_8BITS, 16, SX126X_GFSK_ADDRESS_FILTERING_DISABLE,
                                 SX126X_GFSK_PKT_VAR_LEN, frame_len, SX126X_GFSK_CRC_OFF, SX126X_GFSK_WHITENING_ENABLE);
         }
     }

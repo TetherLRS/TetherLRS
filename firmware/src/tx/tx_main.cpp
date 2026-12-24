@@ -174,8 +174,12 @@ tLinkSender sender; // what goes up, to all receivers: a new payload once every 
 tArqReceiver rarq[RX_SLOT_NUM]; // what came down, one per receiver or per lane of bonded radios
 tShareTx share;
 
+uint32_t cycle_sent_us; // the air time of this cycle's frame, 0: it was held back
+uint16_t tick_1hz_cycles;
+
 #include "tx_slots.h"
 #include "tx_bond.h"
+#include "../common/link_move.h"
 #include "tx_commands.h"
 #include "tx_mode_auto.h"
 #include "tx_link.h"
@@ -440,15 +444,6 @@ INITCONTROLLER_END
             GOTO_RESTARTCONTROLLER;
         }
 
-        if (link_restart_due()) { // nothing is stored
-            if (mode_auto_pending != MODE_AUTO) {
-                mode_auto_current = mode_auto_pending;
-                band_auto_current = band_auto_pending;
-                event_log.LinkChanged(mode_auto_current, band_auto_current);
-            }
-            mode_auto_hold_s = MODE_AUTO_HOLD_S;
-            link_restart();
-        }
         return; // the frame comes next
     }
 
@@ -458,7 +453,7 @@ INITCONTROLLER_END
     if (cycle_guard || link_state == LINK_STATE_TRANSMIT_SEND) return; // the frame has to go at its time
 
     // the frame is on its way or the answer is: the keys of the next ones
-    if (!bind.IsInBind() && crypto.Ahead(fhss.Cycle(), Config.Bonded, Config.RxCount, FRAME_DATA_MAX)) return;
+    if (!bind.IsInBind() && crypto.Ahead(fhss.Time_ms(), fhss.Next_ms(), Config.Bonded, Config.RxCount, FRAME_DATA_MAX)) return;
 
     //-- Do MAVLink & MSP
 

@@ -4,7 +4,7 @@ import { JOURNAL_MAX, journal, note } from './journal';
 import { buildReport, reportName, statsTable, systemOf, withoutSecrets, type ReportParts } from './report';
 
 const KEY = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
-const sample: LinkStats = { lq: 98, lqValid: 100, rxLq: 97, rssi1: -61, rssi2: -127, rxRssi: -63, snr1: 8, snr2: 0, bytesTx: 120, bytesRx: 1410, mode: 2, band: 2 };
+const sample: LinkStats = { lq: 98, lqValid: 100, rxLq: 97, rssi1: -61, rssi2: -127, rxRssi: -63, snr1: 8, snr2: 0, bytesTx: 120, bytesRx: 1410, mode: 6, band: 2 };
 
 const parts = (p: Partial<ReportParts> = {}): ReportParts => ({
   tool: '2.0.0', runsOn: 'desktop app', at: new Date(2026, 11, 24, 3, 5, 9), answers: [], stats: [], terminal: [], notes: [], ...p,

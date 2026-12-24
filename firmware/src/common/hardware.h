@@ -81,42 +81,44 @@ const uint8_t HW_BAND_DEFAULT = (HW_BANDS & BAND_BIT(BAND_868_MHZ)) ? SETUP_FREQ
 
 #define MODE_BIT(mode)  (1 << MODE_##mode)
 
-#if defined DEVICE_HAS_SX128x || defined DEVICE_HAS_DUAL_SX126x_SX128x || defined DEVICE_HAS_LR20xx
-  #define HW_MODES_2P4      (MODE_BIT(50HZ) | MODE_BIT(31HZ) | MODE_BIT(19HZ) | MODE_BIT(FLRC_111HZ))
+#if defined DEVICE_HAS_LR20xx
+  #define HW_MODES_2P4      (MODE_BIT(TURBO_PLUS) | MODE_BIT(TURBO) | MODE_BIT(FAST_PLUS) | MODE_BIT(FAST) | MODE_BIT(MEDIUM) | MODE_BIT(LONG))
+#elif defined DEVICE_HAS_SX128x || defined DEVICE_HAS_DUAL_SX126x_SX128x
+  #define HW_MODES_2P4      (MODE_BIT(TURBO_PLUS) | MODE_BIT(TURBO) | MODE_BIT(FAST) | MODE_BIT(MEDIUM) | MODE_BIT(LONG))
 #elif defined DEVICE_HAS_LR11xx
-  #define HW_MODES_2P4      (MODE_BIT(50HZ) | MODE_BIT(31HZ) | MODE_BIT(19HZ))
+  #define HW_MODES_2P4      (MODE_BIT(FAST_PLUS) | MODE_BIT(FAST) | MODE_BIT(MEDIUM) | MODE_BIT(LONG))
 #else
   #define HW_MODES_2P4      0
 #endif
 
 #if defined DEVICE_HAS_LR11xx || defined DEVICE_HAS_LR20xx
-  #define HW_MODES_SUB_GHZ  (MODE_BIT(31HZ) | MODE_BIT(19HZ) | MODE_BIT(FSK_50HZ) | MODE_BIT(17HZ) | MODE_BIT(8HZ) | MODE_BIT(19HZ_7X))
+  #define HW_MODES_SUB_GHZ  (MODE_BIT(FAST_PLUS) | MODE_BIT(FAST_FSK) | MODE_BIT(MEDIUM) | MODE_BIT(LONG) | MODE_BIT(LONG_PLUS) | MODE_BIT(XLONG) | MODE_BIT(LONG_7X))
 #elif defined DEVICE_HAS_SX126x || defined DEVICE_HAS_DUAL_SX126x_SX128x
-  #define HW_MODES_SUB_GHZ  (MODE_BIT(31HZ) | MODE_BIT(19HZ) | MODE_BIT(FSK_50HZ) | MODE_BIT(17HZ) | MODE_BIT(8HZ))
+  #define HW_MODES_SUB_GHZ  (MODE_BIT(FAST_PLUS) | MODE_BIT(FAST_FSK) | MODE_BIT(MEDIUM) | MODE_BIT(LONG) | MODE_BIT(LONG_PLUS) | MODE_BIT(XLONG))
 #elif defined DEVICE_HAS_DUAL_SX126x_SX126x
-  #define HW_MODES_SUB_GHZ  (MODE_BIT(31HZ) | MODE_BIT(19HZ))
+  #define HW_MODES_SUB_GHZ  (MODE_BIT(MEDIUM) | MODE_BIT(LONG))
 #elif defined DEVICE_HAS_SX127x
-  #define HW_MODES_SUB_GHZ  MODE_BIT(19HZ_7X)
+  #define HW_MODES_SUB_GHZ  MODE_BIT(LONG_7X)
 #else
   #define HW_MODES_SUB_GHZ  0
 #endif
 
-// in the EU the 868 MHz on-time limits leave only FSK and the two modes made for them, which elsewhere have better
-// ones beside them: 19 Hz carries more than 18 Hz, 8 Hz more than LR
+// in the EU the 868 MHz on-time limits leave only Fast and the two modes made for them, which elsewhere have better
+// ones beside them: the other Long and XLong carry more
 #if defined DEVICE_HAS_LR11xx
-  #define HW_MODES_EU_868   (MODE_BIT(FSK_50HZ) | MODE_BIT(18HZ) | MODE_BIT(LR))
+  #define HW_MODES_EU_868   (MODE_BIT(FAST_FSK) | MODE_BIT(LONG_EU) | MODE_BIT(XLONG_EU))
 #else
-  #define HW_MODES_EU_868   (MODE_BIT(FSK_50HZ) | MODE_BIT(18HZ))
+  #define HW_MODES_EU_868   (MODE_BIT(FAST_FSK) | MODE_BIT(LONG_EU))
 #endif
 
 
-const bool HW_ONLY_7X = (HW_MODES_SUB_GHZ == MODE_BIT(19HZ_7X)); // an SX127x
+const bool HW_ONLY_7X = (HW_MODES_SUB_GHZ == MODE_BIT(LONG_7X)); // an SX127x
 
 
 // without auto, which is a choice among these; in a custom plan those it is wide enough for, or the narrowest
 uint16_t mode_mask_for_band(uint8_t band, uint8_t region, uint16_t custom_span_khz = UINT16_MAX)
 {
-    if (band >= FREQUENCY_BAND_NUM) return MODE_BIT(31HZ) | MODE_BIT(19HZ) | MODE_BIT(FSK_50HZ); // dual band
+    if (band >= FREQUENCY_BAND_NUM) return MODE_BIT(MEDIUM) | MODE_BIT(LONG) | MODE_BIT(FAST_FSK); // dual band
     if (band == SETUP_FREQUENCY_BAND_868_MHZ && region == REGION_EU) return HW_MODES_EU_868;
     bool is_2p4 = (band == SETUP_FREQUENCY_BAND_2P4_GHZ);
     uint16_t modes = (is_2p4) ? HW_MODES_2P4 : HW_MODES_SUB_GHZ;

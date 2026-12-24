@@ -8,7 +8,7 @@
 // TetherLRS: the rules of the EU region, checked before each transmission, chosen at runtime (Setup.Common.Region)
 // - 863-869.2 MHz, ETSI EN 300 220-2 V3.3.1, polite spectrum access (4.6):
 //   listen >= 160 us below the CCA threshold, >= 100 ms off on the same frequency, <= 100 s per hour per channel
-// - 869.4-869.65 MHz (band O, LR mode): <= 10 % duty cycle per hour, no listening needed
+// - 869.4-869.65 MHz (band O, XLong): <= 10 % duty cycle per hour, no listening needed
 // - 2.4 GHz, ETSI EN 300 328: listen before talk above 10 mW, with ExpressLRS's thresholds (EU_CE_2400)
 // The on-time limits are token buckets which start empty, so restarting cannot add time.
 //********************************************************
@@ -24,7 +24,7 @@
 #define REGULATORY_CCA_WINDOW_US        200 // EN 300 220-2 asks for >= 160 us
 #define REGULATORY_CCA_TIME_US          (REGULATORY_CCA_RSSI_VALID_US + REGULATORY_CCA_WINDOW_US + 50)
 #define REGULATORY_TOFF_MS              100
-#define REGULATORY_FREQ_NUM             24 // the 21 FSK channels plus the bind channel
+#define REGULATORY_FREQ_NUM             32 // the EU's 9 LoRa, 21 FSK and one narrow channel: Mode = auto goes from one to the other
 
 #ifndef SX_LNA_GAIN_DB
 #define SX_LNA_GAIN_DB                  0 // with an external LNA the chip reads the antenna level plus this
@@ -129,7 +129,7 @@ class tRegulatory
         int8_t pwr_dbm = power_dbm(antenna);
         int16_t thr;
         if (r == REGULATORY_RULE_LBT && band(antenna) == SETUP_FREQUENCY_BAND_2P4_GHZ) { // ExpressLRS EU_CE_2400 for 25/50/100 mW
-            bool lora = (antenna == ANTENNA_2) ? Config.Sx2.is_lora : Config.Sx.is_lora;
+            bool lora = (((antenna == ANTENNA_2) ? Config.Sx2.Modem : Config.Sx.Modem) == MODEM_LORA);
             thr = ((pwr_dbm <= 14) ? -65 : (pwr_dbm <= 17) ? -68 : -71) - ((lora) ? 0 : 2);
         } else { // EN 300 220-2 tables 11 and 17: 10 log(OCW in kHz) - 117 dBm, +15 dB below 100 mW e.r.p., +11 dB up to 500 mW
             uint16_t ocw_khz = mode_radio(Config.Mode, false)->bw_khz; // 500 kHz LoRa, 250 kHz FSK, the narrow modes less

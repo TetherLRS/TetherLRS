@@ -24,13 +24,6 @@ uint8_t rx_log_wanted; // the page of the receiver's event log the CLI asks for
 bool rx_log_here; // and it is in rx_log
 tRxCmdFrameRxLog rx_log;
 uint8_t link_startup_cnt; // cycles since the last setup request to a receiver that is not connected
-bool doLinkRestart; // Mode = auto: the link restarts with mode_auto_current
-uint8_t link_restart_cnt; // the restart waits for this many cycles: the next frame acks the receiver's answer
-bool link_restart_acked; // the receiver's answer was acked: the restart takes the mode it named
-
-// Mode = auto, tx_mode_auto.h
-uint8_t mode_auto_up_s, mode_auto_down_s, mode_auto_lost_s, mode_auto_mismatch, mode_auto_task_s;
-uint8_t mode_auto_hold_s = 0; // seconds before the next change; not reset by the restart a change makes
 
 
 void link_task_init(void)
@@ -42,11 +35,6 @@ void link_task_init(void)
     link_startup_cnt = 0;
 
     doParamsStore = false;
-    doLinkRestart = false;
-    link_restart_cnt = 0;
-    link_restart_acked = false;
-    mode_auto_up_s = mode_auto_down_s = mode_auto_lost_s = mode_auto_mismatch = mode_auto_task_s = 0;
-    mode_auto_pending = MODE_AUTO;
 }
 
 
@@ -208,17 +196,7 @@ void receive_command_answer(tFrame* const frame, uint8_t slot)
         unpack_rxcmdframe_rxsetupdata_brief(data, rxslot[slot].device_name, &rxslot[slot].firmware_version);
     }
 
-    if (link_task == LINK_TASK_TX_SET_LINK && slot == rx_selected) {
-        // the receiver restarts with the mode it names; an answer to an older request names none
-        if (SetupMetaData.rx_link_pending == (uint8_t)(mode_auto_pending | (band_auto_pending << 4))) {
-            // one more frame, SET_LINK again, which acks this answer: the receiver restarts on that ack, while a data
-            // frame would tell it the change was given up
-            if (!link_restart_cnt) link_restart_cnt = 2;
-        } else if (++mode_auto_mismatch >= MODE_AUTO_ANSWER_MISMATCH_MAX) { // the receiver will not take it
-            mode_auto_pending = MODE_AUTO;
-            link_task_reset();
-        }
-    } else if (link_task_to_all()) {
+    if (link_task_to_all()) {
         link_task_answers |= (1 << slot);
         if (link_task_all_answered()) link_task_reset();
     } else if (link_task_slot == slot) {
@@ -236,7 +214,7 @@ bool receive_hello(tFrame* const frame, uint8_t slot)
     uint8_t* data = frame_data(frame);
     if (data[0] != FRAME_CMD_RX_HELLO || frame->data_len != 1 + 8 + CRYPTO_HELLO_MAC_LEN) return false;
     memcpy(&hello, data + 1, 8);
-    crypto.HelloMac(mac, hello, fhss.Cycle(), slot);
+    crypto.HelloMac(mac, hello, fhss.Time_ms(), slot);
     if (memcmp(data + 1 + 8, mac, CRYPTO_HELLO_MAC_LEN)) return false;
     if (hello == rxslot[slot].hello) return true;
     rxslot[slot].hello = hello;
@@ -279,11 +257,6 @@ uint8_t pack_txcmd(uint8_t* const data) // returns its length
         data[0] = FRAME_CMD_GET_RX_LOG;
         data[1] = rx_log_wanted;
         return 2;
-    case LINK_TASK_TX_SET_LINK:
-        data[0] = FRAME_CMD_SET_LINK;
-        data[1] = mode_auto_pending;
-        data[2] = band_auto_pending;
-        return 3;
     }
     return 1;
 }
@@ -293,10 +266,9 @@ uint8_t pack_txcmd(uint8_t* const data) // returns its length
 void link_task_update(void)
 {
     // a command to a receiver that is not connected goes out once: the data frames and the other receivers come back
-    // after it; a link change is given up with it (STORE ends on its own timer, a restart already counting down goes on)
+    // after it (STORE ends on its own timer)
     if (link_task != LINK_TASK_NONE && link_task != LINK_TASK_TX_STORE_RX_PARAMS && link_task_sent &&
-        !slot_connected(link_task_slot) && !link_restart_cnt && !link_task_to_all()) {
-        if (link_task == LINK_TASK_TX_SET_LINK) mode_auto_pending = MODE_AUTO;
+        !slot_connected(link_task_slot) && !link_task_to_all()) {
         link_task_reset();
     }
     // a change to every receiver: also done when the ones still missing went away

@@ -64,10 +64,10 @@
 #define SETUP_OPT_SERIAL_LINK_MODE       "transp.,mavlink,mavlinkX,mspX"
 #define SETUP_OPT_SERIAL_LINK_MODE_DISP  "transp.,mavlink,mavlnkX,mspX"
 
-// in the order of MODE_ENUM; two share a name where no band and region offers both: LoRa 50 Hz and FSK are Fast, the
-// EU's 18 Hz and LR are its Long and XLong
-#define SETUP_OPT_MODE                "Fast,Medium,Long,Turbo,Fast,Long 7x,Long,XLong,Long+,XLong,Auto" // used below in LIST_COMMON, also in cli
-#define SETUP_OPT_MODE_DISP           "Fast,Medium,Long,Turbo,Fast,Long7x,Long,XLong,Long+,XLong,Auto" // used in display, 7 chars max, better 6 chars
+// in the order of MODE_ENUM; two share a name where no band and region offers both: 2.4 GHz has its Fast and the bands
+// below 1 GHz theirs, the EU has its own Long and XLong
+#define SETUP_OPT_MODE                "Turbo+,Turbo,Fast+,Fast,Fast,Medium,Long,Long 7x,Long,Long+,XLong,XLong,Auto" // used below in LIST_COMMON, also in cli
+#define SETUP_OPT_MODE_DISP           "Turbo+,Turbo,Fast+,Fast,Fast,Medium,Long,Long7x,Long,Long+,XLong,XLong,Auto" // used in display, 7 chars max, better 6 chars
 
 #define SETUP_OPT_RFBAND              "2.4,915 US,868,433,430 ham,866 IN,915+2.4,868+2.4" // used below in LIST_COMMON
 #define SETUP_OPT_RF_BAND_CLI         "2.4 GHz,915 MHz US,868 MHz,433 MHz,430 MHz ham,866 MHz India,915 MHz + 2.4 GHz,868 MHz + 2.4 GHz" // used in cli

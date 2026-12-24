@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseParamLine } from './device/cli-parse';
+import { modeName, parseParamLine } from './device/cli-parse';
 import { choicesOf, paramHidden, paramSection } from './param-meta';
 
 const line = (l: string) => parseParamLine(l)!;
@@ -26,19 +26,22 @@ describe('which parameters the page shows', () => {
 describe('the speeds as the list shows them', () => {
   const opt = (...o: [number, string][]) => o.map(([index, text]) => ({ index, text }));
 
-  it('go from the fastest, with what each carries, Auto last', () => {
-    const free = opt([1, 'Medium'], [2, 'Long'], [4, 'Fast'], [8, 'Long+'], [9, 'XLong'], [10, 'Auto']);
+  it('come with what each carries', () => {
+    const free = opt([2, 'Fast+'], [4, 'Fast'], [5, 'Medium'], [6, 'Long'], [9, 'Long+'], [10, 'XLong'], [12, 'Auto']);
     expect(choicesOf('Mode', free)).toEqual(
-      opt([4, 'Fast · 4.1 kB/s'], [1, 'Medium · 2.5 kB/s'], [2, 'Long · 1.6 kB/s'], [8, 'Long+ · 1.4 kB/s'], [9, 'XLong · 0.7 kB/s'], [10, 'Auto']),
+      opt([2, 'Fast+ · 9.2 kB/s'], [4, 'Fast · 4.1 kB/s'], [5, 'Medium · 2.6 kB/s'], [6, 'Long · 1.5 kB/s'], [9, 'Long+ · 1.4 kB/s'], [10, 'XLong · 0.7 kB/s'], [12, 'Auto']),
     );
-  });
-
-  it('tell what the longer frames of Turbo carry', () => {
-    expect(choicesOf('Mode', opt([3, 'Turbo']))).toEqual(opt([3, 'Turbo · 11.2 kB/s']));
+    expect(choicesOf('Mode', opt([0, 'Turbo+'], [1, 'Turbo']))).toEqual(opt([0, 'Turbo+ · 19.7 kB/s'], [1, 'Turbo · 11.2 kB/s']));
   });
 
   it("tell the EU's from the others of the same name by their rate", () => {
-    expect(choicesOf('Mode', opt([4, 'Fast'], [6, 'Long'], [7, 'XLong']))).toEqual(opt([4, 'Fast · 4.1 kB/s'], [6, 'Long · 1.5 kB/s'], [7, 'XLong · 0.2 kB/s']));
+    expect(choicesOf('Mode', opt([4, 'Fast'], [8, 'Long'], [11, 'XLong']))).toEqual(opt([4, 'Fast · 4.1 kB/s'], [8, 'Long · 1.5 kB/s'], [11, 'XLong · 0.1 kB/s']));
+  });
+
+  it('are left as they are for a 1.0 radio, where the numbers mean others', () => {
+    const l = opt([0, '50 Hz'], [1, '31 Hz'], [10, 'auto']);
+    expect(choicesOf('Mode', l)).toEqual(l);
+    expect([modeName(0, 'v1.0.1'), modeName(0, 'v2.0-dev'), modeName(6), modeName(20)]).toEqual(['50 Hz', 'Turbo+', 'Long', '20']);
   });
 
   it('leave every other list as it is', () => {

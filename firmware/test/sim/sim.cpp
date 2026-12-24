@@ -71,12 +71,12 @@ static void bind_all(const tSettings& tx_settings, const tSettings& rx_settings 
 
 
 // for a while a device at each end sends, then all of it must be there; bytes a second
-static void data_both_ways(int up, int down, int seconds, const char* what, int receivers = 0)
+static void data_both_ways(int up, int down, int seconds, const char* what, int receivers = 0, uint32_t baud = 115200)
 {
     if (!receivers) receivers = W.num - 1;
-    tFeed gcs = { 0, 0, 115200, (uint32_t)up, 40 };
+    tFeed gcs = { 0, 0, baud, (uint32_t)up, 40 };
     std::vector<tFeed> fc;
-    for (int n = 1; n <= receivers; n++) fc.push_back({ n, (uint8_t)(n % 4), 115200, (uint32_t)down, 60 });
+    for (int n = 1; n <= receivers; n++) fc.push_back({ n, (uint8_t)(n % 4), baud, (uint32_t)down, 60 });
     feeds.push_back(&gcs);
     for (auto& f : fc) feeds.push_back(&f);
 
@@ -95,10 +95,10 @@ static void data_both_ways(int up, int down, int seconds, const char* what, int 
 
 
 // more data than the link takes: how much of it arrives, in bytes a second
-static void data_most(int seconds, int* up, int* down)
+static void data_most(int seconds, int* up, int* down, uint32_t baud = 115200)
 {
-    tFeed gcs = { 0, 0, 115200, 9000, 64 };
-    tFeed fc = { 1, 1, 115200, 9000, 64 };
+    tFeed gcs = { 0, 0, baud, baud / 11, 64 };
+    tFeed fc = { 1, 1, baud, baud / 11, 64 };
     feeds = { &gcs, &fc };
     run_ms(2000);
     size_t up_from = W.node[1].out.size(), down_from = W.node[0].out.size();
@@ -167,15 +167,15 @@ static void s_bind(void)
 
 template <int MODE> static void s_mode(void) // each mode, one radio at a time
 {
-    static const char* const names[] = { "Fast", "Medium", "Long", "Turbo" };
+    static const char* const names[] = { "Turbo+", "Turbo", nullptr, "Fast", nullptr, "Medium", "Long" }; // as MODE_ENUM has them, those of an SX1280
     world_init(1, 10 + MODE);
-    bind_all({ { "Bind Phrase", "simula" }, { "Mode", names[MODE] }, { "Radio Scheme", "single" } });
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", names[MODE] }, { "Radio Scheme", "single" }, { "Tx Ser Baudrate", "230400" } }, { { "Rx Ser Baudrate", "230400" } });
     check(get(0, "mode") == MODE && get(1, "mode") == MODE, names[MODE]);
     int up, down;
-    data_most(10, &up, &down);
+    data_most(10, &up, &down, 230400);
     printf("       at most %d bytes/s to the receiver and %d from it at once\n", up, down);
     check(all_up(), "too much data does not take the link down");
-    data_both_ways(up / 3, down / 3, 10, "a third of it");
+    data_both_ways(up / 3, down / 3, 10, "a third of it", 1, 230400);
     char s[80];
     snprintf(s, sizeof(s), "the answer comes %d to %d us after the frame", get(0, "turn_min"), get(0, "turn_max"));
     check(get(0, "turn_min") > 450 && get(0, "turn_max") < 700, s);
@@ -474,6 +474,7 @@ template <int LOSS> static void s_auto_steps(void)
         set_loss((s < 90) ? LOSS / 100.0 : 0.02); // with more the link is not good enough to go up
         run_ms(10);
         if (!get(0, "connected") || !get(1, "connected")) { away_ms += 10; away += 10; away_most = std::max(away_most, away); continue; }
+        if (away > 1500 || get(0, "mode") != last) printf("       %3d s of the round: mode %d to %d, %d ms without a link\n", s, last, get(0, "mode"), away);
         away = 0;
         if (get(0, "mode") != last) modes++;
         last = get(0, "mode");
@@ -485,6 +486,60 @@ template <int LOSS> static void s_auto_steps(void)
     run_ms(5000);
     feeds.clear();
     at_fc.Whole("from ground"); at_gcs.Whole("to ground");
+}
+
+
+// the longest time without data at a device's port, where some is due every few ms
+static int longest_pause_ms(int n, size_t from)
+{
+    auto& out = W.node[n].out;
+    int64_t most = 0;
+    for (size_t i = from + 1; i < out.size(); i++) most = std::max(most, out[i].t - out[i - 1].t);
+    return most / MS;
+}
+
+
+// the signal goes away and comes back, slowly, fast, and at once: the mode is changed before the link is lost, no data is
+// lost with it and none waits long
+template <int MODE> static void s_auto_fade(void)
+{
+    world_init(1, 45 + MODE);
+    tSettings settings = { { "Bind Phrase", "simula" }, { "Mode", "Auto" } };
+    if (MODE) settings.push_back({ "Privacy", "strong" });
+    bind_all(settings);
+    for (int slope : { 1, 2, 3, 5, 10, 20, 40, 1000 }) {
+        set_path(75);
+        run_ms(8000);
+        int fastest = get(0, "mode");
+        tFeed gcs = { 0, 0, 115200, 2000, 40 }, fc = { 1, 1, 115200, 2000, 40 };
+        feeds = { &gcs, &fc };
+        tTake at_fc(1, &gcs), at_gcs(0, &fc);
+        run_ms(500);
+        size_t from[2] = { W.node[0].out.size(), W.node[1].out.size() };
+        int away_ms = 0, last = fastest, modes = 0;
+        int64_t t = W.now;
+        auto go = [&](int64_t until) {
+            while (W.now < until) {
+                double s = (W.now - t) / 1e9, fade_s = 41.0 / slope;
+                set_path((s < fade_s) ? 75 + slope * s : (s < fade_s + 5) ? 116 : std::max(75.0, 116 - slope * (s - fade_s - 5)));
+                run_ms(1);
+                if (!get(0, "connected") || !get(1, "connected")) away_ms++;
+                if (get(0, "mode") != last) { last = get(0, "mode"); modes++; }
+            }
+        };
+        go(t + (int64_t)((41.0 / slope + 5) * 1e9));
+        int slowest = last;
+        go(t + (int64_t)((82.0 / slope + 11) * 1e9));
+        for (auto f : feeds) f->bytes_per_s = 0;
+        run_ms(1000);
+        feeds.clear();
+        int pause[2] = { longest_pause_ms(0, from[0]), longest_pause_ms(1, from[1]) };
+        printf("       %4d dB/s: mode %d, %d and %d, %d changes; %d ms without a link, %d ms without data at the most\n", slope, fastest, slowest, last, modes, away_ms, std::max(pause[0], pause[1]));
+        check(!away_ms, "the link stayed");
+        check(std::max(pause[0], pause[1]) < 1000, "the data did not wait long");
+        check(last == fastest, "it is as fast as before");
+        at_fc.Whole("from ground"); at_gcs.Whole("to ground");
+    }
 }
 
 
@@ -567,6 +622,17 @@ static void s_bonded_turbo(void) // the shortest cycle
 }
 
 
+static void s_bonded_turbo_plus(void)
+{
+    world_init(1, 78);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Turbo+" }, { "Tx Ser Baudrate", "230400" } }, { { "Rx Ser Baudrate", "230400" } });
+    check_ms(run_until_true(6000, [] { return get(0, "lanes") == 2; }), 6000, "two lanes");
+    data_both_ways(15000, 15000, 10, "data", 1, 230400);
+    set_loss(0.1);
+    data_both_ways(10000, 10000, 20, "one of 10 frames lost", 1, 230400);
+}
+
+
 static void s_redundant(void) // the same frame on two channels
 {
     world_init(1, 71);
@@ -593,6 +659,128 @@ static void s_wifi(void) // three access points beside the ground radio, on the 
     run_ms(5000);
     check(all_up(), "connected");
     data_both_ways(200, 300, 20, "data");
+}
+
+
+// ExpressLRS on 2.4 GHz, its ground end beside the ground radio and its receiver beside the receiver: src/src/common.cpp there
+static tOther elrs(int rate, float dbm, float path, float beside_ground, float beside_rx)
+{
+    tOther o = {};
+    o.channels = 80; o.mhz = 2400.4;
+    o.hop = (rate == 1000) ? 2 : 4;
+    o.answer = (rate == 150) ? 32 : (rate == 333) ? 16 : 128;
+    o.period = 1000000000LL / rate;
+    o.airtime = ((rate == 1000) ? 389 : (rate == 500) ? 1507 : (rate == 333) ? 2374 : (rate == 250) ? 3300 : 5871) * 1000LL;
+    o.needed = (rate == 1000) ? -1.5f : (rate == 150) ? -7.5f : (rate == 250) ? -5.0f : -2.5f;
+    o.dbm = dbm; o.path = path;
+    for (int n = 0; n < SIM_NODES; n++) { o.to[0][n] = (n) ? path : beside_ground; o.to[1][n] = (n) ? beside_rx : path; }
+    return o;
+}
+
+
+// another pair of radios like these, in Fast: down and up on a channel
+static tOther tetherlrs(float dbm, float path, float from_ground, float from_rx)
+{
+    tOther o = {};
+    o.channels = 80; o.mhz = 2400.4;
+    o.hop = o.answer = 2;
+    o.period = 10 * MS; o.airtime = 8 * MS;
+    o.needed = -5.0f;
+    o.dbm = dbm; o.path = path;
+    for (int n = 0; n < SIM_NODES; n++) { o.to[0][n] = from_ground; o.to[1][n] = from_rx; }
+    return o;
+}
+
+
+// data for ten seconds with others on the air: what comes through of it, and of theirs
+struct tBeside { int mode, changes, away_ms, lq[2]; double data[2], late_ms, theirs; };
+
+static tBeside beside(const char* what, int up, int down)
+{
+    for (auto& o : W.other) o.sent[0] = o.sent[1] = o.lost[0] = o.lost[1] = 0;
+    tFeed gcs = { 0, 0, 115200, (uint32_t)up, 40 }, fc = { 1, 1, 115200, (uint32_t)down, 60 };
+    feeds = { &gcs, &fc };
+    tTake at_fc(1, &gcs), at_gcs(0, &fc);
+    tBeside b = {};
+    b.mode = get(0, "mode");
+    for (int i = 0; i < 1000; i++) {
+        run_ms(10);
+        if (!(i % 100)) { b.lq[0] += get(0, "slot_lq"); b.lq[1] += get(1, "lq"); }
+        if (get(0, "mode") != b.mode) { b.mode = get(0, "mode"); b.changes++; }
+        if (!get(0, "connected") || !get(1, "connected")) b.away_ms += 10;
+    }
+    for (auto f : feeds) f->bytes_per_s = 0;
+    run_ms(1000);
+    feeds.clear();
+    at_fc.Do(); at_gcs.Do();
+    b.data[0] = 100.0 * at_fc.got / gcs.sent.size();
+    b.data[1] = 100.0 * at_gcs.got / fc.sent.size();
+    b.late_ms = at_gcs.late_sum / 1e6 / std::max(1u, at_gcs.got);
+    int sent = 0, lost = 0;
+    for (auto& o : W.other) { sent += o.sent[0] + o.sent[1]; lost += o.lost[0] + o.lost[1]; }
+    b.theirs = 100.0 * lost / std::max(1, sent);
+    printf("       %s: mode %d, %d changes, LQ %d and %d, data %.1f %% and %.1f %%, %.0f ms late, %d ms away; they lose %.1f %%\n", what, b.mode, b.changes,
+        b.lq[0] / 10, b.lq[1] / 10, b.data[0], b.data[1], b.late_ms, b.away_ms, b.theirs);
+    if (at_fc.gap_num + at_gcs.gap_num) printf("       lost from ground:%s; to it:%s\n", at_fc.gaps.c_str(), at_gcs.gaps.c_str());
+    return b;
+}
+
+
+// The same aircraft has both. With Mode = Auto the data gets through as long as this link is not much weaker than what is
+// left of the other one's transmitter beside it; short frames do so where long ones do not
+static void s_elrs(void)
+{
+    world_init(1, 140);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Auto" } });
+    for (int rate : { 333, 150, 500, 1000 }) {
+        for (int path : { 60, 80, 100 }) {
+            set_path(path);
+            W.other = { elrs(rate, 20, path, 45, 35) };
+            run_ms(4000);
+            char what[60];
+            snprintf(what, sizeof(what), "%4d Hz, %3d dB", rate, path);
+            tBeside b = beside(what, 200, 1500);
+            check(b.data[0] == 100 && b.data[1] == 100 && b.late_ms < 100 && !b.away_ms, "all the data is there, soon");
+            check(b.theirs < ((path < 100) ? 8 : 18), "and theirs");
+        }
+        for (int i = 0; i < 3; i++) {
+            set_path(200);
+            run_ms(3000 + 700 * i);
+            set_path(100);
+            check_ms(run_until_true(12000, [] { return get(0, "connected") && get(1, "connected"); }), 12000, "gone for a while, back");
+            run_ms(5000);
+        }
+        set_path(110);
+        run_ms(4000);
+        beside("  farther", 200, 1500);
+    }
+}
+
+
+static void s_crowd(void) // three WiFi networks, two pairs of radios like these and an ELRS, all of other people
+{
+    world_init(1, 141);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Auto" } });
+    for (int path : { 70, 90, 100, 105 }) {
+        set_path(path);
+        W.jammer = { { -1, 2402, 2422, -70, 7 * MS, 3 * MS }, { -1, 2427, 2447, -75, 5 * MS, 1 * MS }, { -1, 2452, 2472, -80, 11 * MS, 5 * MS } };
+        W.other = { tetherlrs(20, 90, 80, 85), tetherlrs(20, 90, 85, 75), elrs(250, 20, 80, 75, 75) };
+        run_ms(4000);
+        char what[60];
+        snprintf(what, sizeof(what), "%3d dB", path);
+        tBeside b = beside(what, 200, 1500);
+        check(b.data[0] == 100 && b.data[1] == 100 && b.late_ms < 100 && !b.away_ms, "all the data is there, soon");
+        check(b.theirs < 5, "and theirs");
+    }
+    // and in one mode, with much data
+    int up, down;
+    data_most(10, &up, &down);
+    printf("       at most %d bytes/s to the receiver and %d from it at once, mode %d, lanes %d\n", up, down, get(0, "mode"), get(0, "lanes"));
+    W.other.clear();
+    W.jammer.clear();
+    run_ms(15000);
+    printf("       they are gone: mode %d, lanes %d\n", get(0, "mode"), get(0, "lanes"));
+    check(get(0, "mode") <= 3, "a fast one");
 }
 
 
@@ -724,7 +912,7 @@ static void s_settings(void) // changed over the air, from the ground radio's co
     check(has(type(0, "p mode = medium;", 500), "Mode"), "mode");
     check(has(type(0, "p rx_ser_link_mode = mavlink;", 500), "mavlink"), "the receiver's serial link mode");
     type(0, "pstore;", 1000);
-    check_ms(run_until_true(15000, [] { return all_up() && get(0, "mode") == 1 && get(1, "mode") == 1; }), 15000, "both restarted in Medium");
+    check_ms(run_until_true(15000, [] { return all_up() && get(0, "mode") == 5 && get(1, "mode") == 5; }), 15000, "both restarted in Medium");
     run_ms(1100);
     check(has(type(0, "+++", 1500), "OK"), "+++ again");
     std::string s = type(0, "pl rx;", 2000);
@@ -1377,10 +1565,10 @@ static void s_history(void) // the ground radio's link history
 
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind },
-    { "fast", s_mode<0> }, { "medium", s_mode<1> }, { "long", s_mode<2> }, { "turbo", s_mode<3> },
+    { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
     { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
-    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
+    { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
     { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };

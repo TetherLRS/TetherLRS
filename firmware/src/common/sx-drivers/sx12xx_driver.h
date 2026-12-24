@@ -13,7 +13,7 @@
 
 
 #include "../hal/hal.h"
-#include "../modes.h"
+#include "../airtime.h"
 
 
 #ifdef DEVICE_HAS_I2C_DAC

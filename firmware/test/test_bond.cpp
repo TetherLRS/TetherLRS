@@ -63,6 +63,14 @@ int main(void)
     accepted(r, BOND_LANE_A, 0, "A8");
     check("  the second after its A", out == "B7A8B8");
 
+    out.clear();
+    accepted(r, BOND_LANE_B, 1, "B9");
+    r.Drop();
+    check("the link is gone: what waits goes out", out == "B9");
+    accepted(r, BOND_LANE_B, 0, "Ba"); // the next link has a number that was the last A's before
+    accepted(r, BOND_LANE_A, 0, "Aa");
+    check("  the numbers of the next one are its own", out == "B9AaBa");
+
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails ? 1 : 0;
 }

@@ -150,7 +150,7 @@ void setup_default(uint8_t config_id)
     common->Region = SETUP_REGION;
     common->DynPower = SETUP_DYN_POWER;
     common->RadioScheme = RADIO_SCHEME_AUTO;
-    common->CustomFreqKHz = 869525; // the EU 500 mW channel, as the LR mode
+    common->CustomFreqKHz = 869525; // the EU 500 mW channel, as its XLong
     common->CustomSpanKHz = 250;
     common->CustomLbt = 1;
     common->CustomPowerMaxDbm = 27;

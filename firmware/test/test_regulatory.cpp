@@ -19,7 +19,7 @@ static uint32_t now_us = 0;
 uint32_t millis32(void) { return now_us / 1000; }
 uint16_t micros16(void) { now_us += 5; return (uint16_t)now_us; } // each call takes 5 us
 
-struct tSxCfg { uint8_t FrequencyBand; bool is_lora; };
+struct tSxCfg { uint8_t FrequencyBand; uint8_t Modem; };
 struct { uint8_t Region; uint8_t Mode; uint8_t CustomLbt; tSxCfg Sx; tSxCfg Sx2; } Config;
 
 struct tSxStub {
@@ -69,8 +69,8 @@ static void eu868(bool lora = true)
 {
     Config.Region = REGION_EU;
     Config.Sx.FrequencyBand = SETUP_FREQUENCY_BAND_868_MHZ;
-    Config.Sx.is_lora = lora;
-    Config.Mode = (lora) ? MODE_18HZ : MODE_FSK_50HZ;
+    Config.Sx.Modem = (lora) ? MODEM_LORA : MODEM_FSK;
+    Config.Mode = (lora) ? MODE_LONG_EU : MODE_FAST_FSK;
     Config.Sx2 = Config.Sx;
     sx = tSxStub();
     sx2 = tSxStub();

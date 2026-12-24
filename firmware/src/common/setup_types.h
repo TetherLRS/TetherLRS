@@ -48,16 +48,18 @@ typedef enum : uint8_t {
 
 
 typedef enum {
-    MODE_50HZ = 0,
-    MODE_31HZ,
-    MODE_19HZ,
-    MODE_FLRC_111HZ,
-    MODE_FSK_50HZ,
-    MODE_19HZ_7X,
-    MODE_18HZ, // 31 Hz radio settings at 55 ms, fits the EU 868 MHz on-time limits
-    MODE_LR, // one 125 kHz channel at 869.525 MHz, slow, 500 mW allowed in the EU
-    MODE_17HZ, // sub-GHz LoRa BW250 SF5 at 60 ms: narrow plans
-    MODE_8HZ, // sub-GHz LoRa BW125 SF5 at 120 ms: the narrowest
+    MODE_TURBO_PLUS = 0, // from the fastest to the one that reaches furthest; what each is, see mode_table
+    MODE_TURBO,
+    MODE_FAST_PLUS,
+    MODE_FAST,
+    MODE_FAST_FSK, // Fast below 1 GHz
+    MODE_MEDIUM,
+    MODE_LONG,
+    MODE_LONG_7X, // Long as an SX127x has it
+    MODE_LONG_EU, // Medium's radio settings with longer pauses: fits the EU 868 MHz on-time limits
+    MODE_LONG_PLUS, // for narrow plans
+    MODE_XLONG, // for the narrowest
+    MODE_XLONG_EU, // one 125 kHz channel at 869.525 MHz, slow, 500 mW allowed in the EU
     MODE_AUTO, // the Tx picks among the modes above from the link's margin; Config.Mode is the one in use
     MODE_NUM,
 } MODE_ENUM;
@@ -418,7 +420,6 @@ typedef struct
     uint16_t rx_Mode_allowed_mask;
     uint8_t rx_radio_count; // radios the connected receiver has
     uint8_t rx_radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
-    uint8_t rx_link_pending; // the band (bits 4-7) and mode (bits 0-3) the receiver is about to restart with, MODE_AUTO = none
     uint16_t rx_Mode_allowed_mask_band2; // the modes the receiver can run on RF Band 2
     int16_t rx_power_mw[8]; // the receiver's power levels, its Rx Power options
 } tSetupMetaData;
@@ -428,9 +429,9 @@ typedef struct
 // can be/are derived from setup parameters, from defines, or otherwise
 typedef struct
 {
-    bool is_lora; // or FLRC on 2.4 GHz, FSK below 1 GHz
-    uint8_t LoraSf;
-    uint16_t LoraBw_khz; // 800 is 812.5
+    uint8_t Modem; // MODEM_ENUM
+    uint16_t Rate; // LoRa's spreading factor, or kb/s
+    uint16_t Bw_khz; // LoRa's, 800 is 812.5
     uint16_t FskSyncWord;
     uint32_t FlrcSyncWord;
     int8_t Power_dbm;
@@ -470,7 +471,7 @@ typedef struct
     uint8_t RadioScheme; // RADIO_SCHEME_ENUM resolved for this pair, never auto
     bool TransmitBoth; // the same frame goes out of both radios, dual band or dual redundant
     bool Bonded; // two radios, two lanes with a frame each: twice the data, one frame on both when a lane is poor
-    bool ModeAuto; // Mode is auto: the mode in use is mode_auto_current, 19 Hz at start and when the link is lost
+    bool ModeAuto; // Mode is auto: the mode in use is mode_auto_current, Long at start and when the link is lost
     uint8_t Band1; // RF Band as set; FrequencyBand is the band in use
     uint8_t Band2; // RF Band 2 as SETUP_FREQUENCY_BAND_ENUM, SETUP_FREQUENCY_BAND_NUM = off
     uint8_t RxCount; // receivers in the cycle, 1 .. RX_SLOT_NUM

@@ -64,7 +64,6 @@ typedef enum {
     LINK_TASK_TX_STORE_RX_PARAMS,
     LINK_TASK_TX_GET_RX_SETUPDATA_WRELOAD,
     LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP,
-    LINK_TASK_TX_SET_LINK, // Mode = auto: the mode to restart with
     LINK_TASK_TX_GET_RX_LOG, // the page rx_log_wanted of the receiver's event log
 #endif
 

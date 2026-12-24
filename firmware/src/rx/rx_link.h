@@ -24,9 +24,7 @@
 uint8_t link_state;
 uint8_t link_sent; // a bit per radio: its frame is out
 
-tLinkSender sender; // what goes up: lane A, and lane B of bonded radios
 tArqReceiver rarq[LINK_LANE_NUM]; // what came down
-tShareRx share;
 tBondReorder bond; // the Tx's lanes, put out in order
 
 bool rx_silent; // the Tx's last frame said Downlink off; frames keep saying it, so nothing is stored
@@ -121,8 +119,6 @@ uint8_t link_task;
 uint8_t link_log_page; // of the event log, for the Tx
 bool link_hello; // the Tx has to name this receiver's random before its keys count: tell it
 bool doParamsStore;
-bool doLinkRestart; // Mode = auto: the link restarts with mode_auto_current
-bool link_restart_after_ack; // the answer naming the new mode went out: restart once the Tx has it
 
 
 void link_task_init(void)
@@ -130,15 +126,19 @@ void link_task_init(void)
     link_task = LINK_TASK_NONE;
     link_hello = false;
     doParamsStore = false;
-    doLinkRestart = false;
-    link_restart_after_ack = false;
-    mode_auto_pending = MODE_AUTO;
 }
 
 
 bool frame_for_me(tFrame* const frame) // the receiver its command and the reception it reports are for
 {
     return !Config.LinkHeader || ((frame_link_header(frame) >> LINK_HDR_TX_SLOT_SHIFT) & LINK_HDR_SLOT_MASK) == Config.RxSlot;
+}
+
+
+// with a privacy level this end has the clock from the STARTUP on
+void set_link_time(uint32_t time_ms)
+{
+    if (!crypto.PrivacyLevel()) fhss.SetCycle(fhss.CycleAt(time_ms));
 }
 
 
@@ -159,7 +159,8 @@ void receive_command(tFrame* const frame)
         doParamsStore = true;
         return;
     case FRAME_CMD_SET_CHANNELS:
-        fhss.Swap((tFhssSwap*)(data + 1), (frame->data_len - 1) / sizeof(tFhssSwap));
+        set_link_time(((tTxCmdFrameSetChannels*)data)->time_ms);
+        fhss.Swap((tFhssSwap*)((tTxCmdFrameSetChannels*)data)->swap, (frame->data_len - sizeof(tTxCmdFrameSetChannels)) / sizeof(tFhssSwap));
         return;
     }
 
@@ -180,19 +181,13 @@ void receive_command(tFrame* const frame)
         link_task = LINK_TASK_NONE; // no data frames come meanwhile to tell that the Tx has its answer
         rx_update.Put(data + 1, frame->data_len - 1);
         break;
-    case FRAME_CMD_SET_LINK: {
-        // Mode = auto: the mode and band to restart with; the answer names them, the restart waits for the Tx to have
-        // the answer; a band or mode this receiver cannot run is not taken, and the answer says none
-        uint8_t mode = data[1];
-        uint8_t band = data[2];
-        bool band_ok = (band == Config.Band1) || (band == Config.Band2);
-        if (Config.ModeAuto && band_ok && mode < MODE_AUTO && (mode_mask_for_band(band, Config.Region, Config.CustomSpanKHz) & (1 << mode))) {
-            mode_auto_pending = mode;
-            band_auto_pending = band;
-        } else {
-            mode_auto_pending = MODE_AUTO;
-        }
-        link_task = LINK_TASK_RX_SEND_RX_SETUPDATA;
+    case FRAME_CMD_SET_LINK: { // the Tx only names what this receiver can run, and hears nothing if it does not go there
+        tTxCmdFrameSetLink* f = (tTxCmdFrameSetLink*)data;
+        uint8_t mode = f->mode;
+        uint8_t band = f->band;
+        set_link_time(f->time_ms);
+        if (!Config.ModeAuto || (band != Config.Band1 && band != Config.Band2) || mode >= MODE_AUTO) break;
+        if (mode_mask_for_band(band, Config.Region, Config.CustomSpanKHz) & (1 << mode)) link_move.Plan(mode, band, fhss.Cycle() + f->cycles);
         break; }
     }
 }
@@ -211,7 +206,10 @@ bool receive_startup(tFrame* const frame, uint32_t* const cycle)
     uint8_t* data = frame_data(frame);
     if (data[0] != FRAME_CMD_GET_RX_SETUPDATA_STARTUP || frame->data_len != 1 + CRYPTO_STARTUP_LEN) return false;
 
-    switch (crypto.OpenStartup(data + 1, (Config.LinkHeader) ? Config.RxSlot : 0, connected(), cycle)) {
+    uint32_t time_ms = 0;
+    uint8_t res = crypto.OpenStartup(data + 1, (Config.LinkHeader) ? Config.RxSlot : 0, connected(), &time_ms);
+    *cycle = fhss.CycleAt(time_ms);
+    switch (res) {
     case CRYPTO_STARTUP_ASK:
         if (link_well()) return false;
         link_hello = true;
@@ -264,7 +262,7 @@ bool prepare_hello(uint8_t antenna)
     frame->rx.kind = FRAME_KIND_PLAIN;
     frame_data(frame)[0] = FRAME_CMD_RX_HELLO;
     memcpy(frame_data(frame) + 1, &hello, 8);
-    crypto.HelloMac(frame_data(frame) + 1 + 8, hello, fhss.Cycle(), (Config.LinkHeader) ? Config.RxSlot : 0);
+    crypto.HelloMac(frame_data(frame) + 1 + 8, hello, fhss.Time_ms(), (Config.LinkHeader) ? Config.RxSlot : 0);
     link_hello = false;
     return frame_close(frame, LINK_LANE_A, 1 + 8 + CRYPTO_HELLO_MAC_LEN);
 }
@@ -277,24 +275,23 @@ bool prepare_frame(uint8_t antenna)
 
     stats.last_transmit_antenna = antenna;
 
-    if (link_restart_after_ack && sender.arq[LINK_LANE_A].acked) { // the Tx has the answer naming the new mode: restart with it
-        link_restart_after_ack = false;
-        doLinkRestart = true;
-    }
-
     uint8_t data_room = share.Room() - frame_layout.empty;
-    uint8_t data_max = share.Limit() - frame_layout.empty;
+    uint8_t len_max = share.Limit();
+    if (len_max > link_move.FrameLenMax()) len_max = link_move.FrameLenMax();
+    uint8_t data_max = len_max - frame_layout.empty;
     link_data_up_x8 += data_max * ((lanes) ? 2 : 1) - link_data_up_x8 / 8;
 
     // the Tx alone hears it, whatever the number of receivers
-    sender.SetTries(link_tries(Config.Mode, Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT, lanes, stats.FreshFrames()));
+    sender.SetTries(link_tries(Config.Mode, Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT, false, stats.FreshFrames()));
 
     if (sender.arq[LINK_LANE_A].acked) rx_update.Arrived(sender.Tag(LINK_LANE_A));
 
     if (sender.Free(lanes)) {
+        if (sender.HasRest()) { // of the payload before
+            sender.Load(lanes, data_max, rx_read_payload);
+        } else
         if (link_task == LINK_TASK_RX_SEND_RX_SETUPDATA) {
             sender.LoadCmd(lanes, pack_rxcmdframe_rxsetupdata(sender.Data(LINK_LANE_A)));
-            if (mode_auto_pending != MODE_AUTO) link_restart_after_ack = true;
         } else
         if (link_task == LINK_TASK_RX_SEND_LOG) {
             tRxCmdFrameRxLog log;
@@ -309,8 +306,6 @@ bool prepare_frame(uint8_t antenna)
             data[0] = FRAME_CMD_RX_UPDATE;
             memcpy(data + 1, &status, sizeof(status));
             sender.LoadCmd(lanes, 1 + sizeof(status), status.state);
-        } else
-        if (doLinkRestart) { // no data into the last frame before the link restarts, it would be lost
         } else
         if (connected()) {
             if (sender.Load(lanes, data_max, rx_read_payload)) {
@@ -460,13 +455,8 @@ void receive_frame(tFrame* const frame, uint8_t lane)
         return;
     }
 
-    // no command: the Tx has its answer, on lane A, lane B carries data beside lane A's commands; and a link change still
-    // waiting was given up, since after a change the Tx sends one more SET_LINK and restarts
-    if (lane == LINK_LANE_A) {
-        link_task = LINK_TASK_NONE;
-        mode_auto_pending = MODE_AUTO;
-        link_restart_after_ack = false;
-    }
+    // no command: the Tx has its answer, on lane A, lane B carries data beside lane A's commands
+    if (lane == LINK_LANE_A) link_task = LINK_TASK_NONE;
 
     if (!connected()) return;
     if (is_new) {

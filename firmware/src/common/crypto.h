@@ -21,9 +21,9 @@ Key handling:
   another one then: a STARTUP recorded earlier is worth nothing, so an old key never comes back and no nonce is ever
   used twice under one key. A Tx that hears nobody (Downlink off) cannot know that random: its STARTUP says so, and a
   receiver takes it only while it has no link. The HELLO has a MAC of the static key.
-- the nonce of a frame is the number of its cycle, which both ends know: it costs no bytes. It starts anywhere, and a
-  STARTUP tells it. No end seals two frames of one lane in the same cycle, or in one before the last, and none opens
-  them: a recorded frame is worth nothing either.
+- the nonce of a frame is when its cycle began on the link's clock, which both ends know: it costs no bytes. The clock
+  starts anywhere, and a STARTUP tells it. No end seals two frames of one lane in the same cycle, or in one before the
+  last, and none opens them: a recorded frame is worth nothing either.
 - since the nonce is known beforehand, the key stream is made while the radio sends or listens, see Ahead(): when the
   frame comes only the MAC is left.
 - a frame is sealed as in NaCl's secretbox: the first 32 bytes of the key stream are the MAC's key, the data takes
@@ -45,7 +45,7 @@ Key handling:
 
 
 #define CRYPTO_BIND_KEY_LEN   16
-#define CRYPTO_STARTUP_LEN    48 // three 8-byte randoms, the 4-byte cycle, the 12-byte nonce and the 8-byte mac
+#define CRYPTO_STARTUP_LEN    48 // three 8-byte randoms, the 4-byte time, the 12-byte nonce and the 8-byte mac
 #define CRYPTO_HELLO_MAC_LEN  8
 #define CRYPTO_HELLO_ONE_WAY  UINT64_MAX // in the place of the receiver's random: the Tx cannot hear it
 #define CRYPTO_MAC_MAX_LEN    16
@@ -100,9 +100,10 @@ class tCrypto
     bool Seal(uint32_t cycle, uint8_t lane, uint8_t* const buf, uint8_t header_len, uint8_t data_len);
     bool Open(uint32_t cycle, uint8_t slot, uint8_t lane, uint8_t* const buf, uint8_t header_len, uint8_t data_len);
 
+    // cycle: its beginning on the link's clock, in ms
     // for idle moments: a block of the key stream for this cycle's frames, or for the next one's where this one's are
     // through; frames: of two bonded lanes, or of so many receivers. False: there is nothing left to do
-    bool Ahead(uint32_t cycle, bool lanes, uint8_t receivers, uint8_t data_len);
+    bool Ahead(uint32_t cycle, uint32_t next, bool lanes, uint8_t receivers, uint8_t data_len);
 
     uint64_t SessionRandom(void) { return (_key_rx_set[0]) ? _receive_random[0] : 0; } // Rx only, only for reporting, no function
 

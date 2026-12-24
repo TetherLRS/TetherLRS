@@ -142,7 +142,7 @@ static void ahead(uint8_t level)
             text[len] = '\0';
             for (int calls = 0; calls < 20; calls++) {
                 bool lanes = lane || (calls & 1);
-                for (int i = 0; i < calls; i++) { tx.Ahead(cycle + 1, lanes, 1, 161); rx.Ahead(cycle + 1, lanes, 1, 161); }
+                for (int i = 0; i < calls; i++) { tx.Ahead(cycle + 1, cycle + 2, lanes, 1, 161); rx.Ahead(cycle + 1, cycle + 2, lanes, 1, 161); }
                 tAir down = sealed(tx, text, lane);
                 tAir without = sealed_in(cycle, plain_tx, text, lane);
                 if (memcmp(down.buf, without.buf, HEADER_LEN + tx.MacLen() + len)) same = false;
@@ -157,8 +157,8 @@ static void ahead(uint8_t level)
     opens(rx, 0, sealed(tx, "both"), "both");
     opens(tx, 0, sealed_in(cycle, rx, "ways"), "ways");
     int n = 0;
-    while (tx.Ahead(cycle, false, 1, 161)) n++; // both of this cycle are through: it is the next one's
-    check("there is an end to it", n == ((level == SIGNED) ? 2 : 8) && !tx.Ahead(cycle, false, 1, 161));
+    while (tx.Ahead(cycle, cycle + 1, false, 1, 161)) n++; // both of this cycle are through: it is the next one's
+    check("there is an end to it", n == ((level == SIGNED) ? 2 : 8) && !tx.Ahead(cycle, cycle + 1, false, 1, 161));
     tx.SetTransmitKey(0xDDDD000011112222ULL);
     plain_tx.SetTransmitKey(0xDDDD000011112222ULL);
     tAir down = sealed(tx, "new key"), without = sealed_in(cycle, plain_tx, "new key");

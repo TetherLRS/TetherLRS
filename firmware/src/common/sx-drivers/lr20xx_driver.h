@@ -54,7 +54,7 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
         return (GetLastStatusCmd() == LR20XX_STATUS_CMD_DAT);
     }
 
-    void Configure(void)
+    void Configure(bool calibrate) // the calibrations are the band's
     {
         // Order from DATASHEET:
         // SetPacketType, SetModulationParams, SetPacketParams, SetPAConfig, SetTxParams
@@ -80,32 +80,39 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
         // frequency changes > 10 MHz or temperature changes > 10 Celsius
         // not so clear what to do, I guess setting a frequency is what it needs
         // datasheet says CalibFE() is done for the current frequency and rx path if no argument is given
-        switch (gconfig->FrequencyBand) {
-        case SETUP_FREQUENCY_BAND_2P4_GHZ: SetRfFrequency(2440000000); break;
-        case SETUP_FREQUENCY_BAND_868_MHZ: SetRfFrequency(865500000); break;
-        case SETUP_FREQUENCY_BAND_866_MHZ_IN: SetRfFrequency(866000000); break;
-        case SETUP_FREQUENCY_BAND_433_MHZ:
-        case SETUP_FREQUENCY_BAND_70_CM_HAM: SetRfFrequency(440000000); break;
-        default: SetRfFrequency(915000000);
+        if (calibrate) {
+            switch (gconfig->FrequencyBand) {
+            case SETUP_FREQUENCY_BAND_2P4_GHZ: SetRfFrequency(2440000000); break;
+            case SETUP_FREQUENCY_BAND_868_MHZ: SetRfFrequency(865500000); break;
+            case SETUP_FREQUENCY_BAND_866_MHZ_IN: SetRfFrequency(866000000); break;
+            case SETUP_FREQUENCY_BAND_433_MHZ:
+            case SETUP_FREQUENCY_BAND_70_CM_HAM: SetRfFrequency(440000000); break;
+            default: SetRfFrequency(915000000);
+            }
+            Calibrate(LR20XX_CALIBRATE_ALL);
+            CalibFE();
         }
-        Calibrate(LR20XX_CALIBRATE_ALL);
-        CalibFE();
 
-        if (gconfig->is_lora) {
-            uint8_t bw = (gconfig->LoraBw_khz == 125) ? LR20XX_LORA_BW_125 : (gconfig->LoraBw_khz == 250) ? LR20XX_LORA_BW_250 :
-                         (gconfig->LoraBw_khz == 500) ? LR20XX_LORA_BW_500 : LR20XX_LORA_BW_812;
+        if (is_lora()) {
+            uint8_t bw = (gconfig->Bw_khz == 125) ? LR20XX_LORA_BW_125 : (gconfig->Bw_khz == 250) ? LR20XX_LORA_BW_250 :
+                         (gconfig->Bw_khz == 500) ? LR20XX_LORA_BW_500 : LR20XX_LORA_BW_812;
             SetPacketType(LR20XX_PACKET_TYPE_LORA);
-            SetLoraModulationParams(gconfig->LoraSf, bw, (is_2p4()) ? LR20XX_LORA_CR_LI_4_5 : LR20XX_LORA_CR_4_5, LR20XX_LORA_LDRO_OFF); // recommended setting for BW500
-            if (Config.Mode == MODE_19HZ_7X) EnableSx127xCompatibility();
+            SetLoraModulationParams(gconfig->Rate, bw, (is_2p4()) ? LR20XX_LORA_CR_LI_4_5 : LR20XX_LORA_CR_4_5, LR20XX_LORA_LDRO_OFF); // recommended setting for BW500
+            if (Config.Mode == MODE_LONG_7X) EnableSx127xCompatibility();
             set_packet_params();
-        } else if (is_2p4()) { // FLRC, 650 kb/s
+        } else if (gconfig->Modem == MODEM_FLRC) { // bandwidths the closest to the SX128x's
             SetPacketType(LR20XX_PACKET_TYPE_FLRC);
-            SetModulationParamsFLRC(LR20XX_FLRC_BR_650_BW_888, LR20XX_FLRC_CR_1_2, LR20XX_FLRC_PULSESHAPE_BT_1); // the closest to the SX128x's bandwidth of 600 kHz
+            if (gconfig->Rate == 1300) {
+                SetModulationParamsFLRC(LR20XX_FLRC_BR_1300_BW_1333, LR20XX_FLRC_CR_3_4, LR20XX_FLRC_PULSESHAPE_BT_1);
+            } else {
+                SetModulationParamsFLRC(LR20XX_FLRC_BR_650_BW_888, LR20XX_FLRC_CR_1_2, LR20XX_FLRC_PULSESHAPE_BT_1);
+            }
             set_packet_params();
             SetSyncWordFLRC(LR20XX_FLRC_SYNCWORD_1, gconfig->FlrcSyncWord);
-        } else { // FSK, 100 kb/s
+        } else { // bandwidths the closest to the SX126x's
+            bool fast = (gconfig->Rate == 250); // or 100 kb/s
             SetPacketType(LR20XX_PACKET_TYPE_FSK);
-            SetModulationParamsFSK(100000 | LR20XX_FSK_BITRATE_DIRECT, LR20XX_FSK_PULSESHAPE_BT_1, LR20XX_FSK_BW_307700, 50000); // the closest to the SX126x's 312 kHz
+            SetModulationParamsFSK((gconfig->Rate * 1000UL) | LR20XX_FSK_BITRATE_DIRECT, LR20XX_FSK_PULSESHAPE_BT_1, (fast) ? FSK_BW_476000 : (uint8_t)LR20XX_FSK_BW_307700, (fast) ? 93750 : 50000);
             set_packet_params();
             SetWhiteningParamsFSK(LR20XX_FSK_WHITEN_TYPE_SX126x_SX127x, 0x0100); // LR1121 data sheet says seed default is 0x0100
             SetSyncWordFSK(gconfig->FskSyncWord, LR20XX_FSK_SYNC_BITORDER_MSB, 16); // MSB for sx126x compatibility
@@ -211,9 +218,9 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
     void GetPacketStatus(int8_t* const RssiSync, int8_t* const Snr)
     {
         int16_t rssi, rssi_s;
-        if (gconfig->is_lora) {
+        if (is_lora()) {
             GetLoraPacketStatus(&rssi, &rssi_s, Snr);
-        } else if (is_2p4()) { // FLRC has no SNR
+        } else if (gconfig->Modem == MODEM_FLRC) { // it has no SNR
             GetPacketStatusFLRC(&rssi, &rssi_s);
             *Snr = 0;
         } else {
@@ -226,6 +233,8 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
     int8_t GetRssiInst_dbm(void) { return rssi_limited(GetRssiInst()); }
 
   private:
+    enum { FSK_BW_476000 = 0x51 }; // Semtech's own driver has it, the library's list does not
+
     uint8_t head[16]; // the start of a frame read ahead
     uint8_t head_len;
 
@@ -247,7 +256,7 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
 #endif
     }
 
-    // every frame tells its own length, in the packet's header; only the 19 Hz 7x mode has none, all its frames are
+    // every frame tells its own length, in the packet's header; only the Long 7x mode has none, all its frames are
     // equally long. For receiving it is the longest one
     void set_frame_len(uint8_t len)
     {
@@ -258,14 +267,15 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
 
     void set_packet_params(void)
     {
-        if (gconfig->is_lora) {
+        if (is_lora()) {
             SetLoraPacketParams(LORA_PREAMBLE, (gconfig->FrameLenFixed) ? LR20XX_LORA_HEADER_DISABLE : LR20XX_LORA_HEADER_ENABLE,
                                 frame_len, LR20XX_LORA_CRC_DISABLE, LR20XX_LORA_IQ_NORMAL);
-        } else if (is_2p4()) {
+        } else if (gconfig->Modem == MODEM_FLRC) {
             SetPacketParamsFLRC(LR20XX_FLRC_PREAMBLE_LENGTH_32_BITS, LR20XX_FLRC_SYNCWORD_LEN_32_BITS, LR20XX_FLRC_SYNC_TX_1,
                                 LR20XX_FLRC_SYNC_MATCH_1, LR20XX_FLRC_PKT_FORMAT_VAR_LEN, LR20XX_FLRC_CRC_OFF, frame_len);
         } else {
-            SetPacketParamsFSK(16, LR20XX_FSK_PREAMBLE_DETECTOR_LENGTH_8_BITS, LR20XX_FSK_LONG_PREAMBLE_MODE_OFF,
+            uint8_t preamble = fsk_preamble_bits(gconfig->Rate); // half of it is enough to detect one
+            SetPacketParamsFSK(preamble, (preamble > 16) ? LR20XX_FSK_PREAMBLE_DETECTOR_LENGTH_16_BITS : LR20XX_FSK_PREAMBLE_DETECTOR_LENGTH_8_BITS, LR20XX_FSK_LONG_PREAMBLE_MODE_OFF,
                                LR20XX_FSK_PREAMBLE_LEN_UNIT_BYTES, LR20XX_FSK_ADDR_COMP_DISABLE, LR20XX_FSK_PKT_FORMAT_VAR_LEN_8_BIT_HEADER,
                                frame_len, LR20XX_FSK_CRC_OFF, LR20XX_FSK_WHITENING_ENABLE);
         }

@@ -55,18 +55,18 @@ int main()
     check("serial speeds 57/115/230 -> 0/1/2, 38 -> none", sik_serial_speed_to_idx(57) == 0 &&
           sik_serial_speed_to_idx(115) == 1 && sik_serial_speed_to_idx(230) == 2 && sik_serial_speed_to_idx(38) < 0);
 
-    const uint16_t rates[] = { 4100, 2562, 1547, 9111, 4100, 1547, 1490, 146 };
-    check("air speed: 50 Hz 32, 31 Hz 19, 19 Hz 16, FLRC 64, 18 Hz 16, LR 4",
+    const uint16_t rates[] = { 19666, 11222, 9181, 4100, 4100, 2562, 1547, 1547, 1490, 1366, 683, 146 }; // by MODE_ENUM
+    check("air speed: Turbo+ 192, Turbo 96, Fast+ 64, Fast 32, Medium 19, Long 16, the EU's XLong 4",
+          sik_air_speed_from_rate(19666) == 192 && sik_air_speed_from_rate(11222) == 96 && sik_air_speed_from_rate(9181) == 64 &&
           sik_air_speed_from_rate(4100) == 32 && sik_air_speed_from_rate(2562) == 19 &&
-          sik_air_speed_from_rate(1547) == 16 && sik_air_speed_from_rate(9111) == 64 &&
-          sik_air_speed_from_rate(1490) == 16 && sik_air_speed_from_rate(146) == 4);
-    uint32_t eu868 = (1 << 4) | (1 << 6) | (1 << 7); // FSK, 18 Hz, LR
-    check("EU 868: 64 -> FSK, 16 -> 18 Hz, 4 -> LR", sik_pick_rate(64, rates, 8, eu868) == 4 &&
-          sik_pick_rate(16, rates, 8, eu868) == 6 && sik_pick_rate(4, rates, 8, eu868) == 7);
-    uint32_t free868 = (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7);
-    check("free 868: 16 -> 19 Hz before 18 Hz, 19 -> 31 Hz", sik_pick_rate(16, rates, 8, free868) == 2 &&
-          sik_pick_rate(19, rates, 8, free868) == 1);
-    check("nothing allowed or 0 kbps -> -1", sik_pick_rate(16, rates, 8, 0) == -1 && sik_pick_rate(0, rates, 8, eu868) == -1);
+          sik_air_speed_from_rate(1547) == 16 && sik_air_speed_from_rate(1490) == 16 && sik_air_speed_from_rate(146) == 4);
+    uint32_t eu868 = (1 << 4) | (1 << 8) | (1 << 11); // Fast, Long, XLong
+    check("EU 868: 64 -> Fast, 16 -> Long, 4 -> XLong", sik_pick_rate(64, rates, 12, eu868) == 4 &&
+          sik_pick_rate(16, rates, 12, eu868) == 8 && sik_pick_rate(4, rates, 12, eu868) == 11);
+    uint32_t free868 = (1 << 2) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 9) | (1 << 10);
+    check("free 868: 16 -> Long, 19 -> Medium, 64 -> Fast+", sik_pick_rate(16, rates, 12, free868) == 6 &&
+          sik_pick_rate(19, rates, 12, free868) == 5 && sik_pick_rate(64, rates, 12, free868) == 2);
+    check("nothing allowed or 0 kbps -> -1", sik_pick_rate(16, rates, 12, 0) == -1 && sik_pick_rate(0, rates, 12, eu868) == -1);
 
     char s[16];
     check("utoa 0, 7, 868300, 4294967295", !strcmp(sik_utoa(0, s), "0") && !strcmp(sik_utoa(7, s), "7") &&

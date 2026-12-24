@@ -104,7 +104,7 @@ class tBindBase
     uint8_t stir_pool[32];
     uint8_t stirred;
 #endif
-    uint16_t next_7x_mask; // bit per band: its next turn is the 7x form of 19 Hz
+    uint16_t next_7x_mask; // bit per band: its next turn is Long 7x
 };
 
 
@@ -132,12 +132,12 @@ void tBindBase::Init(void)
 }
 
 
-// both ends: 19 Hz, which every chip has in one of its two forms, at 1 mW or the lowest power above it: the least of
+// both ends: Long, which every chip has in one of its two forms, at 1 mW or the lowest power above it: the least of
 // some boards goes no further than the table
 void tBindBase::ConfigForBind(void)
 {
-    bool is_7x = (Config.Mode == MODE_19HZ_7X);
-    configure_mode((is_7x) ? MODE_19HZ_7X : MODE_19HZ, Config.FrequencyBand);
+    bool is_7x = (Config.Mode == MODE_LONG_7X);
+    configure_mode((is_7x) ? MODE_LONG_7X : MODE_LONG, Config.FrequencyBand);
     next_7x_mask = (is_7x) ? ~(1 << Config.FrequencyBand) : (1 << Config.FrequencyBand);
     Config.TransmitBoth = Config.IsDualBand; // one band: one radio sends, both are on the bind channel
     Config.RxCount = 1; // one receiver at a time, no link header, no reply slots, no lanes
@@ -204,14 +204,14 @@ void tBindBase::key_stir(void)
 #endif
 
 
-// receiver, on to the next of its bands. Where it runs both forms of 19 Hz they take turns on each: a Tx with an SX127x
+// receiver, on to the next of its bands. Where it runs both forms of Long they take turns on each: a Tx with an SX127x
 // has only the 7x one
 void tBindBase::HopToNextBind(uint8_t band)
 {
     uint16_t modes = mode_mask_for_band(band, REGION_FREE);
-    uint8_t mode = (modes & MODE_BIT(19HZ)) ? MODE_19HZ : MODE_19HZ_7X;
-    if ((modes & MODE_BIT(19HZ)) && (modes & MODE_BIT(19HZ_7X))) {
-        if (next_7x_mask & (1 << band)) mode = MODE_19HZ_7X;
+    uint8_t mode = (modes & MODE_BIT(LONG)) ? MODE_LONG : MODE_LONG_7X;
+    if ((modes & MODE_BIT(LONG)) && (modes & MODE_BIT(LONG_7X))) {
+        if (next_7x_mask & (1 << band)) mode = MODE_LONG_7X;
         next_7x_mask ^= (1 << band);
     }
     configure_mode(mode, band);
@@ -329,7 +329,7 @@ void tBindBase::handle_receive(uint8_t antenna, uint8_t rx_status)
     if (HW_PRIVACY && rxBindFrame.key_kind == BIND_KEY_PUBLIC) key.Peer(rxBindFrame.key, true);
     Setup.Common[Config.ConfigId].PeerRadioCount = rxBindFrame.radio_count;
     Setup.Common[Config.ConfigId].PeerRadioBands = rxBindFrame.radio_bands;
-    if (rxBindFrame.only_7x) Setup.Common[Config.ConfigId].Mode = MODE_19HZ_7X; // the one mode it has, where this Tx has it
+    if (rxBindFrame.only_7x) Setup.Common[Config.ConfigId].Mode = MODE_LONG_7X; // the one mode it has, where this Tx has it
 }
 
 

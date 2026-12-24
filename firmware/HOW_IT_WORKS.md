@@ -22,6 +22,8 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `tx/tx_slots.h` | the receivers a Tx serves, up to four |
 | `tx/tx_commands.h` | the Tx's commands to a receiver and their answers |
 | `tx/tx_mode_auto.h`, `common/auto_ladder.h` | Mode = auto: when to go faster or slower |
+| `common/link_move.h` | how both ends change the mode or the band without losing the link |
+| `tx/channel_watch.h` | the channels others are on, and what takes their place |
 | `tx/tx_bond.h`, `common/bond.h` | two radios as two lanes |
 | `common/radios.h` | the one or two radios: send, receive, choose the antenna, events |
 | `common/sx-drivers/` | the chips: `radio_board.h` is what all of them do the same way, with the pins of radio 1 and 2 |
@@ -83,7 +85,7 @@ or bonded radios; the MAC depends on Privacy. A frame is as long as its data.
 
 ## Who gets the air
 
-A cycle has room for 182 bytes (220 in Turbo), the two frames together. What the Tx does not use is the receiver's, since
+A cycle has room for 182 bytes, 220 to 254 in the fastest modes, the two frames together. What the Tx does not use is the receiver's, since
 its answer follows at once. Every answer says how much the receiver has left, and the Tx's next frame leaves room for it.
 With data on both sides each gets half; with data on one side only, that side gets nearly all of it. `common/share.h` has
 the rules for when frames are lost: the receiver must never talk over a frame that is still on its way.
@@ -162,12 +164,42 @@ where the two ends differ for a while the channel was bad anyway, and at most ha
 that know nothing of each other still meet. A signal that is weak loses frames on all channels, and nothing changes. There
 is nothing to spare in the EU's plans below 1 GHz, at 433 MHz, in India and in a plan of one's own.
 
+## Mode = auto
+
+The ground radio chooses (`common/auto_ladder.h`). It has the signal and the losses of both ends for every cycle, and judges a
+block of about 0.1 s at a time. A weak signal is known for sure and answered at once; so is one that has margin for a faster
+mode. Frames lost with a good signal say that somebody else transmits, but not what helps: longer symbols, shorter frames or
+another band. So it tries: half a second in the new mode, held against what the one before brought, and back if that was more.
+
+A change is a plan for a cycle (`common/link_move.h`). The Tx sends it as a command, the receiver acks, and at the end of the
+cycle before it both set up their radios. The link's clock (`common/fhss.h`) gives the number of the cycle and the channel in
+every mode, so an end is on the right one whatever the other did. What can go wrong is that one end changed and the other
+did not, or that nothing passes in the new mode. For both, an end that hears nothing goes back to the mode before after four
+cycles, and to the meeting point if it is silent there too, before the link counts as lost. Without a link the meeting point, the mode that
+reaches furthest and the fastest one that worked take turns, by the clock as well.
+
+## Beside others
+
+Four things, each for a case the others do not help in:
+
+- channels that others sit on are left, see *Channels*;
+- Mode = auto finds the mode that gets most through;
+- a payload the other end missed three times is cut in two, the next ones are as short, and grow again with each that
+  arrives (`common/link_sender.h`). A transmitter that is on the air every few milliseconds hits every long frame, never every
+  short one. The cut is only made when the answer said "not arrived": an end that heard no answer cannot know, and the other
+  one may hold the whole payload already;
+- two lanes become one frame on both radios while one of them is poor (`tx/tx_bond.h`).
+
+The simulation has other links in it (`test/sim/world.h`, scenarios `elrs`, `crowd` and `wifi`): they hop, send and answer as
+theirs do, reach each end with a loss of their own, and what is left of them on other channels comes from the blocking figures of the
+SX1280's data sheet. It counts their losses as well.
+
 ## The log
 
 Each radio keeps its last 30 events (`common/event_log.h`): starts and why, links up and lost, changes of mode, a serial
 port that was full, errors of the radio chip. They lie in memory a restart leaves alone, so what came before a hang can be
 read after it. `log` prints them, `log rx` asks the receiver for its own over the air, and the tool puts both into the
-file of a report. A new event is a value of `EVENT_ENUM`, a line in the CLI's text and one in the tool's; the phrase, the
+file of a report. A new event is a value of `EVENT_ENUM` and its text in `common/event_log.h`; the phrase, the
 key and the data never go into it.
 
 ## The link's history
@@ -202,9 +234,11 @@ The receiver does not know what it is used for just then: that nobody needs the 
 
 ## A new mode, band or chip
 
-A mode is a value of `MODE_ENUM` and a row of `mode_table[]`, in the masks of `common/hardware.h` for the chips that run
-it, with a name in `common/setup_list.h` and a place in `mode_auto_base()`. Its airtime comes from the same row;
-`test/test_airtime.cpp` tells whether two frames fit the cycle.
+A mode is a value of `MODE_ENUM` and a row of `mode_table[]`: its cycle, its longest frames, and on each band the modem,
+rate, bandwidth and sensitivity, which the drivers, the airtime and Mode = Auto all take from there. The masks of
+`common/hardware.h` say which chips run it, `common/setup_list.h` and `mode_str_to_strbuf()` how it is called; the tool
+has its name in `cli-parse.ts` and its data rate in `param-meta.ts`. `test/test_airtime.cpp` tells whether two frames fit
+the cycle.
 
 A band is a value of `SETUP_FREQUENCY_BAND_ENUM` and a row of `fhss_band[]`, with its number of hops in `fhss_num()`, its
 frequency in `band_mhz()`, and a name.

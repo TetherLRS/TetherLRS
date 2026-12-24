@@ -159,6 +159,7 @@ class tRadioChip : public tLib
     int8_t actual_power_dbm;
 
     bool is_2p4(void) { return (gconfig->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ); }
+    bool is_lora(void) { return (gconfig->Modem == MODEM_LORA); }
 
     static int8_t rssi_limited(int16_t rssi) { return (rssi > -1) ? -1 : (rssi < -127) ? -127 : rssi; }
 };
@@ -220,12 +221,13 @@ class tRadio : public tChip
         tSocket::InterruptOn();
     }
 
-    // all of it, from whatever it was doing: at the start, for a restart of the link, for a bind
+    // all of it, from whatever it was doing: at the start, for another mode, for a bind
     void Configure(tSxGlobalConfig* const config)
     {
         this->gconfig = config;
         tSocket::SetBand(config->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ);
-        tChip::Configure();
+        tChip::Configure(band != config->FrequencyBand);
+        band = config->FrequencyBand;
     }
 
     //-- in the loop
@@ -270,6 +272,7 @@ class tRadio : public tChip
             wait_on_busy(RESET_TMO_MS);
         }
         treset_ms = millis32();
+        band = UINT8_MAX;
         this->AfterReset();
     }
 
@@ -283,6 +286,7 @@ class tRadio : public tChip
     }
 
     bool stuck, dead; // dead: its reset did not help
+    uint8_t band; // it is calibrated for
     uint32_t treset_ms;
 };
 

@@ -21,7 +21,7 @@
 
 
 #define UPDATE_LINK_MS          60000
-#define UPDATE_PIECES_MS        3000 // the pieces of a frame come that close together, also with losses at 8 Hz
+#define UPDATE_PIECES_MS        3000 // the pieces of a frame come that close together, also with losses in XLong
 #define UPDATE_RESTART_MS       500 // after the ground radio knows
 #define UPDATE_RESTART_TMO_MS   5000 // or without: the check of the image can cost the link
 

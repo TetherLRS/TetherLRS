@@ -44,6 +44,7 @@ typedef enum {
 #define FRAME_STATUS_LEN        5
 #define FRAME_HEADER_LEN        (2 + FRAME_STATUS_LEN)
 #define FRAME_CRC_LEN           2
+#define FRAME_BYTES_S(half,period_ms)  ((1000UL * ((half) - FRAME_HEADER_LEN - FRAME_CRC_LEN)) / (period_ms)) // the data of a mode, each way at once
 #define FRAME_BODY_MAX          (FRAME_LEN_MAX - FRAME_HEADER_LEN)
 #define FRAME_DATA_MAX          (FRAME_BODY_MAX - FRAME_CRC_LEN)
 #define FRAME_CMD_PAYLOAD_LEN   61 // commands are at most this long: they fit half a cycle, whatever comes before them
@@ -132,7 +133,7 @@ typedef struct
 
 //-------------------------------------------------------
 // Bind frames
-// are send on bind frequency in 19 Hz mode
+// are sent on the bind frequency in Long
 //-------------------------------------------------------
 
 PACKED(
@@ -234,13 +235,13 @@ typedef enum {
     FRAME_CMD_STORE_RX_PARAMS,          // tx -> rx, store parameters, reboots (no extra data)
     FRAME_CMD_GET_RX_SETUPDATA_WRELOAD, // tx -> rx, reload parameters
     FRAME_CMD_GET_RX_SETUPDATA_STARTUP, // tx -> rx, ask for param & metadata, send session random
-    FRAME_CMD_SET_LINK,                 // tx -> rx, Mode = auto: restart with this mode and band (2 bytes), answered with RX_SETUPDATA naming them
+    FRAME_CMD_SET_LINK,                 // tx -> rx, Mode = auto: go on in this mode and band from that cycle on, tTxCmdFrameSetLink
     FRAME_CMD_RX_HELLO,                 // rx -> tx, the random the next STARTUP has to name, so an old one is worth nothing
     FRAME_CMD_GET_RX_LOG,               // tx -> rx, ask for a page of its event log
     FRAME_CMD_RX_LOG,                   // rx -> tx, that page
     FRAME_CMD_UPDATE_RX,                // tx -> rx, some of a new firmware for it
     FRAME_CMD_RX_UPDATE,                // rx -> tx, how far that is
-    FRAME_CMD_SET_CHANNELS,             // tx -> rx, the channels in the place of disturbed ones, all there are
+    FRAME_CMD_SET_CHANNELS,             // tx -> rx, the link's clock, and the channels in the place of disturbed ones, all there are: tTxCmdFrameSetChannels
 } FRAME_CMD_ENUM;
 
 
@@ -271,7 +272,7 @@ PACKED(
 typedef struct
 {
     uint8_t cmd;
-    uint8_t link_pending; // Mode = auto: the band (bits 4-7) and mode (bits 0-3) the receiver restarts with once this answer is through, MODE_AUTO = none
+    uint8_t spare;
     // rx setup meta data 1
     uint16_t firmware_version_u16; // 16.64.64
     uint16_t setup_layout_u16; // 16.64.64
@@ -292,6 +293,27 @@ typedef struct
     uint8_t radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
     uint16_t Mode_allowed_mask_band2; // the modes it can run on RF Band 2
 }) tRxCmdFrameRxSetupData; // 61 bytes
+
+
+// Both tell when the cycle they are sent in began on the link's clock (fhss.h): without a privacy level the frames only
+// tell the cycle's place in the round. They are brought up to date each time they go out
+PACKED(
+typedef struct
+{
+    uint8_t cmd;
+    uint32_t time_ms;
+    uint8_t mode : 4;
+    uint8_t band : 4;
+    uint8_t cycles; // until the first one there, 1: the next one
+}) tTxCmdFrameSetLink;
+
+PACKED(
+typedef struct
+{
+    uint8_t cmd;
+    uint32_t time_ms;
+    uint8_t swap[0]; // tFhssSwap
+}) tTxCmdFrameSetChannels;
 
 
 // send from Tx to do SET_RX_PARAMS

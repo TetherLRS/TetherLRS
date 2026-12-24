@@ -87,6 +87,26 @@ struct tJammer
     int64_t period, on; // ns
 };
 
+struct tOther // a link of another make: it hops, and what it sends and what is sent here disturb each other
+{
+    int64_t period, airtime; // ns
+    int hop; // frames on a channel
+    int answer; // every so many frames one comes from its far end
+    int channels; // of 1 MHz each, from
+    double mhz;
+    float needed; // dB over the noise
+    float dbm;
+    float path; // between its two ends
+    float to[2][SIM_NODES]; // from its ground end and its far end to each radio here
+
+    int64_t next;
+    uint32_t n;
+    int ch;
+    int sent[2], lost[2]; // by the end that sent them; lost: to the radios here
+};
+
+struct tOtherFrame { int64_t t0, t1; double hz; int other, end; bool judged; };
+
 struct tWorld
 {
     int64_t now;
@@ -101,6 +121,8 @@ struct tWorld
     float antenna_db[SIM_NODES][SIM_RADIO_NUM]; // what a bad antenna loses
     float loss[SIM_NODES][SIM_NODES]; // frames lost for no reason, 0 .. 1
     std::vector<tJammer> jammer;
+    std::vector<tOther> other;
+    std::deque<tOtherFrame> other_air;
 
     int sent, heard, spoiled, collided;
     double sent_hz_min, sent_hz_max;
@@ -115,7 +137,7 @@ static float air_dbm(const tSimFrame* f, int node, int radio)
 }
 
 
-static float snr_needed(uint8_t sf) { return (sf == SIM_FLRC) ? -1.5f : -2.5f * (sf - 4); }
+static float snr_needed(uint8_t sf) { return (sf == SIM_FLRC) ? -1.5f : (sf == SIM_FLRC_1300) ? 2.5f : -2.5f * (sf - 4); }
 
 
 static bool jams(const tJammer* j, int node, double hz, int64_t t0, int64_t t1)
@@ -125,9 +147,59 @@ static bool jams(const tJammer* j, int node, double hz, int64_t t0, int64_t t1)
 }
 
 
+// what a radio takes less of a signal beside its channel: the SX1280's data sheet, blocking immunity
+static float beside_db(double off_hz)
+{
+    static const float at[][2] = { { 0.8, 0 }, { 1, 41 }, { 2, 44 }, { 10, 62 }, { 20, 69 } };
+    double off = fabs(off_hz) / 1e6;
+    if (off <= at[0][0]) return 0;
+    for (int i = 1; i < 5; i++) {
+        if (off < at[i][0]) return at[i - 1][1] + (at[i][1] - at[i - 1][1]) * log(off / at[i - 1][0]) / log(at[i][0] / at[i - 1][0]);
+    }
+    return at[4][1];
+}
+
+
+// the frames of the other links until then
+static void others_until(int64_t t)
+{
+    static uint64_t dice = rng ^ 88172645463325252ull; // of its own: a link here goes on as it did without them
+    for (size_t i = 0; i < W.other.size(); i++) {
+        tOther* o = &W.other[i];
+        if (!o->next) o->next = W.now;
+        for (; o->next <= t; o->next += o->period, o->n++) {
+            if (!(o->n % o->hop)) { dice ^= dice << 13; dice ^= dice >> 7; dice ^= dice << 17; o->ch = (dice >> 16) % o->channels; }
+            int end = (o->answer && !((o->n + 1) % o->answer));
+            o->sent[end]++;
+            W.other_air.push_back({ o->next, o->next + o->airtime, (o->mhz + o->ch) * 1e6, (int)i, end, false });
+        }
+    }
+}
+
+
+static void others_judge(void) // those that are over
+{
+    for (auto& f : W.other_air) {
+        if (f.judged || f.t1 >= W.now) continue;
+        f.judged = true;
+        tOther* o = &W.other[f.other];
+        double mw = pow(10, NOISE_DBM / 10);
+        for (auto& a : W.air) {
+            if (a.t1 > f.t0 && a.t0 < f.t1) mw += pow(10, (a.dbm - o->to[1 - f.end][a.node] - beside_db(a.hz - f.hz)) / 10);
+        }
+        if (o->dbm - o->path - 10 * log10(mw) < o->needed && o->dbm - o->path - NOISE_DBM >= o->needed) o->lost[f.end]++;
+    }
+    while (W.other_air.size() && W.other_air.front().judged && W.other_air.front().t1 < W.now - 1000 * MS) W.other_air.pop_front();
+}
+
+
 static float noise_dbm(int node, double hz, int64_t t0, int64_t t1)
 {
     double mw = pow(10, NOISE_DBM / 10);
+    others_until(t1);
+    for (auto& f : W.other_air) {
+        if (f.t1 > t0 && f.t0 < t1) mw += pow(10, (W.other[f.other].dbm - W.other[f.other].to[f.end][node] - beside_db(f.hz - hz)) / 10);
+    }
     for (auto& j : W.jammer) if (jams(&j, node, hz, t0, t1)) mw += pow(10, j.dbm / 10);
     return 10 * log10(mw);
 }
@@ -313,6 +385,7 @@ static void power_off(int n) { if (W.node[n].on) node_unload(n); }
 
 static void world_init(int receivers, uint64_t seed)
 {
+    if (getenv("SIM_SEED")) seed += 1000 * atoi(getenv("SIM_SEED")); // the same in another run of luck
     rng = seed * 0x9E3779B97F4A7C15ULL + 1;
     for (int i = 0; i < 10; i++) rnd();
     W.num = 1 + receivers;
@@ -483,6 +556,8 @@ static void run_ms(int64_t ms)
         int64_t t = std::min(end, W.now + 20 * MS);
         for (auto f : feeds) f->Until(t);
         run_until(t);
+        others_until(W.now);
+        others_judge();
     }
 }
 

@@ -146,7 +146,7 @@ bool frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
     uint8_t header_len = FRAME_STATUS_LEN + frame_layout.plain;
     bool ok = true;
     if (frame->status.kind != FRAME_KIND_PLAIN) {
-        ok = crypto.Seal(fhss.Cycle(), lane, (uint8_t*)&(frame->status), header_len, data_len);
+        ok = crypto.Seal(fhss.Time_ms(), lane, (uint8_t*)&(frame->status), header_len, data_len);
     } else {
         memset(frame->body + frame_layout.plain, 0, crypto.MacLen());
     }
@@ -188,7 +188,7 @@ uint8_t frame_open(tFrame* const frame, uint32_t cycle, uint8_t slot, uint8_t la
     if (frame->status.kind == FRAME_KIND_PLAIN) {
         return (crypto.PrivacyLevel() && frame->data_len) ? FRAME_OPEN_PLAIN : FRAME_OPEN_BAD;
     }
-    bool ok = crypto.Open(cycle, slot, lane, (uint8_t*)&(frame->status), FRAME_STATUS_LEN + frame_layout.plain, frame->data_len);
+    bool ok = crypto.Open(fhss.TimeOf(cycle), slot, lane, (uint8_t*)&(frame->status), FRAME_STATUS_LEN + frame_layout.plain, frame->data_len);
     return (ok) ? FRAME_OPEN_OK : FRAME_OPEN_BAD;
 }
 
@@ -286,7 +286,6 @@ tRxCmdFrameRxSetupData* rx_setupdata = (tRxCmdFrameRxSetupData*)data;
     SetupMetaData.Rx_SerialOut2_allowed_mask = rx_setupdata->SerialOut2_allowed_mask;
     SetupMetaData.rx_radio_count = rx_setupdata->radio_count;
     SetupMetaData.rx_radio_bands = rx_setupdata->radio_bands;
-    SetupMetaData.rx_link_pending = rx_setupdata->link_pending;
     SetupMetaData.rx_Mode_allowed_mask_band2 = rx_setupdata->Mode_allowed_mask_band2;
 
     // ensure that Tx has receiver settings which are compatible with its layout, to avoid index issues
@@ -347,7 +346,6 @@ uint8_t pack_rxcmdframe_rxsetupdata(uint8_t* const data)
 tRxCmdFrameRxSetupData rx_setupdata = {};
 
     rx_setupdata.cmd = FRAME_CMD_RX_SETUPDATA;
-    rx_setupdata.link_pending = (mode_auto_pending < MODE_AUTO) ? (mode_auto_pending | (band_auto_pending << 4)) : MODE_AUTO;
     rx_setupdata.Mode_allowed_mask_band2 = (Config.Band2 < SETUP_FREQUENCY_BAND_NUM) ? mode_mask_for_band(Config.Band2, Config.Region) : 0;
 
     rx_setupdata.firmware_version_u16 = version_to_u16(VERSION);

@@ -161,6 +161,7 @@ class tRxClock
     void SetPeriod(uint16_t period_ms);
     void SetShift(uint32_t shift_us);
     void Reset(void);
+    void Change(uint16_t period_ms, uint32_t shift_us, int32_t later_us);
     void Heard(uint8_t antenna, int32_t late_us, bool nominal = false);
     void Wait(int32_t us);
     int32_t Off(uint8_t antenna, int32_t late_us);
@@ -224,6 +225,22 @@ void tRxClock::Reset(void)
     cycles_missed = 0;
     EXIT_CRITICAL_API();
     Heard(0, 0);
+}
+
+
+// another mode, once this cycle's doPostReceive came: the next frame's nominal end is that much later than it was due
+IRAM_ATTR void tRxClock::Change(uint16_t period_ms, uint32_t shift_us, int32_t later_us)
+{
+    ENTER_CRITICAL_API();
+#ifdef ESP32
+    esp_timer_stop(event_timer);
+#endif
+    next_rx_us += later_us + rx_late_us + (int32_t)shift_us - (int32_t)CLOCK_SHIFT_US;
+    rx_late_us = 0;
+    CLOCK_PERIOD_US = period_ms * 1000;
+    CLOCK_SHIFT_US = shift_us;
+    schedule_next(GET_MICROS());
+    EXIT_CRITICAL_API();
 }
 
 

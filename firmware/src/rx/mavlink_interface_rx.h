@@ -86,7 +86,7 @@ class tRxMavlink
     void Init(void);
     void Do(void);
     void FrameLost(void);
-    void LinkRestarted(void); // the payloads start over, the compression is the mode's
+    void ModeChanged(void) { fmavX_config_compression(mode_is_slow(Config.Mode)); }
 
     void putc(char c);
     uint16_t queued(void) { return serial_in_available(); }
@@ -183,7 +183,8 @@ void tRxMavlink::Init(void)
     status_serial_out = {};
 
     fmavX_init();
-    LinkRestarted();
+    FrameLost();
+    ModeChanged();
 
     status_serial_in = {};
     fifo_link_out.Init();
@@ -298,13 +299,6 @@ void tRxMavlink::FrameLost(void)
 }
 
 
-void tRxMavlink::LinkRestarted(void)
-{
-    FrameLost();
-    fmavX_config_compression(mode_is_slow(Config.Mode));
-}
-
-
 typedef enum {
     MAVFTP_OPCODE_OpenFileRO = 4,
 } MAVFTP_OPCODE_ENUM;
@@ -363,19 +357,8 @@ fmav_result_t result;
         // this will make ArduPilot to response with a NACK:FileNotFound
         // which will make MissionPlanner (any GCS?) to fallback to normal parameter upload
         if (msg_serial_out.msgid == FASTMAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL) {
-            bool force_param_list = true;
-            switch (Config.Mode) {
-            case MODE_FLRC_111HZ: force_param_list = (Config.SerialBaudrate > 230400); break; // 230400 bps and lower is ok for mftp
-            case MODE_50HZ:
-            case MODE_FSK_50HZ: force_param_list = (Config.SerialBaudrate > 115200); break; // 115200 bps and lower is ok for mftp
-            case MODE_31HZ: force_param_list = (Config.SerialBaudrate > 57600); break; // 57600 bps and lower is ok for mftp
-            case MODE_19HZ:
-            case MODE_19HZ_7X:
-            case MODE_18HZ:
-            case MODE_17HZ: force_param_list = (Config.SerialBaudrate > 38400); break; // 38400 bps and lower is ok for mftp
-            case MODE_8HZ: force_param_list = (Config.SerialBaudrate > 19200); break;
-            }
-            if (autopilot.HasMFtpFlowControl()) force_param_list = false; // mftp is flow controlled, so always ok
+            // mftp is ok where the serial is not much faster than the link, or where it is flow controlled
+            bool force_param_list = (Config.SerialBaudrate > 30 * FRAME_BYTES_S(Config.FrameLenHalf, Config.frame_rate_ms)) && !autopilot.HasMFtpFlowControl();
             if (force_param_list) {
                 uint8_t target_component = msg_serial_out.payload[2];
                 uint8_t opcode = msg_serial_out.payload[6];

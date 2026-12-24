@@ -114,7 +114,7 @@ int main(void)
         { "433 MHz", SETUP_FREQUENCY_BAND_433_MHZ }, { "70 cm ham", SETUP_FREQUENCY_BAND_70_CM_HAM }, { "866 MHz IN", SETUP_FREQUENCY_BAND_866_MHZ_IN },
     };
     for (auto& b : bands) {
-        for (uint8_t mode : { MODE_31HZ, MODE_19HZ }) {
+        for (uint8_t mode : { MODE_MEDIUM, MODE_LONG }) {
             int num = fhss_num(b.band, FHSS_PLAN_DEFAULT, mode);
             int usable = fhss_band[b.band].channels.num - 1;
             tSeen r = sequences(config(b.band, FHSS_PLAN_DEFAULT, mode, 0), num);
@@ -132,12 +132,12 @@ int main(void)
     }
     for (uint8_t plan : { FHSS_PLAN_868_EU_LORA, FHSS_PLAN_868_EU_FSK, FHSS_PLAN_869_LR }) {
         int num = fhss_plan[plan].num;
-        tSeen r = sequences(config(SETUP_FREQUENCY_BAND_868_MHZ, plan, MODE_18HZ, 0), num);
+        tSeen r = sequences(config(SETUP_FREQUENCY_BAND_868_MHZ, plan, MODE_LONG_EU, 0), num);
         snprintf(s, sizeof(s), "EU plan %u: all %d channels in each round, as the 100 s an hour of each need", plan, num);
         check(s, !r.repeats && !r.wrong_num);
     }
     {   // what sorts the two ends of a link: the same seed, the same sequence
-        tFhssGlobalConfig c = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_50HZ, 0xBEEF);
+        tFhssGlobalConfig c = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_FAST, 0xBEEF);
         tFhssSequence a, b;
         a.Init(&c); b.Init(&c);
         bool same = true;
@@ -155,7 +155,7 @@ int main(void)
     for (int i = 0; i < 32; i++) { key[i] = 7 * i + 1; key2[i] = key[i]; }
     key2[31] ^= 1;
     for (auto& b : bands) {
-        tFhssGlobalConfig c = config(b.band, FHSS_PLAN_DEFAULT, MODE_50HZ, 0xBEEF);
+        tFhssGlobalConfig c = config(b.band, FHSS_PLAN_DEFAULT, MODE_FAST, 0xBEEF);
         tFhssSequence q, same, other;
         q.Init(&c, key); same.Init(&c, key); other.Init(&c, key2);
         int n = q.Cnt();
@@ -187,7 +187,7 @@ int main(void)
         check("    another order each round, both ends the same, another key another order", alike && moved > 0.9 * (ROUNDS - 1) * (n - 1) && differ > 0.7 * ROUNDS * (n - 1));
     }
     for (uint8_t plan : { FHSS_PLAN_868_EU_LORA, FHSS_PLAN_868_EU_FSK }) { // 100 ms of pause on a channel, whatever the order
-        tFhssGlobalConfig c = config(SETUP_FREQUENCY_BAND_868_MHZ, plan, MODE_18HZ, 1);
+        tFhssGlobalConfig c = config(SETUP_FREQUENCY_BAND_868_MHZ, plan, MODE_LONG_EU, 1);
         tFhssSequence q;
         q.Init(&c, key);
         int n = q.Cnt(), least = 1000;
@@ -213,7 +213,7 @@ int main(void)
         std::set<int> of[3];
         bool full = true;
         for (int o = 0; o < 3; o++) {
-            tFhssGlobalConfig c = config(b.band, FHSS_PLAN_DEFAULT, MODE_50HZ, 77);
+            tFhssGlobalConfig c = config(b.band, FHSS_PLAN_DEFAULT, MODE_FAST, 77);
             c.Ortho = ORTHO_1_3 + o;
             for (uint32_t seed = 0; seed < 50; seed++) {
                 c.Seed = seed;
@@ -233,7 +233,7 @@ int main(void)
     for (auto& w : wifi) {
         bool clear = true, full = true;
         for (uint8_t ortho = ORTHO_NONE; ortho <= ORTHO_3_3; ortho++) {
-            tFhssGlobalConfig c = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_50HZ, 5);
+            tFhssGlobalConfig c = config(SETUP_FREQUENCY_BAND_2P4_GHZ, FHSS_PLAN_DEFAULT, MODE_FAST, 5);
             c.Except = w.except; c.Ortho = ortho;
             tFhssSequence q; q.Init(&c);
             if (q.Cnt() < ((ortho) ? 17 : 24)) full = false;
@@ -243,7 +243,7 @@ int main(void)
         check(s, clear && full);
     }
     {   // WiFi is on 2.4 GHz only
-        tFhssGlobalConfig c = config(SETUP_FREQUENCY_BAND_915_MHZ_FCC, FHSS_PLAN_DEFAULT, MODE_31HZ, 5);
+        tFhssGlobalConfig c = config(SETUP_FREQUENCY_BAND_915_MHZ_FCC, FHSS_PLAN_DEFAULT, MODE_MEDIUM, 5);
         tFhssSequence a, b;
         a.Init(&c); c.Except = EXCEPT_2P4_GHZ_WIFIBAND_6; b.Init(&c);
         bool same = (a.Cnt() == b.Cnt());
@@ -256,7 +256,7 @@ int main(void)
     {
         uint8_t n = fhss_custom_plan_set(869000, 2000, 500);
         check("custom, 2 MHz around 869 MHz, 500 kHz wide: 4 channels, 868.25-869.75", n == 4 && fhss_custom.khz(0) == 868250 && fhss_custom.khz(3) == 869750);
-        tSeen r = sequences(config(SETUP_FREQUENCY_BAND_868_MHZ, FHSS_PLAN_CUSTOM, MODE_31HZ, 0), 4);
+        tSeen r = sequences(config(SETUP_FREQUENCY_BAND_868_MHZ, FHSS_PLAN_CUSTOM, MODE_MEDIUM, 0), 4);
         check("  all in use", !r.repeats && !r.wrong_num);
         check("  a span less than one channel: one, at the centre", fhss_custom_plan_set(869525, 250, 500) == 1 && fhss_custom.khz(0) == 869525);
         check("  a wide one: no more than a sequence holds", fhss_custom_plan_set(2440000, 65000, 800) == FHSS_MAX_NUM);

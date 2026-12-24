@@ -28,6 +28,7 @@ class tStatsLQ
 {
   public:
     void Init(uint8_t _rate_hz) { rate_hz = _rate_hz; count = 0; LQ = 0; }
+    void SetRate(uint8_t _rate_hz) { count = ((uint32_t)count * _rate_hz) / rate_hz; rate_hz = _rate_hz; } // within the second
     void Inc(void) { count++; }
     void Update1Hz(void)
     {
@@ -101,6 +102,14 @@ class tStats
         mav_messages.Init();
 #endif
         Clear();
+    }
+
+    // the link goes on in another mode
+    void SetRate(uint16_t _frame_rate_hz, uint16_t _frame_rate_ms)
+    {
+        frame_rate_ms = _frame_rate_ms;
+        valid_frames_received.SetRate(_frame_rate_hz);
+        serial_data_received.SetRate(_frame_rate_hz);
     }
 
     // without a link

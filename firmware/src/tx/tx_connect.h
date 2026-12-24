@@ -20,21 +20,30 @@ bool cycle_due; // the last cycle is over
 bool cycle_guard; // the tick is near: no work that could take long
 
 bool connected_once; // any receiver, ever
-uint16_t tick_1hz_cycles;
+bool link_changing; // the next cycle is the first one in another mode
 
 
 //-------------------------------------------------------
 // The link starts
 //-------------------------------------------------------
 
+// what is known of the channels holds as long as their numbers mean the same
+void channels_start(void)
+{
+    uint8_t id = 1 + Config.Fhss.FrequencyBand + (Config.Fhss2.FrequencyBand << 3) + (Config.Fhss.Plan << 6);
+    channel_watch.Init(&fhss, (Config.Fhss.Plan == FHSS_PLAN_CUSTOM) ? 0 : id);
+}
+
+
 // with the controller, and when the link alone starts again
 void link_init(void)
 {
     crypto.Restart();
     crypto.SetTransmitKey(Config.SessionRandom);
-    fhss.Init(&Config.Fhss, &Config.Fhss2, crypto.HopKey());
-    if (crypto.PrivacyLevel()) fhss.SetCycle(setup_new_random()); // from anywhere: the last session does not tell this one's channels
-    channel_watch.Init(&fhss, 1 + Config.Fhss.FrequencyBand + (Config.Fhss2.FrequencyBand << 4));
+    fhss.Init(&Config.Fhss, &Config.Fhss2, crypto.HopKey(), Config.frame_rate_ms);
+    // from anywhere: the last session does not tell this one's channels
+    if (crypto.PrivacyLevel()) fhss.SetCycle(((uint32_t)setup_new_random() / 2) / Config.frame_rate_ms);
+    channels_start();
     rfpower.Init();
     regulatory.Init();
     radios_tune();
@@ -46,6 +55,7 @@ void link_init(void)
     cycle_due = false;
     cycle_guard = false;
     cycle_late = false;
+    link_changing = false;
     connected_once = false;
     tick_1hz_cycles = 0;
     status_slot = 0;
@@ -61,21 +71,27 @@ void link_init(void)
     frame_layout_init();
     share.Init(frame_share_conf());
     sender.Init();
+    sender.SetCut(Config.RxCount <= 1);
     bond_init();
 
     cycle_times.Clear();
 
+    mode_auto_init();
     link_task_init();
     link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, 0); // the receiver's setup is wanted first; it draws a key
 }
 
 
-// Mode = auto's steps, a transmit key worn out: the link alone starts again, in mode_auto_current and with fresh
-// session randoms; the sessions on the serial ports and the setup in RAM, stored or not, stay as they are
+#define LINK_TIME_MAX_MS  0xF0000000 // its clock must not go round: a key may seal only one frame with each time
+
+// The clock at its end, a scan: the link alone starts again, with fresh session randoms, where the receiver looks for it;
+// the sessions on the serial ports and the setup in RAM, stored or not, stay as they are
 void link_restart(void)
 {
     if (connected()) link_change_ms = CONNECT_TMO_MS;
     radios_idle();
+    mode_auto_current = MODE_AUTO;
+    band_auto_current = SETUP_FREQUENCY_BAND_NUM;
     setup_configure_link();
     Config.SessionRandom = setup_new_random();
     Config.StartupRandom = setup_new_random();
@@ -84,7 +100,7 @@ void link_restart(void)
     IF_SX2(sx2.Configure(&Config.Sx2));
     link_init();
 
-    cli.LinkRestarted();
+    cli.ModeChanged();
     mavlink.LinkRestarted();
     msp.FrameLost();
     fan.SetPower(radios_power_dbm());
@@ -94,6 +110,43 @@ void link_restart(void)
 //-------------------------------------------------------
 // The cycle
 //-------------------------------------------------------
+
+// Mode = auto: the link goes on in another mode, its first cycle comes when the clock has it
+void link_change(void)
+{
+    uint8_t band = Config.FrequencyBand;
+    uint8_t plan = Config.Fhss.Plan;
+    bool bonded = Config.Bonded;
+    uint8_t half = Config.FrameLenHalf;
+
+    cycle_tick = SYSTICK_DELAY_MS(link_move_go());
+    link_state = LINK_STATE_IDLE;
+    link_changing = true;
+    cycle_sent_us = 0;
+
+    if (Config.FrequencyBand != band || Config.Fhss.Plan != plan || plan == FHSS_PLAN_CUSTOM) channels_start(); // new ones, without swaps
+    channel_watch.Tell();
+    if (Config.Bonded != bonded) {
+        bond_init();
+    } else
+    if (bonded && Config.FrameLenHalf < half) {
+        bond_soon = true;
+        bond_well_cycles = 0;
+        bond_to_single();
+        if (bond.GiveUp()) rarq[BOND_LANE_B].seq = (rarq[BOND_LANE_B].seq - 1) & ARQ_SEQ_MASK;
+    }
+
+    for (uint8_t s = 0; s < RX_SLOT_NUM; s++) {
+        rxslot[s].lq.SetRate(Config.frame_rate_hz);
+        rxslot[s].lq_serial.SetRate(Config.frame_rate_hz);
+        if (rxslot[s].connect_tmo_cnt) rxslot[s].connect_tmo_cnt = CONNECT_TMO_SYSTICKS;
+    }
+    for (uint8_t l = 0; l < 2; l++) { ant_lq[l].SetRate(Config.frame_rate_hz); lane_ack_lq[l].SetRate(Config.frame_rate_hz); }
+
+    cycle_times.Clear();
+    cli.ModeChanged();
+}
+
 
 // The frames have to leave at even times, better than the receivers' answers. So the last tick before a cycle is kept
 // free of long work, and what takes a varying time is done in the first CYCLE_PREPARE_US.
@@ -147,7 +200,7 @@ void slot_connect_update(uint8_t slot, bool heard)
 
     if (Config.Bonded && slot == BOND_LANE_B) { // the lanes share lane A's connection, which either of them keeps
         if (heard && slot_connected(0)) rxslot[0].connect_tmo_cnt = CONNECT_TMO_SYSTICKS;
-        if (!slot_connected(0)) rarq[BOND_LANE_B] = rarq[BOND_LANE_A];
+        if (!slot_connected(0)) { rarq[BOND_LANE_B] = rarq[BOND_LANE_A]; bond.Drop(); }
         return;
     }
 
@@ -227,10 +280,8 @@ void history_update_1hz(void)
     f.snr = stats.GetLastSnr();
     f.power_dbm = rfpower.Current_dbm();
     f.mode_band = Config.Mode | (Config.FrequencyBand << 4);
-    uint32_t up = (stats.bytes_transmitted.GetBytesPerSec() + 31) / 32;
-    uint32_t down = (stats.bytes_received.GetBytesPerSec() + 31) / 32;
-    f.up = (up < 255) ? up : 255;
-    f.down = (down < 255) ? down : 255;
+    f.up = history_rate_code(stats.bytes_transmitted.GetBytesPerSec());
+    f.down = history_rate_code(stats.bytes_received.GetBytesPerSec());
     f.fresh = stats.FreshFrames() / 10;
     link_history.Second(&f);
 }
@@ -243,7 +294,7 @@ void link_update_1hz(void)
     if (!bind.IsInBind()) history_update_1hz();
     bond_update_1hz();
     channel_watch_due = true;
-    mode_auto_update_1hz();
+    link_move.Update1Hz(connected_once && !link_one_way());
 
     if (Setup.Tx[Config.ConfigId].Buzzer == BUZZER_RX_LQ && connected_once) buzzer.BeepLQ(stats.GetReceivedLQ_link());
 }
@@ -255,7 +306,6 @@ void bind_update(void)
     switch (bind.Task()) {
     case BIND_TASK_CHANGED_TO_BIND:
         mode_auto_current = MODE_AUTO; // after the bind both ends start at the meeting point
-        mode_auto_lost_mode = MODE_AUTO;
         band_auto_current = SETUP_FREQUENCY_BAND_NUM;
         bind.ConfigForBind();
         fhss.SetToBind(Config.frame_rate_ms);
@@ -270,26 +320,15 @@ void bind_update(void)
 }
 
 
-// a link change whose answer was acked, or a new key: whether the link restarts now
-bool link_restart_due(void)
-{
-    if (link_restart_cnt) {
-        link_restart_cnt--;
-        if (!link_restart_cnt) { doLinkRestart = true; link_restart_acked = true; }
-    }
-    if (!doLinkRestart || bind.IsInBind()) return false;
-
-    // a command to a receiver takes its course first, dropped or answered within cycles; a change of the link too until
-    // its answer is acked (a new key must not take a mode the receiver never took). Not the STARTUP, which goes out all
-    // the time without a link: the restart deals it anew
-    return (link_task == LINK_TASK_NONE || link_task == LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP ||
-            (link_task == LINK_TASK_TX_SET_LINK && link_restart_acked));
-}
-
-
 // once every cycle, before the next frame is made
 void link_cycle(void)
 {
+    if (link_changing) { // there was none before it
+        link_changing = false;
+        link_state = LINK_STATE_TRANSMIT;
+        return;
+    }
+
     radios_idle();
 
     bool any_heard = cycle_receive();
@@ -315,6 +354,10 @@ void link_cycle(void)
     if (Setup.Tx[Config.ConfigId].Buzzer == BUZZER_LOST_PACKETS && connected_once && !bind.IsInBind() && !any_heard) buzzer.BeepLP();
 
     bind_update();
+
+    mode_auto_cycle(any_heard);
+    if (link_move.go) link_change();
+    if (fhss.Time_ms() >= LINK_TIME_MAX_MS) link_restart();
 }
 
 
