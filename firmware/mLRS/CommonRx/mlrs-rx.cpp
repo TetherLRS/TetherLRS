@@ -199,6 +199,8 @@ volatile uint32_t irq_status_isr;
 #endif
 uint32_t irq_status;
 uint32_t irq2_status;
+bool rx_foreign; // a frame of another link came: the radio stands by, while the Tx's may still come
+bool rx2_foreign;
 
 IRQHANDLER(
 void SX_DIO_EXTI_IRQHandler(void)
@@ -223,6 +225,7 @@ void irq_clear(void)
 {
     irq_pending = irq2_pending = false;
     irq_status = irq2_status = 0;
+    rx_foreign = rx2_foreign = false;
 }
 
 
@@ -243,7 +246,7 @@ void irq_read(void)
             } else {
                 uint16_t sync_word;
                 sx.ReadBuffer(0, (uint8_t*)&sync_word, 2); // rxStartBufferPointer is always 0, so no need for sx.GetRxBufferStatus()
-                if (sync_word != Config.FrameSyncWord) irq_status = 0; // not for us, so ignore it
+                if (sync_word != Config.FrameSyncWord) { irq_status = 0; rx_foreign = true; } // not for us, so ignore it
             }
         }
     }
@@ -259,7 +262,7 @@ void irq_read(void)
             } else {
                 uint16_t sync_word;
                 sx2.ReadBuffer(0, (uint8_t*)&sync_word, 2);
-                if (sync_word != Config.FrameSyncWord) irq2_status = 0;
+                if (sync_word != Config.FrameSyncWord) { irq2_status = 0; rx2_foreign = true; }
             }
         }
     }
@@ -762,6 +765,11 @@ INITCONTROLLER_END
     }//end of switch(link_state)
 
     irq_read();
+    if (link_state == LINK_STATE_RECEIVE_WAIT) {
+        if (rx_foreign && link_rx1_status == RX_STATUS_NONE) { IF_ANTENNA1(sx.SetToRx()); }
+        if (rx2_foreign && link_rx2_status == RX_STATUS_NONE) { IF_ANTENNA2(sx2.SetToRx()); }
+    }
+    rx_foreign = rx2_foreign = false;
 
 IF_SX(
     if (irq_status) {
@@ -783,19 +791,10 @@ IF_SX(
             }
         }
 
-        if (irq_status) { // these should not happen
-            if (irq_status & SX_IRQ_TIMEOUT) {
-                FAIL_WSTATE(BLINK_COMMON, "IRQ TMO FAIL", irq_status, link_state, link_rx1_status, link_rx2_status);
-            }
-            if (irq_status & SX_IRQ_RX_DONE) { // R, T, TW
-                FAIL_WSTATE(BLINK_RD_GR_OFF, "IRQ RX DONE FAIL", irq_status, link_state, link_rx1_status, link_rx2_status);
-            }
-            if (irq_status & SX_IRQ_TX_DONE) {
-                FAIL_WSTATE(BLINK_GR_RD_OFF, "IRQ TX DONE FAIL", irq_status, link_state, link_rx1_status, link_rx2_status);
-            }
+        if (irq_status) { // nothing else should come. The cycle goes on: a hop out of turn would lose the link
+            if (link_state == LINK_STATE_TRANSMIT_WAIT && (irq_status & SX_IRQ_TIMEOUT)) link_state = LINK_STATE_RECEIVE;
+            else if (link_state == LINK_STATE_RECEIVE_WAIT && link_rx1_status == RX_STATUS_NONE) { IF_ANTENNA1(sx.SetToRx()); }
             irq_status = 0;
-            link_state = LINK_STATE_RECEIVE;
-            link_rx1_status = link_rx2_status = RX_STATUS_NONE;
             DBG_MAIN_SLIM(dbg.puts("1?");)
         }
     }//end of if(irq_status)
@@ -820,19 +819,10 @@ IF_SX2(
             }
         }
 
-        if (irq2_status) { // this should not happen
-            if (irq2_status & SX2_IRQ_TIMEOUT) {
-                FAIL_WSTATE(BLINK_ALTERNATE, "IRQ2 TMO FAIL", irq2_status, link_state, link_rx1_status, link_rx2_status);
-            }
-            if (irq2_status & SX2_IRQ_RX_DONE) { // R, T, TW
-                FAIL_WSTATE(BLINK_RD_GR_ON, "IRQ2 RX DONE FAIL", irq2_status, link_state, link_rx1_status, link_rx2_status);
-            }
-            if (irq2_status & SX2_IRQ_TX_DONE) {
-                FAIL_WSTATE(BLINK_GR_RD_ON, "IRQ2 TX DONE FAIL", irq2_status, link_state, link_rx1_status, link_rx2_status);
-            }
+        if (irq2_status) { // nothing else should come
+            if (link_state == LINK_STATE_TRANSMIT_WAIT && (irq2_status & SX2_IRQ_TIMEOUT)) link_state = LINK_STATE_RECEIVE;
+            else if (link_state == LINK_STATE_RECEIVE_WAIT && link_rx2_status == RX_STATUS_NONE) { IF_ANTENNA2(sx2.SetToRx()); }
             irq2_status = 0;
-            link_state = LINK_STATE_RECEIVE;
-            link_rx1_status = link_rx2_status = RX_STATUS_NONE;
             DBG_MAIN_SLIM(dbg.puts("2?");)
         }
     }//end of if(irq2_status)

@@ -978,15 +978,7 @@ IF_SX(
             }
         }
 
-        if (irq_status) { // these should not happen
-            if (irq_status & SX_IRQ_TIMEOUT) {
-            }
-            if (irq_status & SX_IRQ_RX_DONE) {
-                FAIL_WSTATE(BLINK_RD_GR_OFF, "IRQ RX DONE FAIL", irq_status, link_state, link_rx1_status, link_rx2_status);
-            }
-            if (irq_status & SX_IRQ_TX_DONE) {
-                FAIL_WSTATE(BLINK_GR_RD_OFF, "IRQ TX DONE FAIL", irq_status, link_state, link_rx1_status, link_rx2_status);
-            }
+        if (irq_status) { // nothing else should come: go on
             irq_status = 0;
             link_state = LINK_STATE_IDLE;
             link_rx1_status = link_rx2_status = RX_STATUS_NONE;
@@ -1012,15 +1004,7 @@ IF_SX2(
             }
         }
 
-        if (irq2_status) { // this should not happen
-            if (irq2_status & SX2_IRQ_TIMEOUT) {
-            }
-            if (irq2_status & SX2_IRQ_RX_DONE) {
-                FAIL_WSTATE(BLINK_RD_GR_ON, "IRQ2 RX DONE FAIL", irq2_status, link_state, link_rx1_status, link_rx2_status);
-            }
-            if (irq2_status & SX2_IRQ_TX_DONE) {
-                FAIL_WSTATE(BLINK_GR_RD_ON, "IRQ2 TX DONE FAIL", irq2_status, link_state, link_rx1_status, link_rx2_status);
-            }
+        if (irq2_status) { // nothing else should come: go on
             irq2_status = 0;
             link_state = LINK_STATE_IDLE;
             link_rx1_status = link_rx2_status = RX_STATUS_NONE;
