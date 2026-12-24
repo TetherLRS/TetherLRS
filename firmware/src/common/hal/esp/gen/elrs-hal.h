@@ -64,6 +64,14 @@
 #include "rx-hal-elrs-900-td-pwm-16.h"
 #endif
 
+#ifdef RX_ELRS_GEN_BETAFPV_P6D_ESP32S3
+#include "rx-hal-elrs-betafpv-p6d.h"
+#endif
+
+#ifdef RX_ELRS_GEN_BETAFPV_P8D_ESP32S3
+#include "rx-hal-elrs-betafpv-p8d.h"
+#endif
+
 #ifdef RX_ELRS_GEN_C3_2400_PA_1000MW_ESP32C3
 #include "rx-hal-elrs-c3-2400-pa-1000mw.h"
 #endif
@@ -162,6 +170,22 @@
 
 #ifdef RX_ELRS_GEN_C3_LR1121_TD_V9_ESP32C3
 #include "rx-hal-elrs-c3-lr1121-td-v9.h"
+#endif
+
+#ifdef RX_ELRS_GEN_C3_LR2021_TD_ESP32C3
+#include "rx-hal-elrs-c3-lr2021-td.h"
+#endif
+
+#ifdef RX_ELRS_GEN_C3_LR2021_V1_ESP32C3
+#include "rx-hal-elrs-c3-lr2021-v1.h"
+#endif
+
+#ifdef RX_ELRS_GEN_C3_LR2021_V2_ESP32C3
+#include "rx-hal-elrs-c3-lr2021-v2.h"
+#endif
+
+#ifdef RX_ELRS_GEN_C3_LR2021_V3_ESP32C3
+#include "rx-hal-elrs-c3-lr2021-v3.h"
 #endif
 
 #ifdef RX_ELRS_GEN_DIY_900_TTGO_V1_ESP32
@@ -392,6 +416,14 @@
 #include "rx-hal-elrs-namimno-voyager-900.h"
 #endif
 
+#ifdef RX_ELRS_GEN_RADIOMASTER_2400_ER10C_ESP32S3
+#include "rx-hal-elrs-radiomaster-2400-er10c.h"
+#endif
+
+#ifdef RX_ELRS_GEN_RADIOMASTER_2400_ER4C_ESP32
+#include "rx-hal-elrs-radiomaster-2400-er4c.h"
+#endif
+
 #ifdef RX_ELRS_GEN_RADIOMASTER_2400_ER8G_V1_ESP32
 #include "rx-hal-elrs-radiomaster-2400-er8g-v1.h"
 #endif
@@ -414,6 +446,10 @@
 
 #ifdef RX_ELRS_GEN_S3_LR1121_TD_ESP32S3
 #include "rx-hal-elrs-s3-lr1121-td.h"
+#endif
+
+#ifdef RX_ELRS_GEN_S3_LR2021_TD_ESP32S3
+#include "rx-hal-elrs-s3-lr2021-td.h"
 #endif
 
 #ifdef RX_ELRS_GEN_SPRACING_RXG1_GYRO_2400_RX_GYRO_ESP32S3

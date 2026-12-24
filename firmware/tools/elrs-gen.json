@@ -44,6 +44,10 @@
    "elrs-c3-lr1121-td-10mw",
    "esp32-c3"
   ],
+  "BETAFPV 2.4GHz AIO V2 RX": [
+   "elrs-c3-2400-v3",
+   "esp32-c3"
+  ],
   "BETAFPV 2.4GHz Micro TX": [
    "elrs-mod-betafpv-2400-micro",
    "esp32"
@@ -72,6 +76,22 @@
    "elrs-mod-betafpv-900-nano-v2",
    "esp32"
   ],
+  "BETAFPV P4 2.4G RX": [
+   "elrs-c3-2400-pwm",
+   "esp32-c3"
+  ],
+  "BETAFPV P6 2.4G RX": [
+   "elrs-c3-2400-pwm",
+   "esp32-c3"
+  ],
+  "BETAFPV P6D 2.4G RX": [
+   "elrs-betafpv-p6d",
+   "esp32-s3"
+  ],
+  "BETAFPV P8D 2.4G RX": [
+   "elrs-betafpv-p8d",
+   "esp32-s3"
+  ],
   "BETAFPV PWM 2.4GHz RX": [
    "elrs-2400-pwmp5-v1",
    "esp8285"
@@ -94,6 +114,14 @@
   ],
   "BETAFPV SuperX Nano RX": [
    "elrs-c3-lr1121-td-v3",
+   "esp32-c3"
+  ],
+  "BlackSheep IP ED12 RX": [
+   "elrs-s3-lr2021-td",
+   "esp32-s3"
+  ],
+  "BlackSheep IP ES4 RX": [
+   "elrs-c3-lr2021-v1",
    "esp32-c3"
   ],
   "BlackSheep IP YB-Diversity Dual Band RX": [
@@ -236,6 +264,14 @@
    "elrs-mod-geprc-dualband-linkflow-2000mw",
    "esp32"
   ],
+  "GEPRC LINKFLOW LR20 Dual-Band RX": [
+   "elrs-c3-lr2021-v2",
+   "esp32-c3"
+  ],
+  "GEPRC LINKFLOW LR20 Gemini Xrossband RX": [
+   "elrs-c3-lr2021-td",
+   "esp32-c3"
+  ],
   "GEPRC Nano True Diversity 2.4GHz RX": [
    "elrs-c3-2400-td-v1",
    "esp32-c3"
@@ -254,6 +290,10 @@
   ],
   "Generic C3 LR1121 2.4/900 PWM RX": [
    "elrs-c3-lr1121-pwm",
+   "esp32-c3"
+  ],
+  "Generic C3 LR2021 2.4/900 RX": [
+   "elrs-c3-lr2021-v3",
    "esp32-c3"
   ],
   "Generic ESP32 2.4Ghz Franken RX": [
@@ -532,6 +572,14 @@
    "elrs-mod-radiomaster-ranger-micro-v2",
    "esp32"
   ],
+  "Radiomaster ER10C 2.4GHz RX": [
+   "elrs-radiomaster-2400-er10c",
+   "esp32-s3"
+  ],
+  "Radiomaster ER4C 2.4GHz RX": [
+   "elrs-radiomaster-2400-er4c",
+   "esp32"
+  ],
   "Radiomaster Nexus-XR True Diversity 2.4GHz RX": [
    "elrs-2400-td",
    "esp32"
@@ -584,6 +632,10 @@
    "elrs-c3-2400-pa-v5",
    "esp32-c3"
   ],
+  "UPOINT Lite 2.4G RX": [
+   "elrs-c3-2400-v1",
+   "esp32-c3"
+  ],
   "UPOINT Nano 2.4G RX": [
    "elrs-c3-2400-pa-v6",
    "esp32-c3"
@@ -620,8 +672,10 @@
  "left_out": {
   "CoreWing Sirius 2.4GHz TX": "Tx module on ESP32S3, not built yet",
   "DIY ESP32 BLE Joystick TX": "no radio chip select or reset",
+  "Generic C3 LR2021 2.4/900 TX": "Tx module on ESP32C3, not built yet",
   "Generic ESP8285 6xPWM 2.4Ghz RX": "no radio busy pin",
   "Generic ESP8285 7xPWM 2.4Ghz RX": "no radio chip select or reset",
+  "Generic S3 LR2021 2.4/900 TX": "Tx module on ESP32S3, not built yet",
   "HappyModel EPW6 2.4GHz PWM RX": "no radio busy pin"
  }
 }

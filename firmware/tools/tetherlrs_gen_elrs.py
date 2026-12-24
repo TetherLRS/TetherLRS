@@ -14,12 +14,14 @@ reaches; its screen, joystick, fan and power control are kept, its backpack is n
     platformio-tetherlrs-elrs.ini                    the [env:rx-elrs-<name>] and [env:tx-elrs-mod-<name>] sections
     tools/elrs-gen.json                              product name -> env name, and what was left out and why
 The power tables are ExpressLRS's: its levels (10 mW to 2 W) with the radio values of the layout, which the
-manufacturers set. --check only says whether the files are up to date (for CI).
+manufacturers set. A build keeps its name when products are added: a radio in use tells the tool which build it runs by
+its DEVICE_NAME. --check only says whether the files are up to date (for CI).
 '''
 import json
 import os
 import re
 import sys
+from collections import Counter
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 TARGETS = next((a for a in sys.argv[1:] if not a.startswith('--')), os.path.join(ROOT, 'elrs-targets'))
@@ -30,8 +32,8 @@ MAP = os.path.join(ROOT, 'tools', 'elrs-gen.json')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # what a data link does not use: PWM, battery and voltage sense, VTX, gyro, I2C, IR, backpack; of misc_ only the FAN
-IGNORED = re.compile(r'^(//|vbat|vsrc|pwm_outputs|i2c_|vtx_|gyro_|ir_|adc_|misc_|ledidx_rgb_vtx|ledidx_rgb_boot|'
-                     r'spi_|serial1_baud|ant_group|use_backpack|debug_|backpack|screen_|joystick|five_way|fan_|power_pdet)')
+IGNORED = re.compile(r'^(//|vbat|vsrc|pwm_|i2c_|vtx_|gyro_|ir_|adc_|misc_|ledidx_rgb_vtx|ledidx_rgb_boot|'
+                     r'spi_|serial1_baud|serial2_|ant_group|use_backpack|debug_|backpack|screen_|joystick|five_way|fan_|power_pdet)')
 # on a Tx module also the radio bay's serial pin, ELRS's unused power_high, the fan's speeds and tachometer
 TX_IGNORED = re.compile(r'^(serial_|power_high|passthrough_baud|button2|button_led_index|thermal_|radio_dio2|misc_fan_speeds|misc_fan_tacho)')
 FAN = ('misc_fan_en', 'misc_fan_pwm')
@@ -50,7 +52,9 @@ RADIO = {
     'SX1280': {'src': 'sx128x.cpp', 'has': 'DEVICE_HAS_SX128x', 'calc': 'sx128x_rfpower_calc', 'spi': '18000000L'},
     'SX127x': {'src': 'sx127x.cpp', 'has': 'DEVICE_HAS_SX127x', 'calc': 'sx1276_rfpower_calc', 'spi': '10000000L'},
     'LR1121': {'src': 'lr11xx.cpp', 'has': 'DEVICE_HAS_LR11xx', 'calc': 'lr11xx_rfpower_calc', 'spi': '16000000L'},
+    'LR2021': {'src': 'lr20xx.cpp', 'has': 'DEVICE_HAS_LR20xx', 'calc': 'lr20xx_rfpower_calc', 'spi': '16000000L'},
 }
+DUAL_BAND = ('LR1121', 'LR2021')
 
 
 # not a pin: a count, a table, a flag or a baud rate
@@ -83,6 +87,8 @@ def io(pin):
 
 def radio_of(product, hw):
     fw = product.get('firmware', '')
+    if 'LR2021' in fw:
+        return 'LR2021'
     if 'LR1121' in fw or 'radio_rfsw_ctrl' in hw or 'power_values_dual' in hw:
         return 'LR1121'
     if '900' in fw:
@@ -141,11 +147,24 @@ def why_not(product, hw, radio):
     if 'radio_nss_2' in hw and (hw.get('radio_busy_2') is None and radio != 'SX127x' or
                                 (hw.get('radio_dio1_2') if radio != 'SX127x' else dio0(hw, '_2')) is None):
         return 'second radio without busy or interrupt pin'
-    if radio == 'LR1121' and hw.get('power_values') is None and hw.get('power_values_dual') is None:
+    if radio in DUAL_BAND and hw.get('power_values') is None and hw.get('power_values_dual') is None:
         return 'no power table'
-    if radio != 'LR1121' and not hw.get('power_values'):
+    if radio not in DUAL_BAND and not hw.get('power_values'):
         return 'no power table'
+    if radio == 'LR2021' and (len(rfsw_dios(hw)) != 7 or rfsw_dios(hw).count(DIO_IRQ) != 1):
+        return 'radio switch table without one interrupt pin'
+    if radio == 'LR2021' and hw.get('radio_tcxo') is not None:
+        return 'TCXO of an LR2021 not supported yet'
     return None
+
+
+# an LR2021's DIO5 to DIO11: when each is high (bit 0 standby, 1 and 2 sub-GHz receive and send, 3 and 4 the same on
+# 2.4 GHz), or that it is the interrupt; ExpressLRS's for a layout that does not say
+DIO_IRQ = 0xFF
+
+
+def rfsw_dios(hw):
+    return hw.get('radio_rfsw_ctrl') or [0x10, 0x08, 0x04, 0x02, DIO_IRQ, 0, 0]
 
 
 def dio0(hw, sfx):
@@ -170,11 +189,11 @@ def power_block(radio, hw):
     if hw.get('power_control', 0) == 3:  # ELRS: power_values to the PA's DAC, power_values2 to the radio
         dac, sub = {d: v for d, _, v in levels(hw, hw['power_values'])}, 'power_values2'
         lines += [define('SX_PA_DAC_IO', io(hw['power_apc2'])) + ' // the PA gain (ELRS power_apc2)', '']
-    if radio == 'LR1121':
+    if radio in DUAL_BAND:
         lf = distinct(levels(hw, hw[sub]), dac) if hw.get(sub) is not None else []
         hf = distinct(levels(hw, hw['power_values_dual']), dac) if hw.get('power_values_dual') is not None else []
         lines += ['#include "../../../setup_types.h" // needed for frequency band condition in rfpower calc', '',
-                  'void lr11xx_rfpower_calc(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm, const uint8_t frequency_band)', '{']
+                  f'void {RADIO[radio]["calc"]}(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm, const uint8_t frequency_band)', '{']
         if hf and lf:
             lines += ['    if (frequency_band == SETUP_FREQUENCY_BAND_2P4_GHZ) {'] + calc_chain(hf, '        ', dac)
             lines += ['    } else {'] + calc_chain(lf, '        ', dac) + ['    }']
@@ -234,6 +253,11 @@ def radio_options(radio, hw, sx='SX'):
             o.append('#define SX_USE_RFSW_CTRL          {' + ', '.join(str(v) for v in hw['radio_rfsw_ctrl']) + '}')
         if hw.get('radio_rfo_hf'):
             o.append('#define SX_USE_LP_PA              // sub-GHz from the low power PA (ELRS radio_rfo_hf)')
+    if sx == 'SX' and radio == 'LR2021':
+        dios = list(enumerate(rfsw_dios(hw), 5))
+        o.append(define('SX_USE_IRQ_DIO_NO', next(d for d, v in dios if v == DIO_IRQ)))
+        o.append(define('SX_USE_RFSW_DIO_CONFIG', '{' + ', '.join(f'{{{d}, 0x{v:02X}}}' for d, v in dios if v != DIO_IRQ) + '}'))
+        o.append('#define SX_USE_ELRS_PA_CONFIG')
     if sx == 'SX' and radio == 'SX127x' and hw.get('radio_rfo_hf'):
         o.append('#define SX_USE_RFO                // RFO pin, not PA_BOOST (ELRS radio_rfo_hf)')
     if sx == 'SX' and hw.get('power_lna_gain'):
@@ -294,6 +318,8 @@ def radio_block(plat, radio, hw, n):
         L += ['IRAM_ATTR void spib_select(void) { gpio_low(SX2_CS_IO); }', 'IRAM_ATTR void spib_deselect(void) { gpio_high(SX2_CS_IO); }', '']
     if radio != 'SX127x':
         L += [f'IRAM_ATTR bool {low}_busy_read(void) {{ return (gpio_read_activehigh({sx}_BUSY)) ? true : false; }}', '']
+    if radio == 'LR2021':
+        L += [f'void {low}_band(bool high_band) {{}} // the chip switches its bands itself', '']
     if ant:
         L += ['IRAM_ATTR void sx_antenna_switch_set(uint8_t antenna) { if (antenna) { gpio_high(SX_ANT_CTRL); } else { gpio_low(SX_ANT_CTRL); } }', '']
     for what, on, off in (('transmit', tx, rx), ('receive', rx, tx)):
@@ -479,8 +505,10 @@ def bands(radio, hw):
     return b
 
 
-def short(layout):
+def short(layout, plat):
     s = layout.rsplit('.', 1)[0]
+    if plat == 'esp32-s3':  # an S3 board on the layout of a C3
+        s = re.sub(r'\bC3\b', 'S3', s)
     s = re.sub(r'^Generic ', '', s).replace('True Diversity', 'TD').replace('Diversity', 'Div').replace(' and ', ' ')
     return s
 
@@ -514,18 +542,34 @@ def generate(covered):
                 c = configs.setdefault(key, {'kind': kind, 'plat': d['platform'], 'radio': radio, 'hw': hw, 'layout': d['layout_file'],
                                              'overlay': bool(d.get('overlay')), 'products': []})
                 c['products'].append(d['product_name'])
-    # names: the layout, and where one layout has several builds the top power or a number
+    # names: the layout, and where one layout has several builds the top power or a number; the ones there were stay
+    was = {}
+    if os.path.exists(MAP):
+        with open(MAP, encoding='utf-8') as f:
+            was = {p: env for p, (env, _) in json.load(f)['products'].items()}
     by_layout = {}
     for c in configs.values():
         by_layout.setdefault((c['kind'], c['plat'], c['layout']), []).append(c)
     for group in by_layout.values():
         group.sort(key=lambda c: sorted(c['products'])[0])
         tops = [max(m for _, m in power_levels(c)) for c in group]
-        for i, c in enumerate(group):
-            base = short(c['layout'])
-            tag = '' if len(group) == 1 else (f' {tops[i]}mW' if tops.count(tops[i]) == 1 else f' v{i + 1}')
-            c['title'] = base + tag
-            c['env'] = ('elrs-mod-' if c['kind'] == 'tx' else 'elrs-') + re.sub(r'[^a-z0-9]+', '-', (base + tag).lower()).strip('-')
+        base = short(group[0]['layout'], group[0]['plat'])
+        env = ('elrs-mod-' if group[0]['kind'] == 'tx' else 'elrs-') + re.sub(r'[^a-z0-9]+', '-', base.lower()).strip('-')
+        kept = {}
+        for c in group:
+            for e, n in Counter(was.get(p, '') for p in c['products']).items():
+                if re.fullmatch(re.escape(env) + r'(-v\d+|-\d+mw)?', e) and n > kept.get(e, (0,))[0]:
+                    kept[e] = (n, c)
+        for e, (_, c) in sorted(kept.items()):
+            c.setdefault('env', e)
+        number = 1
+        for c, top in zip(group, tops):
+            if 'env' not in c:
+                tag = '' if len(group) == 1 else f'-{top}mw'
+                while env + tag in was.values() or env + tag in [o.get('env') for o in group] or tag and '-v' not in tag and tops.count(top) > 1:
+                    tag, number = f'-v{number}', number + 1
+                c['env'] = env + tag
+            c['title'] = base + c['env'][len(env):].replace('-', ' ')
     configs = sorted(configs.values(), key=lambda c: c['env'])
     name_all(configs)
     return configs, left_out
@@ -533,7 +577,7 @@ def generate(covered):
 
 def power_levels(c):
     hw = c['hw']
-    if c['radio'] == 'LR1121':
+    if c['radio'] in DUAL_BAND:
         return [(d, m) for key in ('power_values', 'power_values_dual') if hw.get(key) is not None for d, m, _ in levels(hw, hw[key])]
     return [(d, m) for d, m, _ in levels(hw, hw['power_values'])]
 

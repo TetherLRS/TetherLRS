@@ -11,6 +11,8 @@
 // #define SX_USE_TCXO_VOLTAGE
 // #define SX_USE_IRQ_DIO_NO
 // #define SX_USE_RFSW_DIO_CONFIG
+// #define SX_USE_REGULATOR_MODE_DCDC
+// #define SX_USE_ELRS_PA_CONFIG
 //*******************************************************
 #ifndef LR20XX_DRIVER_H
 #define LR20XX_DRIVER_H
@@ -43,6 +45,8 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
         }
     }
 
+    void UseDcdc(void) { SetRegMode(LR20XX_SIMO_USAGE_NORMAL); } // its workaround is in the PRAM since Semtech's driver 2.0.2
+
     bool isOk(void)
     {
         uint8_t fwMajor, fwMinor;
@@ -56,8 +60,6 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
         // SetPacketType, SetModulationParams, SetPacketParams, SetPAConfig, SetTxParams
 
         SetStandby(LR20XX_STANDBY_MODE_RC);
-
-        // SetRegMode(LR20XX_SIMO_USAGE_NORMAL) requires the DCDC workaround
 
 #ifdef SX_USE_TCXO_VOLTAGE
         SetTcxoMode(SX_USE_TCXO_VOLTAGE, 64000); // 2 ms // functions correctly only when chip is in Standby RC mode
@@ -135,12 +137,20 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
         if (!gconfig) return;
 
         power_calc(gconfig->Power_dbm);
+#ifdef SX_USE_ELRS_PA_CONFIG // the power values of ExpressLRS's layouts go with these
+        if (is_2p4()) {
+            SetPaConfig(LR20XX_PA_SEL_HF, LR20XX_PA_LF_MODE_FSM, LR20XX_PA_LF_DUTY_CYCLE_DEFAULT, LR20XX_PA_LF_SLICES_DEFAULT, (sx_power == LR20XX_POWER_HF_MAX) ? 16 : 30);
+        } else {
+            SetPaConfig(LR20XX_PA_SEL_LF, LR20XX_PA_LF_MODE_FSM, 7, 6, LR20XX_PA_HF_DUTY_CYCLE_DEFAULT);
+        }
+#else
         switch (gconfig->FrequencyBand) {
         case SETUP_FREQUENCY_BAND_2P4_GHZ: SetPaConfig2p4Ghz(sx_power); break;
         case SETUP_FREQUENCY_BAND_433_MHZ:
         case SETUP_FREQUENCY_BAND_70_CM_HAM: SetPaConfig433Mhz(sx_power); break;
         default: SetPaConfig915Mhz(sx_power);
         }
+#endif
         SetTxParams(sx_power, LR20XX_RAMPTIME_48_US); // closest to 40 us used by SX126x / SX127x
     }
 
@@ -207,6 +217,9 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
         }
         *RssiSync = rssi_limited(-(rssi / 2));
     }
+
+    // channel energy for listen before talk, valid only in RX
+    int8_t GetRssiInst_dbm(void) { return rssi_limited(GetRssiInst()); }
 
   private:
     uint8_t head[16]; // the start of a frame read ahead

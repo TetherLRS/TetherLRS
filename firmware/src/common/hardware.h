@@ -23,7 +23,7 @@
 
 
 // the EU region needs an instantaneous RSSI read for listen before talk, and one band at a time
-#if (defined DEVICE_HAS_LR11xx || defined DEVICE_HAS_SX126x || defined DEVICE_HAS_SX128x) && !defined DEVICE_HAS_RADIO_PER_BAND
+#if !defined DEVICE_HAS_SX127x && !defined DEVICE_HAS_RADIO_PER_BAND
   #define USE_REGION_EU
 #endif
 

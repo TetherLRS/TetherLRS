@@ -3,7 +3,7 @@
 // GPL3, https://www.gnu.org/licenses/gpl-3.0.de.html
 //*******************************************************
 // ESP32C3, SX1280: ExpressLRS receiver layout "Generic C3 2400 PWM.json"
-// BAYCKRC C3 2.4Ghz 6PWM 10mw RX; Generic ESP32C3 PWM 2.4Ghz RX; Jumper AION P6 2.4GHz RX
+// BAYCKRC C3 2.4Ghz 6PWM 10mw RX; BETAFPV P4 2.4G RX; BETAFPV P6 2.4G RX; Generic ESP32C3 PWM 2.4Ghz RX; Jumper AION P6 2.4GHz RX
 //-------------------------------------------------------
 
 #define DEVICE_HAS_SINGLE_LED_RGB

@@ -3,7 +3,7 @@
 // GPL3, https://www.gnu.org/licenses/gpl-3.0.de.html
 //*******************************************************
 // ESP32C3, SX1280: ExpressLRS receiver layout "Generic C3 2400.json", with the products' overlay
-// BotLabDynamics BotLink1 2.4GHz RX
+// BotLabDynamics BotLink1 2.4GHz RX; UPOINT Lite 2.4G RX
 //-------------------------------------------------------
 
 #define DEVICE_HAS_SINGLE_LED
