@@ -44,6 +44,11 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
   data port** on ESP32-C3 and S3 boards whose USB pins are free.
 - **Little to set**: the speed, the use of two radios and what the autopilot is told about the link are automatic from the
   factory; every choice is still there for who needs it.
+- **A record of every flight**: the ground radio writes down by itself how the link was, second by second, and the tool
+  draws it.
+- **A channel scan**: the ground radio listens on every channel of its band and the tool shows which ones are busy.
+- **The aircraft radio updated over the link**, with the ground radio alone on USB, on ESP32 receivers; a firmware that does
+  not find the ground radio again gives way to the old one.
 - **A log for when something goes wrong**: both radios remember their last events through a restart, and the tool saves
   them with the settings in one file to send, without the bind phrase and the key.
 - **The TetherLRS tool**, for Windows, macOS and Linux or in the browser: it finds the radios, backs them up, flashes
