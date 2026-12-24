@@ -6,10 +6,13 @@ import { RX_BAUDS, RxSession } from './device/rx';
 import type { CustomPlan, DeviceVersion, Param, ParamOptions, RxInfo } from './device/cli-parse';
 import { runLoopback, type BenchmarkOptions, type BenchmarkProgress, type BenchmarkResult } from './device/benchmark';
 import { resumeHistory, type History } from './link-metrics';
-import { rememberRx, rememberTx, type PortEntry } from './serial/ports';
+import { isDesktop, rememberRx, rememberTx, type PortEntry } from './serial/ports';
 import { loadManifest, type Manifest } from './firmware/manifest';
+import { journal, note } from './journal';
+import { buildReport, systemOf, type ReportParts } from './report';
+import { version as TOOL_VERSION } from '../../package.json';
 
-export type Page = 'device' | 'params' | 'link' | 'terminal' | 'firmware';
+export type Page = 'device' | 'params' | 'link' | 'terminal' | 'firmware' | 'report';
 // the pages that show the link live: between them the stats stream goes on, so the graphs keep their minute
 export const statsPage = (p: Page) => p === 'device' || p === 'link';
 export type ConnState = 'idle' | 'connecting' | 'connected' | 'busy';
@@ -45,8 +48,8 @@ function saveSource(base: string): void {
 class App {
   page = $state<Page>('device');
   state = $state<ConnState>('idle');
-  status = $state(''); // one line for the footer
-  error = $state('');
+  private statusNow = $state('');
+  private errorNow = $state('');
   portKey = $state('');
   baud = $state(0); // 0 = try 57600, 115200, 230400
   version = $state<DeviceVersion | undefined>();
@@ -85,6 +88,22 @@ class App {
     const run = this.queue.then(go, go);
     this.queue = run.catch(() => undefined);
     return run;
+  }
+
+  // one line for the footer, and what went wrong; both are remembered for the report
+  get status() {
+    return this.statusNow;
+  }
+  set status(s: string) {
+    if (s !== this.statusNow) note(s);
+    this.statusNow = s;
+  }
+  get error() {
+    return this.errorNow;
+  }
+  set error(s: string) {
+    if (s !== this.errorNow) note(s && `error: ${s}`);
+    this.errorNow = s;
   }
 
   get connected() {
@@ -451,15 +470,49 @@ class App {
     }
     await this.exclusive(async () => {
       if (!this.tx) return;
-      const out = await this.tx.command(c, 300, 6000);
-      // the CLI echoes the command and a ">" line first
-      const lines = out.replace(/\r/g, '').split('\n').filter((l, i) => !(i === 0 && l.startsWith(c)) && l !== '>');
-      say(`> ${c}`, ...lines.filter((l, i, a) => l !== '' || i < a.length - 1));
+      say(`> ${c}`, ...(await this.ask(c)));
     });
     if (/^p\s+\S+\s*=\s*[^?\s]/i.test(c) || /^ATS\d+=/i.test(c)) {
       this.unsaved = true;
       await this.exclusive(() => this.refresh());
     }
+  }
+
+  // the lines a command answers, without its echo and the ">" line; the receiver's log comes over the air, with pauses
+  private async ask(c: string): Promise<string[]> {
+    const out = await this.tx!.command(c, c === 'log rx' ? 3200 : 300, c === 'log rx' ? 20000 : 6000);
+    const lines = out.replace(/\r/g, '').split('\n').filter((l, i) => !(i === 0 && l.startsWith(c)) && l !== '>');
+    return lines.filter((l, i, a) => l !== '' || i < a.length - 1);
+  }
+
+  // all a bug report needs as one text; a connected radio is asked for its settings and both event logs
+  async report(): Promise<string> {
+    const answers: ReportParts['answers'] = [];
+    if (this.tx) {
+      await this.withoutStats(async () => {
+        if (!this.tx) return;
+        this.version = (await this.tx.version()) ?? this.version;
+        const rx = !!this.version?.rxConnected && !this.version.onlyRx;
+        for (const command of ['pl', 'log', ...(rx ? ['log rx'] : []), ...(this.rxCount > 1 ? ['rxlist'] : [])]) {
+          answers.push({ command, text: (await this.ask(command)).join('\n') });
+        }
+      });
+    }
+    const e = this.entry;
+    return buildReport(
+      {
+        tool: TOOL_VERSION,
+        runsOn: `${isDesktop ? 'desktop app' : 'browser'}, ${systemOf(navigator.userAgent)}`,
+        at: new Date(),
+        port: e && [e.label, e.via, e.detail].filter(Boolean).join(', '),
+        version: this.version,
+        answers,
+        stats: this.stats,
+        terminal: this.terminal,
+        notes: journal(),
+      },
+      this.params.filter((p) => p.kind === 'phrase').map((p) => p.text),
+    );
   }
 
   // start and stop come from pages opening and closing in any order: one step at a time, towards the last request

@@ -5,6 +5,7 @@
   import { keepsSettings } from '$lib/firmware/manifest';
   import { byCommand, byMavlink, radios, type Found, type Radio } from '$lib/firmware/radios.svelte';
   import { hasWebSerial, isDesktop, requestPort, watchPorts } from '$lib/serial/ports';
+  import { saveFile } from '$lib/save';
   import Icon from './Icon.svelte';
 
   // the radios are looked at while the list loads, not after: an address that does not answer takes its time
@@ -90,17 +91,10 @@
     await radios.scan();
   }
 
-  function save(data: Uint8Array, name: string) {
-    const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: name });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-  }
-
   async function backup() {
     const data = await radios.backup();
     const name = (f?.name ?? sel?.entry.label ?? 'radio').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    if (data) save(data, `${name}-${f?.family?.toLowerCase() ?? 'flash'}-backup.bin`);
+    if (data) saveFile(data as BlobPart, `${name}-${f?.family?.toLowerCase() ?? 'flash'}-backup.bin`);
   }
 
   async function writeFile(e: Event) {

@@ -37,6 +37,5 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Log or output
-      description: The tool's log, the command line output (`v`, `pl`, `stats`), or the ground station's message.
-      render: text
+      label: Report file
+      description: The tool's "Report a problem" page makes one file with versions, settings and the event logs of both radios, without bind phrase and link key. Drag it in here, or paste what it says. Without the tool, the answers to `v`, `pl` (take the bind phrase out), `log` and `log rx` on the radio's command line.

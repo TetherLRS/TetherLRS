@@ -12,6 +12,7 @@ import { DeviceLink } from '$lib/device/link';
 import { TxSession } from '$lib/device/tx';
 import { forget, listPorts, rememberRx, rememberTx, type PortEntry } from '$lib/serial/ports';
 import { openPassthrough } from '$lib/serial/passthrough';
+import { note } from '$lib/journal';
 import type { Running } from './detect';
 import { elrsToBootloader, romAnswers } from './elrs';
 import { keyBytes, randomStamp, writeBindPhrase } from './bindphrase';
@@ -72,7 +73,10 @@ class Radios {
 
   private cb(): Progress {
     return {
-      log: (l) => (this.log = [...this.log.slice(-200), l]),
+      log: (l) => {
+        this.log = [...this.log.slice(-200), l];
+        note(`firmware, ${this.selected?.entry.label ?? 'no port'}: ${l}`);
+      },
       progress: (done, total) => (this.progress = total ? done / total : 0),
     };
   }

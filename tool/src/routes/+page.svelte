@@ -7,9 +7,16 @@
   import LinkPage from '$lib/components/LinkPage.svelte';
   import FirmwarePage from '$lib/components/FirmwarePage.svelte';
   import TerminalPage from '$lib/components/TerminalPage.svelte';
+  import ReportPage from '$lib/components/ReportPage.svelte';
+  import { note } from '$lib/journal';
 
-  const titles = { device: 'Device', params: 'Parameters', link: 'Link', terminal: 'Terminal', firmware: 'Firmware' };
+  const titles = { device: 'Device', params: 'Parameters', link: 'Link', terminal: 'Terminal', firmware: 'Firmware', report: 'Report a problem' };
 </script>
+
+<svelte:window
+  onerror={(e: Event | string) => note(`fault: ${e instanceof ErrorEvent ? e.message : e}`)}
+  onunhandledrejection={(e: PromiseRejectionEvent) => note(`fault: ${e.reason instanceof Error ? e.reason.message : e.reason}`)}
+/>
 
 <div class="shell">
   <NavPane />
@@ -27,8 +34,10 @@
         <LinkPage />
       {:else if app.page === 'terminal'}
         <TerminalPage />
-      {:else}
+      {:else if app.page === 'firmware'}
         <FirmwarePage />
+      {:else}
+        <ReportPage />
       {/if}
     </div>
   </main>

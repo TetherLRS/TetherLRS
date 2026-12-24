@@ -272,6 +272,11 @@ export class DemoSerialPort {
       }
       this.putsn('ConfigId:0');
       this.printParam(p);
+    } else if (line === 'log' || line === 'log rx') {
+      if (line === 'log rx' && !this.rxConnected) return this.putsn('err: receiver not connected');
+      const up = performance.now() / 1000;
+      for (const l of [`  up ${up.toFixed(1)} s, start 1 since the power came, power on`, '  links lost 0, radio errors 0, serial queue full 0 ms',
+        '  frames damaged 0, with another key 0, of other radios 0', '  0.0 s: power on', '  1.1 s: link up, Long, 868M']) this.putsn(l);
     } else if (line === 'rxlist') {
       for (let slot = 0; slot < this.rxCount(); slot++) this.putsn(this.rxLine(slot));
     } else if (/^setrx\s*=/.test(line)) {
@@ -301,7 +306,7 @@ export class DemoSerialPort {
     } else if (line === 'h' || line === 'help' || line === '?') {
       for (const l of ['  help, h, ?      -> this help page', '  v               -> print device and version', '  pl              -> list all parameters',
         '  p name          -> get parameter value', '  p name = value  -> set parameter value', '  pstore          -> store parameters',
-        '  listfreqs       -> lists frequencies used in fhss scheme', '  ATI5, ATSn=v... -> SiK AT commands, RT... for the receiver']) this.putsn(l);
+        '  log, log rx     -> what happened to this radio, to the receiver', '  listfreqs       -> lists frequencies used in fhss scheme', '  ATI5, ATSn=v... -> SiK AT commands, RT... for the receiver']) this.putsn(l);
     } else if (/^linkkey\s*$/.test(line)) {
       this.putsn(this.linkKey ? '  link key: set' : '  link key: not set');
     } else if (/^linkkey\s*=/.test(line)) {
