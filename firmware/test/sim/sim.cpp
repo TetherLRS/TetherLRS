@@ -334,6 +334,41 @@ static void s_stands_still(void) // an end's processor has something else to do 
 }
 
 
+template <int NUM> static void s_one_direction(void) // only one end hears the other for a while: that one keeps the link, the other gives it up
+{
+    static const char* const names[] = { "", "1", "2" };
+    static const char* const levels[] = { "off", "lvl 1", "lvl 2", "lvl 3" };
+    static const char* const schemes[] = { "single", "dual bonded" };
+    for (int i = 0; i < 4 * (3 - NUM); i++) {
+        const char* level = levels[i % 4];
+        const char* scheme = schemes[i / 4];
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(NUM, 26 + i);
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", names[NUM] }, { "Radio Scheme", scheme }, { "Privacy", level } });
+        for (int deaf = 0; deaf < 2; deaf++) {
+            int most = 0;
+            for (int k = 0; k < 5; k++) {
+                tFeed gcs = { 0, 0, 115200, 600, 50 }, fc = { 1, 1, 115200, 600, 50 };
+                feeds = { &gcs, &fc };
+                run_ms(500);
+                W.path_db[1 - deaf][deaf] = 200;
+                run_ms(1200 + 97 * k);
+                W.path_db[1 - deaf][deaf] = 70;
+                int ms = run_until_true(5000, all_up);
+                most = std::max(most, (ms < 0) ? 5000 : ms);
+                gcs.bytes_per_s = fc.bytes_per_s = 0;
+                run_ms(1500);
+                feeds.clear();
+            }
+            char s[120];
+            snprintf(s, sizeof(s), "%s, privacy %s, %s hears nothing: back after %d ms at most", scheme, level, (deaf) ? "the receiver" : "the ground radio", most);
+            check(most <= 1500, s);
+            data_both_ways(300, 300, 2, "data");
+        }
+    }
+}
+
+
 static void s_radio_hangs(void) // a radio chip that stays busy for ever: it is reset, and the link goes on
 {
     world_init(1, 23);
@@ -1041,7 +1076,7 @@ static void s_update_bad(void)
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind },
     { "fast", s_mode<0> }, { "medium", s_mode<1> }, { "long", s_mode<2> }, { "turbo", s_mode<3> },
-    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial },
+    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> },
     { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "settings", s_settings }, { "scan", s_scan }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },

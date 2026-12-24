@@ -191,6 +191,7 @@ bool receive_startup(tFrame* const frame)
     case CRYPTO_STARTUP_NEW_KEYS:
         Config.SessionRandom = crypto.SessionRandom(); // only for reporting
         link_task = LINK_TASK_RX_SEND_RX_SETUPDATA;
+        sender.Drop(); // the Tx gave the link up, this end may not have: no STARTUP acks what is in flight, it would wait for ever
         rx_keys = RX_KEYS_GOOD;
         return true;
     case CRYPTO_STARTUP_REFUSED:
