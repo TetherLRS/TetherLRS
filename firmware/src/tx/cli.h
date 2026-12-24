@@ -629,13 +629,18 @@ void tTxCli::print_customplan(tCommonSetup* const c)
     puts("  custom plan: "); puts(utoBCD_s(c->CustomFreqKHz)); puts(" kHz centre, "); puts(utoBCD_s(c->CustomSpanKHz)); puts(" kHz span, ");
     puts((c->CustomLbt) ? "LBT on, " : "no LBT, "); puts(utoBCD_s(c->CustomPowerMaxDbm)); puts(" dBm (");
     puts(utoBCD_s(cvt_power(c->CustomPowerMaxDbm))); putsn(" mW) max");
+    uint16_t modes = mode_mask_for_band(c->FrequencyBand, REGION_CUSTOM, c->CustomSpanKHz);
     uint8_t mode = (c->Mode < MODE_AUTO) ? c->Mode : Config.Mode; // auto: the one in use
+    if (!(modes & (1 << mode))) mode = mode_auto_base(modes); // which the plan starts with
     uint16_t bw = mode_radio(mode, c->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ)->bw_khz;
-    if (!bw) bw = 500; // a mode the band has not, the next start picks another
     uint16_t n = c->CustomSpanKHz / bw;
     if (n < 1) n = 1;
     if (n > FHSS_MAX_NUM) n = FHSS_MAX_NUM;
-    puts("  "); puts(utoBCD_s(n)); puts(" channel(s) of "); puts(utoBCD_s(bw)); putsn(" kHz in the current mode");
+    puts("  "); puts(utoBCD_s(n)); puts(" channel(s) of "); puts(utoBCD_s(bw)); puts(" kHz at ");
+    char s[16];
+    _param_get_listval_fromoptstr(s, PARAM_INDEX_MODE, mode, PARAM_FORMAT_CLI);
+    putsn(s);
+    if (bw > c->CustomSpanKHz) putsn("  warn: no speed of this radio is as narrow as the plan");
 #ifndef USE_REGION_EU
     if (c->CustomLbt) putsn("  warn: this radio cannot listen before talk, it sends anyway");
 #endif

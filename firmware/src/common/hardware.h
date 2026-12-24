@@ -14,6 +14,7 @@
 #include <inttypes.h>
 #include "hal/hal.h"
 #include "setup_types.h"
+#include "modes.h"
 
 
 // two different radios, each with a band of its own
@@ -109,26 +110,23 @@ const uint8_t HW_BAND_DEFAULT = (HW_BANDS & BAND_BIT(BAND_868_MHZ)) ? SETUP_FREQ
 #endif
 
 
-// where a new device starts, and the one in place of a mode it does not have
-#if defined DEVICE_HAS_SX128x
-const uint8_t HW_MODE_DEFAULT = MODE_50HZ;
-#elif defined DEVICE_HAS_SX127x
-const uint8_t HW_MODE_DEFAULT = MODE_19HZ_7X;
-#else
-const uint8_t HW_MODE_DEFAULT = MODE_31HZ;
-#endif
-
-
 const bool HW_ONLY_7X = (HW_MODES_SUB_GHZ == MODE_BIT(19HZ_7X)); // an SX127x
 
 
-// without auto, which is a choice among these
-uint16_t mode_mask_for_band(uint8_t band, uint8_t region)
+// without auto, which is a choice among these; in a custom plan those it is wide enough for, or the narrowest
+uint16_t mode_mask_for_band(uint8_t band, uint8_t region, uint16_t custom_span_khz = UINT16_MAX)
 {
     if (band >= FREQUENCY_BAND_NUM) return MODE_BIT(31HZ) | MODE_BIT(19HZ) | MODE_BIT(FSK_50HZ); // dual band
-    if (band == SETUP_FREQUENCY_BAND_2P4_GHZ) return HW_MODES_2P4;
     if (band == SETUP_FREQUENCY_BAND_868_MHZ && region == REGION_EU) return HW_MODES_EU_868;
-    return HW_MODES_SUB_GHZ;
+    bool is_2p4 = (band == SETUP_FREQUENCY_BAND_2P4_GHZ);
+    uint16_t modes = (is_2p4) ? HW_MODES_2P4 : HW_MODES_SUB_GHZ;
+    if (region != REGION_CUSTOM) return modes;
+
+    uint16_t limit = UINT16_MAX;
+    for (uint8_t m = 0; m < MODE_AUTO; m++) if (modes & (1 << m)) limit = MIN(limit, mode_radio(m, is_2p4)->bw_khz);
+    limit = MAX(limit, custom_span_khz);
+    for (uint8_t m = 0; m < MODE_AUTO; m++) if (mode_radio(m, is_2p4)->bw_khz > limit) modes &= ~(1 << m);
+    return modes;
 }
 
 

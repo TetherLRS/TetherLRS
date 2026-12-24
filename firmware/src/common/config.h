@@ -135,7 +135,7 @@ uint8_t band_auto_meeting(void)
 
 uint8_t mode_auto_meeting(void)
 {
-    return mode_auto_base(mode_mask_for_band(band_auto_meeting(), Config.Region));
+    return mode_auto_base(mode_mask_for_band(band_auto_meeting(), Config.Region, Config.CustomSpanKHz));
 }
 
 bool mode_auto_at_meeting(void)
@@ -228,7 +228,7 @@ void configure_band_and_mode(void)
             }
             Config.FrequencyBand = band_auto_current;
         }
-        uint16_t modes = mode_mask_for_band(Config.FrequencyBand, Config.Region);
+        uint16_t modes = mode_mask_for_band(Config.FrequencyBand, Config.Region, Config.CustomSpanKHz);
         if (restart || mode_auto_current >= MODE_AUTO || !(modes & (1 << mode_auto_current))) mode_auto_current = mode_auto_base(modes);
         mode = mode_auto_current;
     }

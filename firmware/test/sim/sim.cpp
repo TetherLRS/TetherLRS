@@ -642,6 +642,26 @@ static void s_settings(void) // changed over the air, from the ground radio's co
 }
 
 
+static void s_custom(void) // a frequency plan of one's own, set on the ground radio
+{
+    world_init(1, 87);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
+    run_ms(1100);
+    check(has(type(0, "+++", 1500), "OK"), "+++ opens the command line");
+    check(has(type(0, "customplan = 2440000/3300/1/10;", 500), "4 channel(s) of 800 kHz at Fast"), "the plan");
+    check(has(type(0, "p region = custom;", 500), "custom"), "the region");
+    type(0, "pstore;", 1000);
+    run_ms(3000);
+    check_ms(run_until_true(15000, all_up), 15000, "both restarted in it");
+    W.sent_hz_min = 1e12;
+    W.sent_hz_max = 0;
+    data_both_ways(300, 400, 10, "data");
+    printf("  sent on %.3f to %.3f MHz\n", W.sent_hz_min / 1e6, W.sent_hz_max / 1e6);
+    check(W.sent_hz_min - 400e3 >= 2440e6 - 1650e3 && W.sent_hz_max + 400e3 <= 2440e6 + 1650e3, "nothing outside the plan");
+    check(W.sent_hz_max - W.sent_hz_min > 2.3e6, "all of it in use");
+}
+
+
 static void s_silent(void) // Tx Downlink = off: the receiver takes what comes and never sends
 {
     static const char* const levels[] = { "off", "lvl 2" };
@@ -1164,7 +1184,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "fast", s_mode<0> }, { "medium", s_mode<1> }, { "long", s_mode<2> }, { "turbo", s_mode<3> },
     { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> },
-    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "settings", s_settings }, { "scan", s_scan }, { "flights", s_flights }, { "update", s_update }, { "update_bad", s_update_bad },
+    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "flights", s_flights }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
     { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };

@@ -83,7 +83,7 @@
 
 #define BIND_PHRASE                     "tlrs.0" // string of 6 characters, allowed are 'a'-'z','0'-'9','_','-','#','.'
 
-#define SETUP_MODE                      MODE_AUTO // where the board has two to choose from, or HW_MODE_DEFAULT
+#define SETUP_MODE                      MODE_AUTO // where the board has two to choose from, or the one it has
 
 #define SETUP_RF_BAND                   SETUP_FREQUENCY_BAND_868_MHZ // where the board has it, or the first it has
 

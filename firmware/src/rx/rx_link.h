@@ -162,7 +162,7 @@ void receive_command(tFrame* const frame)
         uint8_t mode = data[1];
         uint8_t band = data[2];
         bool band_ok = (band == Config.Band1) || (band == Config.Band2);
-        if (Config.ModeAuto && band_ok && mode < MODE_AUTO && (mode_mask_for_band(band, Config.Region) & (1 << mode))) {
+        if (Config.ModeAuto && band_ok && mode < MODE_AUTO && (mode_mask_for_band(band, Config.Region, Config.CustomSpanKHz) & (1 << mode))) {
             mode_auto_pending = mode;
             band_auto_pending = band;
         } else {

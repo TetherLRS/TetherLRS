@@ -128,7 +128,8 @@ Frequencies are in kHz everywhere; the register value of the chip is worked out 
 `fhss_band[]`: where it starts, the distance of the channels, their number, and the one a bind uses, which no link does.
 The bind phrase draws the hop sequence from it: no channel twice in a round, none beside the one before it. Ortho takes
 one channel in three, and the last character of the phrase a WiFi channel to leave out. A region's plan or a custom one
-takes the place of the band's channels, and all of its own are in every round.
+takes the place of the band's channels, and all of its own are in every round; a custom one leaves out the speeds whose
+signal is wider than it.
 
 ## The log
 

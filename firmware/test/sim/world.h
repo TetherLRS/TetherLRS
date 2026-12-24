@@ -103,6 +103,7 @@ struct tWorld
     std::vector<tJammer> jammer;
 
     int sent, heard, spoiled, collided;
+    double sent_hz_min, sent_hz_max;
 };
 
 static tWorld W;
@@ -162,6 +163,8 @@ static void w_air_send(tSimHost* h, const tSimFrame* f)
 {
     W.sent++;
     W.node[f->node].sent++;
+    if (f->hz < W.sent_hz_min) W.sent_hz_min = f->hz;
+    if (f->hz > W.sent_hz_max) W.sent_hz_max = f->hz;
     if (trace) printf("%10.3f  %d.%d sends %3d bytes, %.1f MHz, SF%d, %.0f dBm, %.2f ms\n", f->t0 / 1e6, f->node, f->radio, f->len, f->hz / 1e6, f->sf, f->dbm, (f->t1 - f->t0) / 1e6);
     W.air.push_back(*f);
     while (W.air.front().t1 < W.now - 1000 * MS) W.air.pop_front();

@@ -62,6 +62,21 @@ uint8_t mode_rate_hz(uint8_t mode) // cycles a second
 }
 
 
+// another band's or region's mode with the same name for the user, see SETUP_OPT_MODE
+uint8_t mode_same_name(uint8_t mode)
+{
+    switch (mode) {
+    case MODE_50HZ: return MODE_FSK_50HZ;
+    case MODE_FSK_50HZ: return MODE_50HZ;
+    case MODE_19HZ: return MODE_18HZ;
+    case MODE_18HZ: return MODE_19HZ;
+    case MODE_LR: return MODE_8HZ;
+    case MODE_8HZ: return MODE_LR;
+    }
+    return mode;
+}
+
+
 bool mode_is_slow(uint8_t mode) { return mode_table[mode].period_ms > 50; } // MAVLink X compresses then
 
 

@@ -86,7 +86,7 @@ static const char* link_wrong(void) // nullptr: it can run
 {
     const tCommonSetup& c = Setup.Common[Config.ConfigId];
     uint8_t mode = Config.Mode;
-    if (mode >= MODE_AUTO || !(mode_mask_for_band(Config.FrequencyBand, Config.Region) & (1 << mode))) return "a mode the band has not";
+    if (mode >= MODE_AUTO || !(mode_mask_for_band(Config.FrequencyBand, Config.Region, Config.CustomSpanKHz) & (1 << mode))) return "a mode the band has not";
     if (Config.ModeAuto != (c.Mode == MODE_AUTO)) return "auto";
     if (!Config.Fhss.Num || Config.Fhss.Num > FHSS_MAX_NUM || !Config.Fhss2.Num || Config.Fhss2.Num > FHSS_MAX_NUM) return "no hops";
     if (Config.Region == REGION_EU && Config.FrequencyBand != SETUP_FREQUENCY_BAND_2P4_GHZ && Config.Fhss.Plan == FHSS_PLAN_DEFAULT) return "the EU without its plan";
@@ -120,7 +120,7 @@ int main(void)
     setup_init();
     check("a new device: its options exist and its link runs", options_ok(Setup) && !link_wrong());
     uint16_t choice = mode_mask_for_band(Setup.Common[0].FrequencyBand, REGION_FREE);
-    uint8_t mode_new = (choice & (choice - 1)) ? (uint8_t)MODE_AUTO : HW_MODE_DEFAULT;
+    uint8_t mode_new = (choice & (choice - 1)) ? (uint8_t)MODE_AUTO : mode_auto_base(choice);
     check("  Region is free, Mode auto where there is a choice, nothing encrypted, one receiver", Setup.Common[0].Region == REGION_FREE &&
           Setup.Common[0].Mode == mode_new && Setup.Common[0].Privacy == PRIVACY_NONE && Setup.Common[0].RxCount == 0);
     bool phrases = true;
@@ -174,6 +174,39 @@ int main(void)
     int modes_all = 0;
     for (uint8_t b = 0; b < SETUP_FREQUENCY_BAND_NUM; b++) if (HW_BANDS & (1 << b)) for (uint8_t r = 0; r < REGION_NUM; r++) if (HW_REGIONS & (1 << r)) modes_all |= mode_mask_for_band(b, r);
     check("  every mode of the hardware came up, several receivers, and the EU where there is one", modes_seen == modes_all && several > 100 && (eu > 100 || !(HW_REGIONS & (1 << REGION_EU))));
+
+    //-- a region or a band without the mode set, and a plan narrower than its signal
+
+    auto start_with = [&](uint8_t band, uint8_t region, uint8_t mode, uint16_t span_khz) {
+        tSetup s = fresh;
+        tCommonSetup& c = s.Common[0];
+        c.FrequencyBand = (SETUP_FREQUENCY_BAND_ENUM)band; c.Region = region; c.Mode = mode; c.CustomSpanKHz = span_khz;
+        memcpy(store, &s, sizeof(s));
+        mode_auto_current = MODE_AUTO;
+        setup_init();
+        return Setup.Common[0].Mode;
+    };
+    if (HW_BANDS & BAND_BIT(BAND_868_MHZ) && HW_REGIONS & (1 << REGION_EU) && HW_MODES_SUB_GHZ & MODE_BIT(19HZ)) {
+        check("the EU chosen with Long set: its Long", start_with(SETUP_FREQUENCY_BAND_868_MHZ, REGION_EU, MODE_19HZ, 0) == MODE_18HZ);
+        check("  and left again: Long", start_with(SETUP_FREQUENCY_BAND_868_MHZ, REGION_FREE, MODE_18HZ, 0) == MODE_19HZ);
+        check("  Medium, which it has not: Long too, nothing that reaches less far", start_with(SETUP_FREQUENCY_BAND_868_MHZ, REGION_EU, MODE_31HZ, 0) == MODE_18HZ);
+    }
+    if (HW_BANDS & BAND_BIT(BAND_868_MHZ) && HW_REGIONS & (1 << REGION_CUSTOM)) {
+        bool fits = true, there = true;
+        for (uint8_t mode = 0; mode < MODE_NUM; mode++) {
+            static const uint16_t spans[] = { 125, 250, 499, 500, 2000 };
+            for (uint16_t span : spans) {
+                start_with(SETUP_FREQUENCY_BAND_868_MHZ, REGION_CUSTOM, mode, span);
+                uint16_t bw = mode_radio(Config.Mode, false)->bw_khz;
+                bool narrower = false;
+                for (uint8_t m = 0; m < MODE_AUTO; m++) if (HW_MODES_SUB_GHZ & (1 << m) && mode_radio(m, false)->bw_khz < bw) narrower = true;
+                if (bw > span && narrower) fits = false;
+                if (!options_ok(Setup) || !bw) there = false;
+            }
+        }
+        check("a custom plan: no signal wider than it, where the radio has a narrower one", fits);
+        check("  always a mode the radio has", there);
+    }
 
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails ? 1 : 0;

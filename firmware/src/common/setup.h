@@ -213,13 +213,15 @@ void setup_sanitize_common(uint8_t config_id)
 
     //-- mode: auto needs two to choose from, and one receiver, as a change restarts the link
 
-    uint16_t modes = mode_mask_for_band(common->FrequencyBand, common->Region);
+    uint16_t modes = mode_mask_for_band(common->FrequencyBand, common->Region, common->CustomSpanKHz);
     bool can_auto = (modes & (modes - 1)) && common->RxCount == 0;
     if (common->Mode == MODE_AUTO && !can_auto) { // the one auto starts from, which both ends pick alike
         common->Mode = mode_auto_base(modes);
     }
+    uint8_t base = mode_auto_base(modes);
     if (can_auto) modes |= (1 << MODE_AUTO);
-    common->Mode = setup_option(common->Mode, MODE_NUM, HW_MODE_DEFAULT, modes);
+    if (common->Mode < MODE_AUTO && !(modes & (1 << common->Mode))) common->Mode = mode_same_name(common->Mode);
+    common->Mode = setup_option(common->Mode, MODE_NUM, base, modes);
     SetupMetaData.Mode_allowed_mask = modes;
 
     //-- ortho, privacy, diversity

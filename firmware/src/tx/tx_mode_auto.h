@@ -50,7 +50,7 @@ uint8_t n = 0;
     for (uint8_t k = 0; k < 2; k++) {
         uint8_t band = (k == 0) ? Config.Band1 : Config.Band2;
         if (band >= SETUP_FREQUENCY_BAND_NUM) continue;
-        uint16_t modes = mode_mask_for_band(band, Config.Region);
+        uint16_t modes = mode_mask_for_band(band, Config.Region, Config.CustomSpanKHz);
         if (k == 0 && SetupMetaData.rx_Mode_allowed_mask) modes &= SetupMetaData.rx_Mode_allowed_mask;
         if (k == 1) modes &= SetupMetaData.rx_Mode_allowed_mask_band2; // none, while the receiver has not told
         for (uint8_t m = 0; m < MODE_AUTO; m++) {
