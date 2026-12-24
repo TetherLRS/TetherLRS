@@ -35,6 +35,7 @@ typedef enum {
     EVENT_BIND,
     EVENT_SERIAL_FULL, // value: ms the serial port's queue was full, what came then is lost
     EVENT_RADIO_ERROR, // value: how many
+    EVENT_SERIAL_SPEED, // Tx Ser Baudrate = auto found another, value: in 100 baud
 } EVENT_ENUM;
 
 typedef enum {
@@ -320,6 +321,11 @@ void event_text(char* s, const tEvent* const e)
     case EVENT_RADIO_ERROR:
         s = event_put(s, "radio errors: ");
         event_putnum(s, e->value);
+        break;
+    case EVENT_SERIAL_SPEED:
+        s = event_put(s, "serial port at ");
+        s = event_putnum(s, e->value);
+        event_put(s, "00 baud");
         break;
     default:
         s = event_put(s, "event ");

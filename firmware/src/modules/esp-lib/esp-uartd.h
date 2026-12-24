@@ -13,6 +13,11 @@
 #define ESPLIB_UARTD_H
 
 
+#ifdef ESP32
+#include <hal/uart_ll.h>
+#endif
+
+
 //-------------------------------------------------------
 // Enums
 //-------------------------------------------------------
@@ -46,6 +51,14 @@ typedef enum {
   #define UARTD_SERIAL_NO       Serial2
 #else
   #error UARTD_SERIAL_NO must be defined!
+#endif
+
+#ifdef UARTD_USE_SERIAL
+  #define UARTD_NO              0
+#elif defined UARTD_USE_SERIAL1
+  #define UARTD_NO              1
+#else
+  #define UARTD_NO              2
 #endif
 
 #ifndef UARTD_TXBUFSIZE
@@ -156,6 +169,7 @@ void uartd_tx_flush(void)
 static uint8_t uartd_rxbuf[UARTD_RXBUFSIZE];
 static uint16_t uartd_rxwrite = 0;
 static uint16_t uartd_rxread = 0;
+static uint16_t uartd_rxcount = 0; // all bytes which came, runs over
 
 
 void uartd_rx_poll(void)
@@ -165,6 +179,7 @@ void uartd_rx_poll(void)
 
     do {
         len = UARTD_SERIAL_NO.read(buf, sizeof(buf)); // what is there, it does not wait
+        uartd_rxcount += len;
         for (size_t i = 0; i < len; i++) {
             uint16_t next = (uartd_rxwrite + 1) & (UARTD_RXBUFSIZE - 1);
             if (next == uartd_rxread) break;
@@ -208,6 +223,16 @@ uint16_t uartd_rx_available(void)
 {
     if (uartd_rxread == uartd_rxwrite) uartd_rx_poll();
     return (uartd_rxread != uartd_rxwrite) ? 1 : 0;
+}
+
+
+// a byte came without its stop bit since the last call. The driver leaves this interrupt off, so its flag stays for us
+bool uartd_rx_frameerror(void)
+{
+    uart_dev_t* hw = UART_LL_GET_HW(UARTD_NO);
+    if (!(uart_ll_get_intraw_mask(hw) & UART_INTR_FRAM_ERR)) return false;
+    uart_ll_clr_intsts_mask(hw, UART_INTR_FRAM_ERR);
+    return true;
 }
 
 #else
@@ -308,6 +333,13 @@ void uartd_setbaudrate(uint32_t baud)
 {
     UARTD_SERIAL_NO.end();
     _uartd_initit(baud, XUART_PARITY_NO, UART_STOPBIT_1);
+}
+
+
+// while it runs, both queues stay
+void uartd_changebaudrate(uint32_t baud)
+{
+    UARTD_SERIAL_NO.updateBaudRate(baud);
 }
 
 

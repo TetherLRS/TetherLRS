@@ -255,7 +255,8 @@ void init_hw(void)
     setup_init();
 
     esp_enable(Setup.Tx[Config.ConfigId].SerialPort, Setup.Tx[Config.ConfigId].SerialPort2);
-    Serials.Init(Setup.Tx[Config.ConfigId].SerialPort, Config.SerialBaudrate, Setup.Tx[Config.ConfigId].SerialPort2, Config.SerialBaudrate2);
+    Serials.Init(Setup.Tx[Config.ConfigId].SerialPort, Config.SerialBaudrate, Setup.Tx[Config.ConfigId].SerialBaudrate == SERIAL_BAUDRATE_AUTO,
+                 Setup.Tx[Config.ConfigId].SerialPort2, Config.SerialBaudrate2);
 
     sx.Init(); // these take time
     sx2.Init();
@@ -275,6 +276,7 @@ uint32_t cycle_sent_us; // the air time of this cycle's frame, 0: it was held ba
 void systick_do(void)
 {
     serial_poll();
+    Serials.Tick_ms();
     event_log.Tick_ms(serial_rx_full());
     cycle_tick_do();
     link_task_tick_ms();

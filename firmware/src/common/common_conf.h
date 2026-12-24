@@ -55,7 +55,7 @@
 #define SETUP_TX_SERIAL_PORT2           0 // 0: none, 1: serial port, 2: wbridge (BT/ESP) port, 3: serial2
 
 
-#define SETUP_TX_SERIAL_BAUDRATE        1 // 0: 57600, 1: 115200, 2: 230400
+#define SETUP_TX_SERIAL_BAUDRATE        3 // 0: 57600, 1: 115200, 2: 230400, 3: auto
 
 #define SETUP_TX_POWER                  CPOWER
 

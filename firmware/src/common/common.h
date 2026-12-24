@@ -58,6 +58,25 @@ class tUartBPort : public tSerialBase
     void flush(void) override { uartb_rx_flush(); uartb_tx_flush(); }
     uint16_t bytes_available(void) override { return uartb_rx_bytesavailable(); }
     bool has_systemboot(void) override { return uartb_has_systemboot(); }
+
+#ifdef DEVICE_IS_TRANSMITTER // for serial_auto
+#ifdef ESPLIB_UARTB_H
+    uint16_t rx_count(void) { return uartb_rxcount; }
+    bool rx_frameerror(void) { return uartb_rx_frameerror(); }
+    void change_baudrate(uint32_t baud) { uartb_changebaudrate(baud); }
+#else
+    uint16_t rx_count(void) { return uartb_rxwritepos; }
+    bool rx_frameerror(void)
+    {
+        static uint16_t last = 0;
+        uint16_t cnt = uartb_errorcnt_rxframe;
+        bool bad = (cnt != last);
+        last = cnt;
+        return bad;
+    }
+    void change_baudrate(uint32_t baud) { SetBaudRate(baud); }
+#endif
+#endif
 #endif
 };
 
@@ -199,6 +218,9 @@ tUartCPort uartc_port;
 tUartDPort uartd_port;
 tUsbPort usb_port;
 
+#include "serial_auto.h"
+tSerialAuto serial_auto;
+
 #ifdef USE_SERIAL_ESCAPE
 #include "serial_escape.h"
 tSerialEscape serial_escape;
@@ -216,9 +238,14 @@ typedef struct
     tSerialBase* uartc; // com port
     tSerialBase* usb; // com port if on USB
 
-    void Init(uint8_t serial_port, uint32_t baud, uint8_t serial_port2, uint32_t baud2);
+    void Init(uint8_t serial_port, uint32_t _baud, bool find_baud, uint8_t serial_port2, uint32_t baud2);
+    void Tick_ms(void);
 
     tSerialBase* com_port(void);
+
+    uint32_t baud; // of serial
+    bool baud_auto;
+    uint16_t rx_count_last;
 
 #ifdef USE_COM_ON_SERIAL
     tSerialBase* ser_or_com_set_to_com(void);
@@ -268,7 +295,7 @@ tSerialBase* tSerialPorts::ser_or_com_set_to_com(void)
 //          | serial2 = uartd |                 | serial2 = uartd
 // -----------------------------------------------------------------
 
-void tSerialPorts::Init(uint8_t serial_port, uint32_t baud, uint8_t serial_port2, uint32_t baud2)
+void tSerialPorts::Init(uint8_t serial_port, uint32_t _baud, bool find_baud, uint8_t serial_port2, uint32_t baud2)
 {
 #if defined USE_COM_ON_SERIAL // button forces com onto uartB serial pins (no separate com port)
     if (!ser_or_com_init()) { serial_port = TX_SERIAL_PORT_COM; } // force swap
@@ -297,6 +324,12 @@ void tSerialPorts::Init(uint8_t serial_port, uint32_t baud, uint8_t serial_port2
         com = com_port();
     }
 
+#if defined USE_SERIAL && !defined TX_ELRS_RADIOMASTER_INTERNAL_AX12_ESP32
+    baud_auto = (find_baud && serial == &uartb_port);
+#else
+    baud_auto = false;
+#endif
+
 #ifdef USE_SERIAL_ESCAPE // the uartb pins carry serial and com, switched with +++
     if (serial == &uartb_port) {
         serial_escape.Init(&uartb_port);
@@ -322,14 +355,34 @@ void tSerialPorts::Init(uint8_t serial_port, uint32_t baud, uint8_t serial_port2
     uartd = &uartd_port;
     usb = &usb_port;
 
+    baud = (baud_auto) ? serial_auto.Baud() : _baud; // a restart with new settings keeps the speed it found
 #ifdef TX_ELRS_RADIOMASTER_INTERNAL_AX12_ESP32
-    serial->SetBaudRate((serial == &uartb_port) ? 460800 : baud); // dirty workaround, fixed baud rate for AX12 due to limitation
-#else
-    serial->SetBaudRate(baud);
+    if (serial == &uartb_port) baud = 460800; // its radio runs the port at this speed only
 #endif
+    serial->SetBaudRate(baud);
     if (serial2) { serial2->SetBaudRate(baud2); }
     // ensure com has correct baud rate
     com->SetBaudRate(TX_COM_BAUDRATE);
+}
+
+
+void tSerialPorts::Tick_ms(void)
+{
+#ifdef USE_SERIAL
+    if (!baud_auto) return;
+
+    uint16_t cnt = uartb_port.rx_count();
+    uint16_t bytes = (cnt - rx_count_last) & (UARTB_RXBUFSIZE - 1);
+    rx_count_last = cnt;
+    uint32_t found = serial_auto.BaudFound();
+    bool changed = serial_auto.Tick_ms(bytes, uartb_port.rx_frameerror());
+    if (serial_auto.BaudFound() != found) event_log.Add(EVENT_SERIAL_SPEED, serial_auto.BaudFound() / 100);
+    if (!changed) return;
+
+    baud = serial_auto.Baud();
+    uartb_port.change_baudrate(baud);
+    serial->flush(); // read at another speed it is nothing
+#endif
 }
 
 #endif // DEVICE_IS_TRANSMITTER

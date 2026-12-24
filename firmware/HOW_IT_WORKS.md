@@ -178,5 +178,11 @@ The com port is UART C, or the USB on boards that have it there. Boards with one
 Tx) carry both on it: `+++` opens the CLI, as on a SiK radio (`common/serial_escape.h`). `tSerialPorts::Init()` in
 `common/common.h` does the assignment.
 
+With `Tx Ser Baudrate` = auto the data's port finds the speed of the program on it (`common/serial_auto.h`): 57600, 115200
+or 230400. Read at another speed, bytes lack their stop bit, which the UART reports; so it looks at no data and works with
+any. Two milliseconds with such a byte and it tries the next speed, 64 whole bytes and it keeps the one it has. `+++` can
+look whole at every speed, so the tool sends 64 bytes that never do first (`SPEED_CALL` in `tool/src/lib/device/tx.ts`).
+`test/test_serial_auto.cpp` has it on a line made bit by bit, the simulation's `serial` with both radios.
+
 An ESP's port has a queue of its own in front of the hardware, emptied each millisecond (`modules/esp-lib/`): a write
 never waits, since a main loop that waits misses its frames.

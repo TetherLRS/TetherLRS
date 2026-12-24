@@ -259,7 +259,7 @@ void setup_sanitize_tx(uint8_t config_id)
     tx->Diversity = setup_option(tx->Diversity, DIVERSITY_NUM, SETUP_TX_DIVERSITY, SetupMetaData.Tx_Diversity_allowed_mask);
     tx->SerialPort = setup_option(tx->SerialPort, TX_SERIAL_PORT_NUM, TX_SERIAL_PORT_SERIAL, HW_TX_SERIAL_PORT);
     tx->SerialPort2 = setup_option(tx->SerialPort2, TX_SERIAL_PORT2_NUM, TX_SERIAL_PORT2_NONE, HW_TX_SERIAL_PORT2);
-    tx->SerialBaudrate = setup_option(tx->SerialBaudrate, SERIAL_BAUDRATE_NUM, SETUP_TX_SERIAL_BAUDRATE);
+    tx->SerialBaudrate = setup_option(tx->SerialBaudrate, TX_SERIAL_BAUDRATE_NUM, SETUP_TX_SERIAL_BAUDRATE);
     tx->SerialBaudrate2 = setup_option(tx->SerialBaudrate2, SERIAL_BAUDRATE_NUM, SERIAL_BAUDRATE_115200);
     tx->SendRadioStatus = setup_option(tx->SendRadioStatus, TX_SEND_RADIO_STATUS_NUM, SETUP_TX_SEND_RADIO_STATUS);
     tx->MavlinkComponent = setup_option(tx->MavlinkComponent, TX_MAVLINK_COMPONENT_NUM, SETUP_TX_MAV_COMPONENT);

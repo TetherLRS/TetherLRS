@@ -97,8 +97,8 @@ Micro 1W.
    The link carries MAVLink, or any other data, as it is from the start. With an autopilot, set **Rx Ser Link Mode** to
    `mavlinkX`: it compresses the messages and tells the autopilot how fast it may send.
 5. Plug the ground radio into the computer and connect the ground station program (QGroundControl, Mission
-   Planner, Kite, ...) to its serial port at 115200. Tested with INAV and Kite. In QGroundControl, turn off AutoConnect
-   for SiK radios (it takes USB serial adapters at 57600) and add a serial link at 115200.
+   Planner, Kite, ...) to its serial port, at any of 57600, 115200 and 230400: the radio finds the program's speed from
+   what it sends. QGroundControl connects by itself, as to a SiK radio. Tested with INAV and Kite.
 
 The **Device** and **Parameters** pages show the link and change the settings of both radios through the ground
 radio. A receiver on its own (no ground radio near) can also be set directly on its serial port.

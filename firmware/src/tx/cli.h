@@ -1422,7 +1422,7 @@ bool tTxCli::sik_get(uint8_t n, bool remote, uint32_t* const v)
     switch (n) {
     case SIK_S_FORMAT: *v = 26; break;
     case SIK_S_SERIAL_SPEED:
-        *v = sik_serial_speeds[(remote) ? Setup.Rx.SerialBaudrate : Setup.Tx[cid].SerialBaudrate];
+        *v = ((remote) ? baudrate_of(Setup.Rx.SerialBaudrate) : Serials.baud) / 1000;
         break;
     case SIK_S_AIR_SPEED: *v = sik_air_speed_from_rate(sik_mode_rates[Setup.Common[cid].Mode]); break;
     case SIK_S_NETID: *v = sik_netid_from_bindphrase(Setup.Common[cid].BindPhrase); break;

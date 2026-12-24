@@ -116,16 +116,23 @@ static void set_loss(float loss) { for (int n = 1; n < W.num; n++) W.loss[0][n] 
 
 
 // what a device on the ground radio's serial port types and reads; +++ first, then the commands
-static std::string type(int n, const char* text, int ms)
+static void put(int n, const std::string& data, uint32_t baud = 115200)
+{
+    tNode* node = &W.node[n];
+    int64_t t = std::max(W.now, node->in_free);
+    for (char c : data) { node->in.push_back({ t, baud, (uint8_t)c }); t += 10000000000LL / baud; }
+    node->in_free = t;
+}
+
+
+static std::string type(int n, const char* text, int ms, uint32_t baud = 115200)
 {
     tNode* node = &W.node[n];
     size_t from = node->out.size();
-    int64_t t = std::max(W.now, node->in_free);
-    for (const char* c = text; *c; c++, t += 86806) node->in.push_back({ t, 115200, (uint8_t)*c });
-    node->in_free = t;
+    put(n, text, baud);
     run_ms(ms);
     std::string s;
-    for (size_t i = from; i < node->out.size(); i++) s += node->out[i].c;
+    for (size_t i = from; i < node->out.size(); i++) if (node->out[i].baud == baud) s += node->out[i].c;
     return s;
 }
 
@@ -601,10 +608,77 @@ static void s_restart2(void) // with several receivers the ground radio's frames
 }
 
 
+static const std::string gcs_heartbeat("\xFD\x09\0\0\0\xFF\xBE\0\0\0\0\0\0\0\x06\x08\0\x04\x03\x3D\x48", 21);
+
+static std::string speed_call(void) // as the app sends it before its +++
+{
+    const char* hex = "596db04537a874d3d4c7f038e73b683d9bf1573a2626855fdcebdf0bbc12f94bd8301e797e4bf23bda6f67a68b84b256bddcdda5795815da084ce5a10bb3bb4c";
+    std::string s;
+    for (unsigned int c; sscanf(hex, "%2x", &c) == 1; hex += 2) s += (char)c;
+    return s;
+}
+
+
+static void s_serial(void) // the ground radio finds the speed of whatever is on its serial port
+{
+    world_init(1, 90);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
+    check(get(0, "baud") == 115200, "115200 from the start");
+
+    static const uint32_t bauds[] = { 57600, 230400, 115200, 57600, 115200 };
+    for (uint32_t baud : bauds) {
+        run_ms(700);
+        int ms = 0;
+        for (; ms < 20000 && get(0, "baud") != (int)baud; ms += 100) { if (ms % 1000 == 0) put(0, gcs_heartbeat, baud); run_ms(100); }
+        char s[100];
+        snprintf(s, sizeof(s), "a ground station's heartbeats at %u: its speed", baud);
+        check_ms((ms < 20000) ? ms : -1, 20000, s);
+        for (int i = 0; i < 5; i++) { put(0, gcs_heartbeat, baud); run_ms(1000); }
+        run_ms(1000);
+
+        tFeed gcs = { 0, 0, baud, 400, 40 }, fc = { 1, 1, 115200, 800, 60 };
+        feeds = { &gcs, &fc };
+        tTake at_fc(1, &gcs), at_gcs(0, &fc);
+        size_t from = W.node[0].out.size();
+        run_ms(5000);
+        gcs.bytes_per_s = fc.bytes_per_s = 0;
+        run_ms(2000);
+        feeds.clear();
+        at_fc.Whole("data from it"); at_gcs.Whole("data to it");
+        bool all = true;
+        for (size_t i = from; i < W.node[0].out.size(); i++) if (W.node[0].out[i].baud != baud) all = false;
+        check(all && get(0, "baud") == (int)baud, "and all of it at its speed");
+    }
+
+    int found = 0;
+    for (int i = 0; i < 9; i++) { // the app after a ground station: it calls at its speed, then +++
+        uint32_t baud = bauds[i % 3], app = (i < 3) ? 115200 : (i < 6) ? 57600 : 230400;
+        for (int k = 0; k < 12; k++) { put(0, gcs_heartbeat, baud); run_ms(1000); }
+        for (int k = 0; k < 4; k++) { put(0, speed_call(), app); run_ms(50); }
+        run_ms(1100);
+        if (has(type(0, "+++", 1900, app), "OK")) found++;
+        type(0, "exit\r", 1500, app);
+    }
+    check(found == 9, "the app is heard at its first try, whatever was there before");
+
+    for (int k = 0; k < 4; k++) { put(0, speed_call(), 57600); run_ms(50); }
+    run_ms(1100);
+    type(0, "+++", 1900, 57600);
+    check(has(type(0, "ATS1?\r", 500, 57600), "57"), "ATS1? tells the speed in use");
+    type(0, "pstore\r", 3000, 57600);
+    check(get(0, "baud") == 57600, "a restart with new settings keeps the speed");
+    run_ms(5000);
+
+    set(0, { { "Tx Ser Baudrate", "230400" } });
+    for (int k = 0; k < 10; k++) { put(0, gcs_heartbeat, 57600); run_ms(300); }
+    check(get(0, "baud") == 230400, "a speed which was chosen stays");
+}
+
+
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind },
     { "fast", s_mode<0> }, { "medium", s_mode<1> }, { "long", s_mode<2> }, { "turbo", s_mode<3> },
-    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "clocks", s_clocks },
+    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "clocks", s_clocks }, { "serial", s_serial },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> },
     { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "settings", s_settings },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },

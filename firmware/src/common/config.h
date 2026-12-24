@@ -345,7 +345,8 @@ void setup_configure_link(void)
 // From the setup
 //-------------------------------------------------------
 
-uint32_t baudrate_of(uint8_t setting) { return 57600UL << setting; } // SERIAL_BAUDRATE_ENUM: 57600, 115200, 230400
+// SERIAL_BAUDRATE_ENUM: 57600, 115200, 230400. Auto starts with 115200, and stays there on a port it does not work on
+uint32_t baudrate_of(uint8_t setting) { return (setting == SERIAL_BAUDRATE_AUTO) ? 115200 : 57600UL << setting; }
 
 
 // links which cannot work together must not hear each other: their frames start differently

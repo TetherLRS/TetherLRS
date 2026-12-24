@@ -457,8 +457,8 @@ void HardwareSerial::rx_poll(void)
 
         int64_t stop = start + 9 * bit_ns + bit_ns / 2;
         if (stop > H->now) return; // still coming
+        if (line_level(line_i, start + bit_ns / 2)) { line_free = start + bit_ns / 2; continue; } // a spike, no start bit
         line_free = stop;
-        if (line_level(line_i, start + bit_ns / 2)) continue; // a spike, no start bit
         uint8_t c = 0;
         for (int k = 0; k < 8; k++) if (line_level(line_i, start + (k + 1) * bit_ns + bit_ns / 2)) c |= 1 << k;
         if (!line_level(line_i, stop)) error = true;
@@ -600,6 +600,7 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "power")) return radios_power_dbm();
     if (!strcmp(what, "starts")) return event_store.starts;
 #ifdef SIM_TX
+    if (!strcmp(what, "baud")) return Serials.baud;
     if (!strcmp(what, "slot")) return slot_connected(i);
     if (!strcmp(what, "slot_lq")) return rxslot[i].lq.GetLQ();
     if (!strcmp(what, "setup")) return connected_and_rx_setup_available();

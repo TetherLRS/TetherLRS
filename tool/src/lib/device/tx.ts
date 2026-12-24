@@ -21,6 +21,16 @@ import {
 export const TX_BAUDS = [115200, 57600, 230400]; // the default first, then SiK's 57600
 const GUARD_MS = 1100; // the firmware wants 1 s of silence before and after "+++"
 
+// before "+++", for a Tx with Tx Ser Baudrate = auto: it finds the port's speed by bytes which are not whole at another,
+// and "+++" can look whole at every one of them. These never do. Without a CLI they go to the aircraft, where they mean
+// nothing: no "R" and no "#", which INAV's MSP ports act on, also as they are read at a wrong speed. The firmware's
+// tests (firmware/test/test_serial_auto.cpp) have the same bytes
+const SPEED_CALL = Uint8Array.from(
+  '596db04537a874d3d4c7f038e73b683d9bf1573a2626855fdcebdf0bbc12f94bd8301e797e4bf23bda6f67a68b84b256bddcdda5795815da084ce5a10bb3bb4c'
+    .match(/../g)!
+    .map((h) => parseInt(h, 16)),
+);
+
 export interface SetResult {
   ok: boolean;
   message?: string; // the firmware's err: or warn: text
@@ -34,6 +44,10 @@ export class TxSession {
 
   // true when the CLI answers, also if it already was in command mode
   async enterCommandMode(): Promise<boolean> {
+    for (let i = 0; i < 4; i++) {
+      await this.link.writeBytes(SPEED_CALL);
+      await sleep(50);
+    }
     await sleep(GUARD_MS);
     this.link.take();
     await this.link.write('+++');

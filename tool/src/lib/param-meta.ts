@@ -53,7 +53,7 @@ const META: Record<string, ParamMeta> = {
   'Tx Power': { label: 'Transmit power' },
   'Tx Diversity': { label: 'Antennas' },
   'Tx Ser Port': { label: 'Serial port' },
-  'Tx Ser Baudrate': { label: 'Serial baud rate', help: 'Towards the ground station program. 115200 carries every speed.' },
+  'Tx Ser Baudrate': { label: 'Serial baud rate', help: 'Towards the ground station program. Auto finds the program\'s own speed, from what it sends: QGroundControl connects by itself. A program that only listens needs 115200.' },
   'Tx Snd RadioStat': { label: 'RADIO_STATUS to the GCS' },
   'Tx Mav Component': { label: 'MAVLink component' },
   'Tx Ser Port2': { label: 'Second serial port' },

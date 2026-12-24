@@ -320,6 +320,9 @@ extern "C" { void delay_ms(uint16_t ms); }
 #if defined DEVICE_HAS_SERIAL2 || defined USE_WIRELESS_BRIDGE
   #define USE_SERIAL2
 #endif
+#ifdef USE_SERIAL
+  #define UARTB_USE_RXERRORCOUNT // for serial_auto.h
+#endif
 #endif // DEVICE_IS_TRANSMITTER
 
 #if defined DEBUG_ENABLED && !defined DEVICE_HAS_NO_DEBUG

@@ -51,7 +51,7 @@ class App {
   private statusNow = $state('');
   private errorNow = $state('');
   portKey = $state('');
-  baud = $state(0); // 0 = try 57600, 115200, 230400
+  baud = $state(0); // 0 = try 115200, 57600, 230400
   version = $state<DeviceVersion | undefined>();
   params = $state<Param[]>([]);
   options = $state<Record<string, ParamOptions>>({});
@@ -132,7 +132,7 @@ class App {
     this.state = 'connecting';
     this.error = '';
     const rx = entry.kind === 'tlrs-rx';
-    // a remembered baud rate first, then SiK's 57600 and the others
+    // a remembered baud rate first, then the default and the others: a Tx which finds the speed itself answers at the first
     const txBauds = this.baud ? [this.baud] : [...new Set([entry.known?.baud ?? TX_BAUDS[0], ...TX_BAUDS])];
     const rxBauds = this.baud ? [this.baud] : RX_BAUDS;
     const tries = [

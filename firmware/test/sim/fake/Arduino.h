@@ -106,7 +106,8 @@ class HardwareSerial
     int availableForWrite(void);
     size_t write(const uint8_t* buf, size_t len);
     operator bool() const { return started; }
-    bool rx_error(void) { rx_poll(); bool e = error; error = false; return e; }
+    bool rx_error(void) { rx_poll(); return error; } // a byte without its stop bit
+    void rx_error_clear(void) { error = false; }
 
   private:
     void rx_poll(void);

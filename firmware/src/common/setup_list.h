@@ -57,7 +57,8 @@
 #define SETUP_OPT_DIVERSITY_CLI       "enabled,antenna1,antenna2,r:en. t:ant1,r:en. t:ant2" // used in cli
 #define SETUP_OPT_DIVERSITY_DISP      "enabled,antenna1,antenna2,ren ta1,ren ta2" // used in display, 7 chars max
 
-#define SETUP_OPT_TX_SERIAL_BAUDRATE  "57600,115200,230400"
+#define SETUP_OPT_TX_SERIAL_BAUDRATE  "57600,115200,230400,auto"
+#define SETUP_OPT_TX_SERIAL_BAUDRATE2 "57600,115200,230400"
 #define SETUP_OPT_RX_SERIAL_BAUDRATE  "57600,115200,230400"
 
 #define SETUP_OPT_SERIAL_LINK_MODE       "transp.,mavlink,mavlinkX,mspX"
@@ -110,7 +111,7 @@
   X( Setup.Tx[0].SerialPort,        LIST, "Tx Ser Port",      "TX_SER_PORT",      0,0,0,"", SETUP_OPT_TX_SER_PORT, SETUP_MSK_TX_SER_PORT )\
   X( Setup.Tx[0].SerialBaudrate,    LIST, "Tx Ser Baudrate",  "TX_SER_BAUD",      0,0,0,"", SETUP_OPT_TX_SERIAL_BAUDRATE, MSK_ALL )\
   X( Setup.Tx[0].SerialPort2,       LIST, "Tx Ser Port2",     "TX_SER_PORT2",     0,0,0,"", SETUP_OPT_TX_SER_PORT2, SETUP_MSK_TX_SER_PORT2 )\
-  X( Setup.Tx[0].SerialBaudrate2,   LIST, "Tx Ser Baudrate2", "TX_SER_BAUD2",     0,0,0,"", SETUP_OPT_TX_SERIAL_BAUDRATE, SETUP_MSK_TX_SER_BAUDRATE2 )\
+  X( Setup.Tx[0].SerialBaudrate2,   LIST, "Tx Ser Baudrate2", "TX_SER_BAUD2",     0,0,0,"", SETUP_OPT_TX_SERIAL_BAUDRATE2, SETUP_MSK_TX_SER_BAUDRATE2 )\
   X( Setup.Tx[0].SendRadioStatus,   LIST, "Tx Snd RadioStat", "TX_SND_RADIOSTAT", 0,0,0,"", "off,1 Hz", MSK_ALL )\
   X( Setup.Tx[0].MavlinkComponent,  LIST, "Tx Mav Component", "TX_MAV_COMPONENT", 0,0,0,"", "off,enabled", MSK_ALL )\
   X( Setup.Tx[0].Buzzer,            LIST, "Tx Buzzer",        "TX_BUZZER",        0,0,0,"", "off,LP,rxLQ", SETUP_MSK_TX_BUZZER )\
