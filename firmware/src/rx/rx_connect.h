@@ -161,13 +161,14 @@ tReceived cycle_receive(void)
 
 
 // The frame tells the hop index the Tx sent it on, of one band at a time. A strong frame is heard on the channel beside
-// it too, and in dual band the other band's sequence may be out of step: such a frame does not count, its index does
+// it too, and in dual band the other band's sequence may be out of step: such a frame does not count, its index does.
+// While listening it is taken as it comes: with two radios the frame heard next is always of the other half of the hops
 bool hop_index_right(void)
 {
     uint8_t antenna = (stats.received_fhss_index_band == 0) ? ANTENNA_1 : ANTENNA_2;
     if (fhss.CurrI(antenna) != stats.received_fhss_index) {
         fhss.SetCurrI(antenna, stats.received_fhss_index);
-        return false;
+        return (connect_state == CONNECT_STATE_LISTEN);
     }
     connect_bands_seen |= (1 << antenna);
     return true;
