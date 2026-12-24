@@ -17,10 +17,12 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
   a ground station program and the flight controller. No RC channels: fly with your usual radio link, TetherLRS
   carries the telemetry, missions and commands.
 - **A speed for every distance**: Turbo (11 kB/s each way), Fast (4.1), Medium (2.5), Long (1.6) and XLong (0.7), on
-  LoRa, FSK and FLRC, with frequency hopping and optional encryption with a link key that never goes over the air;
-  2.4 GHz, 915 MHz (US), 868 MHz, 866 MHz (India) and 433 MHz, on SX1280, SX127x and LR1121 radios.
+  LoRa, FSK and FLRC, with frequency hopping; 2.4 GHz, 915 MHz (US), 868 MHz, 866 MHz (India) and 433 MHz, on SX1280,
+  SX127x and LR1121 radios.
 - **The air goes to whoever has data**: the two directions share every cycle by themselves, nothing to set. With data
   one way only it gets up to twice the speed, with data both ways half each.
+- **Encryption** (off from the factory): what somebody records, forges or sends again is worth nothing, and the channels
+  are drawn with the key, so that nobody else can foresee where the next frame goes.
 - **Two radios, two lanes**: boards with two radios on both ends (true diversity receivers, Gemini modules) run two
   lanes for twice the data, and fall back to the same frame on both while a channel is poor; dual band boards send
   every frame on both bands.

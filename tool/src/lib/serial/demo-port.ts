@@ -58,7 +58,7 @@ export class DemoSerialPort {
       },
       { name: 'RF Band', kind: 'list', options: BANDS, value: 2, allowed: () => (region() === 1 ? [2] : [1, 2]) },
       { name: 'RF Ortho', kind: 'list', options: ['off', '1/3', '2/3', '3/3'], value: 0, allowed: () => (band() === 1 ? [0, 1, 2, 3] : []) },
-      { name: 'Privacy', kind: 'list', options: ['off', 'lvl 1', 'lvl 2', 'lvl 3'], value: 0 },
+      { name: 'Privacy', kind: 'list', options: ['off', 'signed', 'light', 'strong', 'max'], value: 0 },
       { name: 'Region', kind: 'list', options: ['free', 'EU', 'custom'], value: 0 },
       { name: 'Dyn Power', kind: 'list', options: ['off', 'on'], value: 1 },
       { name: 'Radio Scheme', kind: 'list', options: ['auto', 'single', 'dual redund', 'dual bonded', 'dual band'], value: 0, allowed: () => [0, 1, 2, 3] },

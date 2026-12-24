@@ -41,7 +41,10 @@ const META: Record<string, ParamMeta> = {
   },
   'RF Band': { label: 'Band' },
   'RF Ortho': { label: 'Orthogonal hopping', help: 'Lets three links share the band without colliding.' },
-  Privacy: { label: 'Encryption' },
+  Privacy: {
+    label: 'Encryption',
+    help: 'Signed: anyone can read the data, but not forge or change it. Light, strong and max encrypt it too, with 4, 8 or 16 bytes in each frame to prove who sent it. With any of them the order of the channels is a secret as well, so the link is hard to follow and to disturb. Bind the radios once or give both a link key: a key made from the bind phrase alone can be guessed.',
+  },
   Region: {
     label: 'Region',
     help: 'EU follows the European rules: listen before talk, on-time limits per channel, power caps. Free sets no limits: the local rules are up to you. Custom runs the plan set under Advanced.',
