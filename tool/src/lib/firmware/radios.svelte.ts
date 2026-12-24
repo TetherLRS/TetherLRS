@@ -186,7 +186,7 @@ class Radios {
         const sendsHeartbeat = heard.includes(HEARTBEAT);
         const sendsStatus = !sendsHeartbeat && heard.includes(RADIO_STATUS);
         if (!sendsHeartbeat && !sendsStatus) {
-          const rom = await this.romRate(e.port); // a ROM keeps the rate of the first bytes it hears
+          const rom = await this.romRate(e.port, false); // a ROM keeps the rate of the first bytes it hears
           if (rom) return await this.openRom(r, rom);
         }
         if (!sendsStatus) {
@@ -330,9 +330,10 @@ class Radios {
     s.retries = 0;
   }
 
-  // the rate its ROM answers at: 115200, or 420000 when an ExpressLRS "bl" reached it first
-  private async romRate(port: SerialPort): Promise<number | undefined> {
-    for (const baud of [115200, 420000]) if (await within(romAnswers(port, baud), 3000)) return baud;
+  // the rate its ROM answers at: 115200, or 420000 when an ExpressLRS "bl" reached it first. The Device page's "+++" at
+  // the other rates can have reached it too (measured on an ESP32-C3): those last, they are noise to a radio that runs
+  private async romRate(port: SerialPort, every = true): Promise<number | undefined> {
+    for (const baud of every ? [115200, 420000, ...RX_BAUDS_OTHER] : [115200, 420000]) if (await within(romAnswers(port, baud), 3000)) return baud;
     return undefined;
   }
 
