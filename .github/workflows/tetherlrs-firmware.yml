@@ -22,6 +22,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: The libraries the host tests include
+        run: |
+          git submodule update --init --recursive --depth 1 firmware/mLRS/modules/mavlink firmware/mLRS/modules/fastmavlink \
+            firmware/mLRS/modules/sx12xx-lib firmware/mLRS/modules/stm32ll-lib
+          (cd firmware/mLRS/Common/mavlink && python3 fmav_generate_c_library.py)
       - name: Firmware host tests
         run: firmware/test/run_tests.sh
       - uses: actions/setup-node@v4
