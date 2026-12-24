@@ -16,11 +16,8 @@
 #pragma once
 
 
-#define CYCLE_PREPARE_US  750 // from the cycle's tick to its frame: the time to make it, always the same
-
 bool cycle_due; // the last cycle is over
 bool cycle_guard; // the tick is near: no work that could take long
-uint16_t cycle_tstamp_us;
 
 bool connected_once; // any receiver, ever
 uint16_t tick_1hz_cycles;
@@ -64,6 +61,8 @@ void link_init(void)
     share.Init(frame_share_conf());
     sender.Init();
     bond_init();
+
+    cycle_times.Clear();
 
     link_task_init();
     link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, 0); // the receiver's setup is wanted first; it draws a key

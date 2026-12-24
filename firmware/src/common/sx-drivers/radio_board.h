@@ -243,10 +243,11 @@ class tRadio : public tChip
         return true;
     }
 
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
+    // LoadFrame() first, while there is time and the radio is idle: the frame then leaves at once
+    void SendLoaded(uint16_t tmo_ms)
     {
         tSocket::AmpTransmit();
-        tChip::SendFrame(data, len, tmo_ms);
+        tChip::SendLoaded(tmo_ms);
     }
 
     void SetToRx(void)
@@ -295,7 +296,8 @@ class tRadioNone
     void StartUp(tSxGlobalConfig* const config) {}
     void Configure(tSxGlobalConfig* const config) {}
     void SetRfFrequency(uint32_t RfFrequency) {}
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms) {}
+    void LoadFrame(uint8_t* const data, uint8_t len) {}
+    void SendLoaded(uint16_t tmo_ms) {}
     uint8_t ReadFrame(uint8_t* const data, uint8_t len_max) { return 0; }
     void GetPacketStatus(int8_t* const RssiSync, int8_t* const Snr) {}
     void SetToRx(void) {}

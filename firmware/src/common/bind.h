@@ -27,7 +27,6 @@ extern uint32_t device_random(void);
 #endif
 
 uint8_t radio_read_frame(uint8_t antenna, void* const data, uint8_t len_max);
-void radio_send_frame(uint8_t antenna, void* const data, uint8_t len);
 void radio_read_signal(uint8_t antenna);
 
 extern tSetup Setup;
@@ -86,7 +85,7 @@ class tBindBase
 #endif
 
     void handle_receive(uint8_t antenna, uint8_t rx_status);
-    void do_transmit(uint8_t antenna);
+    void make_frame(void); // txBindFrame, or the receiver's rxBindFrame
     uint8_t do_receive(uint8_t antenna, bool do_clock_reset);
     void config_rf(void);
 
@@ -334,7 +333,7 @@ void tBindBase::handle_receive(uint8_t antenna, uint8_t rx_status)
 }
 
 
-void tBindBase::do_transmit(uint8_t antenna)
+void tBindBase::make_frame(void)
 {
     memset((uint8_t*)&txBindFrame, 0, sizeof(txBindFrame));
     txBindFrame.bind_signature = TxSignature;
@@ -446,7 +445,7 @@ void tBindBase::handle_receive(uint8_t antenna, uint8_t rx_status)
 }
 
 
-void tBindBase::do_transmit(uint8_t antenna)
+void tBindBase::make_frame(void)
 {
     memset((uint8_t*)&rxBindFrame, 0, sizeof(rxBindFrame));
     rxBindFrame.bind_signature = RxSignature;
@@ -465,7 +464,6 @@ void tBindBase::do_transmit(uint8_t antenna)
     }
 
     rxBindFrame.crc = fmav_crc_calculate((uint8_t*)&rxBindFrame, FRAME_TX_RX_LEN - 2);
-    radio_send_frame(antenna, &rxBindFrame, FRAME_TX_RX_LEN);
 }
 
 

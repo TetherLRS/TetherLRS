@@ -121,6 +121,9 @@
 #include "tasks.h"
 #include "config_id.h"
 #include "info.h"
+#include "cycle_times.h"
+tCycleTimes cycle_times;
+
 #include "cli.h"
 
 
@@ -301,7 +304,7 @@ void link_state_do(void)
     switch (link_state) {
     case LINK_STATE_TRANSMIT:
         fhss.HopToNext();
-        if (bind.IsInBind()) bind.do_transmit(tdiversity.Antenna()); else frame_ready = prepare_frame(tdiversity.Antenna());
+        transmit_prepare(tdiversity.Antenna());
         link_state = LINK_STATE_TRANSMIT_SEND;
         break;
 
@@ -311,8 +314,6 @@ void link_state_do(void)
         if (transmit_listens_first(antenna)) dt += REGULATORY_CCA_TIME_US; // it ends about when the frame would go
         if (dt < CYCLE_PREPARE_US) break;
         cycle_guard = false;
-        rfpower.Update();
-        radios_tune();
         cycle_sent_us = transmit(antenna);
         link_state = (cycle_sent_us) ? LINK_STATE_TRANSMIT_WAIT : LINK_STATE_RECEIVE;
         link_sent = radios_stuck(); // nobody waits for that one's frame
@@ -450,6 +451,9 @@ INITCONTROLLER_END
 
     if (radios_pending()) return; // a radio waits to be read, process immediately
     if (cycle_guard || link_state == LINK_STATE_TRANSMIT_SEND) return; // the frame has to go at its time
+
+    // the frame is on its way or the answer is: the keys of the next ones
+    if (!bind.IsInBind() && crypto.Ahead(fhss.Cycle(), Config.Bonded, Config.RxCount, FRAME_DATA_MAX)) return;
 
     //-- Do MAVLink & MSP
 

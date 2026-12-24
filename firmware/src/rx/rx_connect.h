@@ -103,6 +103,8 @@ void link_init(void)
     bond.Init(rx_output);
     cycle_clear();
     cycles_unheard = 0;
+    cycle_taken = false;
+    answer_ready = false;
     hopped = false;
 }
 
@@ -285,9 +287,10 @@ void bind_update(void)
 }
 
 
-// RX_ANSWER_US after a frame's end, or RX_LATE_US later when none came
+// once every cycle: as soon as all of it is here, or when none came in time
 void link_cycle(void)
 {
+    cycle_taken = true;
     bool received = cycle_receive();
     antennas_update(received);
     // without a key a strong frame heard on the channel beside its own may be another link's: until there is a link only

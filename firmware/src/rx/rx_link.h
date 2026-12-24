@@ -11,10 +11,11 @@
 //   radio_event()            reads it from the radio and checks it
 //   -> take_frame()          opens it, right away: only what is the Tx's sets the clock and the cycle
 //   -> receive_frame()       what it carries: data, a command, an ack; or receive_startup(), the key exchange
-//   link_cycle()             rx_connect.h, RX_ANSWER_US after its end, or when it is late: what it does to the link
+//   link_cycle()             rx_connect.h, at once, or when none came in time: what it does to the link
 // The answer goes:
-//   answer()                 the loop, right after that
-//   -> prepare_frame()       a payload or an empty frame, one per lane; or prepare_hello(), the key exchange
+//   answer_prepare()         right after that: makes it, a payload or an empty frame, one per lane, or the key exchange, and
+//                            loads it into the radio
+//   answer_send()            RX_ANSWER_US after the frame's end: the radio only has to be told
 #ifndef RX_LINK_H
 #define RX_LINK_H
 #pragma once
@@ -47,6 +48,8 @@ bool in_step; // it was of the cycle this end was in
 bool lq_serial_counted; // once a cycle, bonded lanes bring two frames
 
 uint8_t cycles_unheard; // in a row, without a frame of the Tx
+
+bool cycle_taken; // link_cycle() has done its work, and its time is still to come
 
 bool hopped; // to the cycle's channel, or a frame told where the Tx is: else the count is still to go on
 
@@ -341,25 +344,53 @@ bool prepare_frame(uint8_t antenna)
 }
 
 
-// true: it is on its way
-bool answer(uint8_t antenna)
+bool answer_ready; // made
+bool answer_loaded; // and in the radio
+uint8_t answer_antenna;
+
+
+void answer_load(void)
 {
-    rfpower.Update();
-
     if (bind.IsInBind()) {
-        if (!transmit_go(antenna, FRAME_TX_RX_LEN, FRAME_TX_RX_LEN)) return false;
-        bind.do_transmit(antenna);
-        return true;
+        radio_load_frame(answer_antenna, &rxBindFrame, FRAME_TX_RX_LEN);
+    } else {
+        radio_load_out_frames(answer_antenna, rx_lanes() && outFrame[LINK_LANE_A].rx.kind != FRAME_KIND_PLAIN);
     }
+    answer_loaded = true;
+}
 
-    bool ok = (link_hello || !crypto.SessionKeys()) ? prepare_hello(antenna) : prepare_frame(antenna);
 
-    bool lanes = rx_lanes();
-    if (!ok || !transmit_go(antenna, outFrame[LINK_LANE_A].len, outFrame[(lanes) ? LINK_LANE_B : LINK_LANE_A].len)) {
-        out_frames_held(&sender, lanes);
+// all that can be done before its time. A radio that listens to the channel first would lose what is in it
+void answer_prepare(uint8_t antenna)
+{
+    answer_antenna = antenna;
+    answer_loaded = false;
+    rfpower.Update();
+    if (bind.IsInBind()) {
+        bind.make_frame();
+        answer_ready = true;
+    } else {
+        answer_ready = (link_hello || !crypto.SessionKeys()) ? prepare_hello(antenna) : prepare_frame(antenna);
+        if (!answer_ready) out_frames_held(&sender, rx_lanes());
+    }
+    if (answer_ready && !transmit_listens_first(antenna)) answer_load();
+}
+
+
+// true: it is on its way; in_time: else the loop stood still, and the next frame is about to come
+bool answer_send(bool in_time)
+{
+    if (!answer_ready) return false;
+    answer_ready = false;
+    bool in_bind = bind.IsInBind();
+    bool lanes = !in_bind && rx_lanes();
+    uint8_t len_a = (in_bind) ? FRAME_TX_RX_LEN : outFrame[LINK_LANE_A].len;
+    if (!in_time || !transmit_go(answer_antenna, len_a, (lanes) ? outFrame[LINK_LANE_B].len : len_a)) {
+        if (!in_bind) out_frames_held(&sender, lanes);
         return false;
     }
-    radio_send_out_frames(antenna, lanes && outFrame[LINK_LANE_A].rx.kind != FRAME_KIND_PLAIN);
+    if (!answer_loaded) answer_load();
+    radio_send_loaded(answer_antenna);
     return true;
 }
 
@@ -561,6 +592,14 @@ bool read_frame(uint8_t antenna)
     }
     link_rx_status[antenna] = RX_STATUS_VALID;
     return true;
+}
+
+
+// every radio has its frame, there is nothing to wait for: the cycle can be taken up before its time
+bool cycle_whole(void)
+{
+    return lanes_heard && !bind.IsInBind() && (!USE_ANTENNA1 || link_rx_status[ANTENNA_1] == RX_STATUS_VALID) &&
+           (!USE_ANTENNA2 || link_rx_status[ANTENNA_2] == RX_STATUS_VALID);
 }
 
 

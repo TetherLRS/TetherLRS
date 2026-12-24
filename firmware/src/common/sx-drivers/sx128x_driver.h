@@ -97,11 +97,15 @@ class Sx128xDriver : public tRadioChip<Sx128xDriverBase>
         return len;
     }
 
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
+    void LoadFrame(uint8_t* const data, uint8_t len)
     {
         set_frame_len(len);
         WriteBuffer(0, data, len);
         ClearIrqStatus(SX1280_IRQ_ALL);
+    }
+
+    void SendLoaded(uint16_t tmo_ms)
+    {
         SetTx(SX1280_PERIODBASE_62p5_US, tmo_ms * 16); // 0 = no timeout, if a Tx timeout occurs we have a serious problem
     }
 

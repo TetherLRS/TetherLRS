@@ -238,25 +238,34 @@ void link_state_do(void)
         radios_forget_events();
         break;
 
-    case LINK_STATE_TRANSMIT: {
+    case LINK_STATE_TRANSMIT:
         // Rx Downlink off: beside a receiver that answers; a slot beyond Rx Count has no reply window either
-        bool silent = (rx_silent || Setup.Rx.Downlink == RX_DOWNLINK_OFF || Config.RxSlot >= Config.RxCount ||
-                       rx_keys == RX_KEYS_UNPROVEN) && !bind.IsInBind();
-        bool sending = false;
-        if (silent) {
+        if ((rx_silent || Setup.Rx.Downlink == RX_DOWNLINK_OFF || Config.RxSlot >= Config.RxCount ||
+             rx_keys == RX_KEYS_UNPROVEN) && !bind.IsInBind()) {
             if (!link_change_ms) sx_serial.discard(); // or the autopilot's old data would go out once the downlink is back
             if (rx_silent) share.Told(0); // the cycle is all the Tx's
         } else {
-            sending = answer(tdiversity.Antenna());
+            answer_prepare(tdiversity.Antenna());
         }
-        if (share.GroundLong() && !bind.IsInBind()) { // the next frame may end that much later
-            rxclock.Wait(link_toa_us(share.Conf().cap) - link_toa_us(share.Conf().half));
-        }
-        link_state = (sending) ? LINK_STATE_TRANSMIT_WAIT : LINK_STATE_RECEIVE;
-        link_sent = radios_stuck(); // nobody waits for that one's frame
-        radios_forget_events(); // a frame that came at the last moment
-        break; }
+        link_state = LINK_STATE_TRANSMIT_SEND;
+        break;
     }
+}
+
+
+// the cycle's time has come: RX_ANSWER_US after the frame's end, in this receiver's slot
+void cycle_time(void)
+{
+    cycle_taken = false;
+    if (link_state != LINK_STATE_TRANSMIT_SEND) return;
+
+    bool sending = answer_send(!cycles_missed);
+    if (share.GroundLong() && !bind.IsInBind()) { // the next frame may end that much later
+        rxclock.Wait(link_toa_us(share.Conf().cap) - link_toa_us(share.Conf().half));
+    }
+    link_state = (sending) ? LINK_STATE_TRANSMIT_WAIT : LINK_STATE_RECEIVE;
+    link_sent = radios_stuck(); // nobody waits for that one's frame
+    radios_forget_events(); // a frame that came at the last moment
 }
 
 
@@ -298,20 +307,29 @@ INITCONTROLLER_END
     radios_unstick();
     link_state_do();
 
+    if (doPostReceive && cycle_taken) {
+        doPostReceive = false;
+        cycle_time();
+        return;
+    }
+
     radios_read();
     IF_SX(radio_event(ANTENNA_1));
     IF_SX2(radio_event(ANTENNA_2));
 
-    if (doPostReceive && !radios_pending()) { // a radio's frame that is there belongs to this cycle
-        doPostReceive = false;
+    if (!cycle_taken && !radios_pending() && (doPostReceive || cycle_whole())) { // a radio's frame that is there belongs to this cycle
         link_cycle();
         power_update_cnt = 5;
-        return; // the answer goes at once
+        return; // the answer is made at once
     }
+    if (link_state == LINK_STATE_TRANSMIT_SEND && !Config.ReplyNominal) return; // it goes in a moment
 
     safe_start_do();
 
     if (radios_pending()) return; // a radio waits to be read, process immediately
+
+    // the answer is on its way or the next frame is: the keys of the next ones
+    if (!bind.IsInBind() && crypto.Ahead(fhss.Cycle(), Config.Bonded, 1, FRAME_DATA_MAX)) return;
 
     if (power_update_cnt && --power_update_cnt == 0) {
         rfpower.Set(Setup.Rx.Power); // the dynamic power below works from it

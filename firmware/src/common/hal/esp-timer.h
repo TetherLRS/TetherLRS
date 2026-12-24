@@ -117,6 +117,8 @@ uint16_t micros16(void)
     return (uint16_t)micros();
 }
 
+#define MICROS16_ISR()  ((uint16_t)micros()) // in an interrupt: micros() is in the RAM, micros16() not
+
 
 //-------------------------------------------------------
 // Init function

@@ -176,6 +176,9 @@ template <int MODE> static void s_mode(void) // each mode, one radio at a time
     printf("       at most %d bytes/s to the receiver and %d from it at once\n", up, down);
     check(all_up(), "too much data does not take the link down");
     data_both_ways(up / 3, down / 3, 10, "a third of it");
+    char s[80];
+    snprintf(s, sizeof(s), "the answer comes %d to %d us after the frame", get(0, "turn_min"), get(0, "turn_max"));
+    check(get(0, "turn_min") > 450 && get(0, "turn_max") < 700, s);
 }
 
 

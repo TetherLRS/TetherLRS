@@ -122,6 +122,50 @@ static void recordings(uint8_t level)
 }
 
 
+// the key stream made ahead, in part or whole, gives the frames that are made without it
+static void ahead(uint8_t level)
+{
+    tCrypto tx, rx, plain_tx;
+    for (tCrypto* t : { &tx, &plain_tx }) {
+        t->Init(tCrypto::TX, phrase, bind_key, no_key, level);
+        t->SetTransmitKey(0xAAAA000011112222ULL);
+        t->SetReceiveKey(0, 0xBBBB000011112222ULL);
+    }
+    rx.Init(tCrypto::RX, phrase, bind_key, no_key, level);
+    take(rx, startup(tx, 0, rx.Hello(noise)), 0);
+
+    char text[162];
+    for (uint8_t i = 0; i < 161; i++) text[i] = 'a' + i % 26;
+    bool same = true, read = true;
+    for (uint8_t lane = 0; lane < 2; lane++) {
+        for (uint8_t len : { 0, 1, 32, 33, 96, 97, 161 }) {
+            text[len] = '\0';
+            for (int calls = 0; calls < 20; calls++) {
+                bool lanes = lane || (calls & 1);
+                for (int i = 0; i < calls; i++) { tx.Ahead(cycle + 1, lanes, 1, 161); rx.Ahead(cycle + 1, lanes, 1, 161); }
+                tAir down = sealed(tx, text, lane);
+                tAir without = sealed_in(cycle, plain_tx, text, lane);
+                if (memcmp(down.buf, without.buf, HEADER_LEN + tx.MacLen() + len)) same = false;
+                if (!opens(rx, 0, down, text, lane) || !opens(tx, 0, sealed_in(cycle, rx, text, lane), text, lane)) read = false;
+            }
+            text[len] = 'a' + len % 26;
+        }
+    }
+    check("a key stream made ahead gives the same frames", same);
+    check("  which the other end reads", read);
+
+    opens(rx, 0, sealed(tx, "both"), "both");
+    opens(tx, 0, sealed_in(cycle, rx, "ways"), "ways");
+    int n = 0;
+    while (tx.Ahead(cycle, false, 1, 161)) n++; // both of this cycle are through: it is the next one's
+    check("there is an end to it", n == ((level == SIGNED) ? 2 : 8) && !tx.Ahead(cycle, false, 1, 161));
+    tx.SetTransmitKey(0xDDDD000011112222ULL);
+    plain_tx.SetTransmitKey(0xDDDD000011112222ULL);
+    tAir down = sealed(tx, "new key"), without = sealed_in(cycle, plain_tx, "new key");
+    check("  and a new key leaves nothing of it", !memcmp(down.buf, without.buf, HEADER_LEN + tx.MacLen() + down.len));
+}
+
+
 int main(void)
 {
     tCrypto tx, rx, rx2;
@@ -129,6 +173,7 @@ int main(void)
     for (uint8_t level = SIGNED; level <= MAX; level++) {
         printf("privacy %s\n", level_name[level]);
         recordings(level);
+        ahead(level);
 
         tx.Init(tCrypto::TX, phrase, bind_key, no_key, level);
         rx.Init(tCrypto::RX, phrase, bind_key, no_key, level);

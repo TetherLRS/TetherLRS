@@ -384,6 +384,7 @@ class tTxCli
     void print_rx_log_do(void); // a page at a time, as the receiver sends them
     void print_scan_do(void); // a line per pass, until a character comes or the scan ends
     void print_history(uint16_t session);
+    void print_timing(void);
     void print_history_do(void); // as much as there is time and room for, until a character comes
     void print_history_sum(void);
     void stream(void);
@@ -1098,6 +1099,22 @@ void tTxCli::print_scan_do(void)
 }
 
 
+void tTxCli::print_timing(void)
+{
+    const tCycleTimes* t = &cycle_times;
+    puts("  cycle:            "); puts(utoBCD_s(Config.frame_rate_ms * 1000)); putsn(" us");
+    puts("  frame made in:    "); puts(utoBCD_s(t->made_us)); puts(" us, goes after "); putsn(utoBCD_s(CYCLE_PREPARE_US));
+    if (t->answers) {
+        puts("  answer begins:    "); puts(utoBCD_s(t->turn_min_us)); puts(" to "); puts(utoBCD_s(t->turn_max_us)); putsn(" us after its end");
+        puts("  answer read in:   "); puts(utoBCD_s(t->read_us)); putsn(" us");
+        puts("  left after it:    "); puts(utoBCD_s(t->left_us)); putsn(" us, at least");
+    } else {
+        putsn("  no answer");
+    }
+    cycle_times.Clear();
+}
+
+
 void tTxCli::print_history(uint16_t session)
 {
     if (!link_history.SectorNum()) { putsn("err: this radio keeps none"); return; }
@@ -1225,6 +1242,7 @@ void tTxCli::print_help_do(void)
             putsn("  history         -> the last times the link was up, a line each");
             putsn("  history number  -> how the link was in that session, second by second (CSV)");
             putsn("  scan            -> how loud it is on each channel, the link stops meanwhile");
+            putsn("  timing          -> how long the steps of a cycle took at most, since it was last asked");
             putsn("  update rx       -> for the app: a new firmware for the receiver, over the link");
             break;
         case 15:
@@ -1450,6 +1468,9 @@ bool rx_param_changed;
         } else
         if (!strncmp(buf, "history ", 8) && isdigit((uint8_t)buf[8])) {
             print_history(atoi(buf + 8));
+        } else
+        if (is_cmd("timing")) {
+            print_timing();
         } else
         if (is_cmd("listfreqs")) {
             print_it(CLI_STATE_PRINT_LISTFREQS);

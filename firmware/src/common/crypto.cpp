@@ -113,6 +113,7 @@ void tCrypto::SetTransmitKey(uint64_t random)
     _derive_key(_key_tx, "link", random);
     _key_tx_set = (random != UINT64_MAX);
     _sealed.clear(); // no key comes back once it was left
+    _ahead_tx[0].blocks = _ahead_tx[1].blocks = 0;
 }
 
 
@@ -123,6 +124,7 @@ void tCrypto::SetReceiveKey(uint8_t slot, uint64_t random)
     _derive_key(_key_rx[slot], "link", random);
     _key_rx_set[slot] = (random != UINT64_MAX);
     _opened[slot].clear();
+    _ahead_rx[0].blocks = _ahead_rx[1].blocks = 0;
 }
 
 
@@ -241,23 +243,68 @@ static uint8_t crypto_block0[64]; // the first 32 bytes are the MAC's key, the o
 
 
 // each end has a key of its own, and the nonce tells them apart all the same
-void tCrypto::_start_stream(uint8_t block0[64], uint8_t nonce[12], const uint8_t key[32], uint32_t cycle, bool from_rx, uint8_t lane)
+void tCrypto::_nonce(uint8_t nonce[12], uint32_t cycle, bool from_rx, uint8_t lane)
 {
     memset(nonce, 0, 12);
     memcpy(nonce, &cycle, 4);
     nonce[10] = lane;
     nonce[11] = (from_rx) ? 0xAA : 0x55;
-    crypto_chacha20_ietf(block0, NULL, 64, key, nonce, 0);
+}
+
+
+// true: there was one to make
+bool tCrypto::_ahead_block(tAhead* const ahead, uint32_t cycle, const uint8_t key[32], bool from_rx, uint8_t lane, uint8_t blocks)
+{
+uint8_t nonce[12];
+
+    if (ahead->cycle != cycle) { ahead->cycle = cycle; ahead->blocks = 0; }
+    if (ahead->blocks >= blocks) return false;
+    _nonce(nonce, cycle, from_rx, lane);
+    crypto_chacha20_ietf(ahead->stream + 64 * ahead->blocks, NULL, 64, key, nonce, ahead->blocks);
+    ahead->blocks++;
+    return true;
+}
+
+
+bool tCrypto::Ahead(uint32_t cycle, bool lanes, uint8_t receivers, uint8_t data_len)
+{
+    if (!_level) return false;
+    uint8_t blocks = (_encrypts) ? (32 + data_len + 63) / 64 : 1;
+    if (blocks > CRYPTO_AHEAD_BLOCKS) blocks = CRYPTO_AHEAD_BLOCKS;
+
+    for (uint8_t i = 0; i < 2; i++) {
+        uint8_t lane = (lanes) ? i : 0;
+        uint8_t slot = (lanes) ? 0 : i;
+        if (i < ((lanes) ? 2 : receivers) && _key_rx_set[slot] &&
+            _ahead_block(&_ahead_rx[i], (_opened[slot].after(lane, cycle)) ? cycle : cycle + 1, _key_rx[slot], _role == TX, lane, blocks)) return true;
+        if (i < ((lanes) ? 2 : 1) && _key_tx_set &&
+            _ahead_block(&_ahead_tx[i], (_sealed.after(lane, cycle)) ? cycle : cycle + 1, _key_tx, _role == RX, lane, blocks)) return true;
+    }
+    return false;
+}
+
+
+// the stream for a frame, from its MAC's key on, and how much of it there is: what was made ahead, or a block made now
+const uint8_t* tCrypto::_stream(const tAhead* const ahead, uint32_t cycle, const uint8_t key[32], const uint8_t nonce[12], uint8_t* const blocks)
+{
+    if (ahead && ahead->blocks && ahead->cycle == cycle) {
+        *blocks = ahead->blocks;
+        return ahead->stream;
+    }
+    crypto_chacha20_ietf(crypto_block0, NULL, 64, key, nonce, 0);
+    *blocks = 1;
+    return crypto_block0;
 }
 
 
 // encrypts and decrypts alike
-void tCrypto::_stream_data(const uint8_t block0[64], const uint8_t key[32], uint8_t nonce[12], uint8_t* const data, uint8_t len)
+void tCrypto::_stream_data(const uint8_t* const stream, uint8_t blocks, const uint8_t key[32], const uint8_t nonce[12], uint8_t* const data, uint8_t len)
 {
     if (!_encrypts) return;
-    uint8_t n = (len < 32) ? len : 32;
-    for (uint8_t i = 0; i < n; i++) data[i] ^= block0[32 + i];
-    if (len > 32) crypto_chacha20_ietf(data + 32, data + 32, len - 32, key, nonce, 1);
+    uint8_t there = (blocks < 4) ? 64 * blocks - 32 : 224;
+    uint8_t n = (len < there) ? len : there;
+    for (uint8_t i = 0; i < n; i++) data[i] ^= stream[32 + i];
+    if (len > there) crypto_chacha20_ietf(data + there, data + there, len - there, key, nonce, blocks);
 }
 
 
@@ -281,9 +328,11 @@ uint8_t mac[16];
     if (!_key_tx_set || !_sealed.after(lane, cycle)) return false;
     _sealed.set(lane, cycle);
 
-    _start_stream(crypto_block0, nonce, _key_tx, cycle, _role == RX, lane);
-    _stream_data(crypto_block0, _key_tx, nonce, buf + header_len + _mac_len, data_len);
-    _mac(mac, crypto_block0, buf, header_len, data_len);
+    _nonce(nonce, cycle, _role == RX, lane);
+    uint8_t blocks;
+    const uint8_t* stream = _stream((lane < 2) ? &_ahead_tx[lane] : nullptr, cycle, _key_tx, nonce, &blocks);
+    _stream_data(stream, blocks, _key_tx, nonce, buf + header_len + _mac_len, data_len);
+    _mac(mac, stream, buf, header_len, data_len);
     memcpy(buf + header_len, mac, _mac_len);
     return true;
 }
@@ -301,8 +350,10 @@ uint8_t mac[16];
         return false;
     }
 
-    _start_stream(crypto_block0, nonce, _key_rx[slot], cycle, _role == TX, lane);
-    _mac(mac, crypto_block0, buf, header_len, data_len);
+    _nonce(nonce, cycle, _role == TX, lane);
+    uint8_t blocks;
+    const uint8_t* stream = _stream((slot + lane < 2) ? &_ahead_rx[slot + lane] : nullptr, cycle, _key_rx[slot], nonce, &blocks);
+    _mac(mac, stream, buf, header_len, data_len);
     uint8_t diff = 0;
     for (uint8_t i = 0; i < _mac_len; i++) diff |= buf[header_len + i] ^ mac[i];
     if (diff) {
@@ -311,6 +362,6 @@ uint8_t mac[16];
     }
     _opened[slot].set(lane, cycle);
 
-    _stream_data(crypto_block0, _key_rx[slot], nonce, buf + header_len + _mac_len, data_len);
+    _stream_data(stream, blocks, _key_rx[slot], nonce, buf + header_len + _mac_len, data_len);
     return true;
 }

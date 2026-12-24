@@ -108,11 +108,15 @@ class Sx127xDriver : public tRadioChip<Sx127xDriverBase>
         return len;
     }
 
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms) // SX1276 doesn't have a Tx timeout
+    void LoadFrame(uint8_t* const data, uint8_t len)
     {
         set_frame_len(len);
         WriteBuffer(0, data, len);
         ClearIrqStatus(SX1276_IRQ_ALL);
+    }
+
+    void SendLoaded(uint16_t tmo_ms) // SX1276 doesn't have a Tx timeout
+    {
         SetTx();
         delay_us(125); // may not be needed
     }

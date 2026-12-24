@@ -132,11 +132,15 @@ class Sx126xDriver : public tRadioChip<Sx126xDriverBase>
         return len;
     }
 
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
+    void LoadFrame(uint8_t* const data, uint8_t len)
     {
         set_frame_len(len);
         WriteBuffer(0, data, len);
         ClearIrqStatus(SX126X_IRQ_ALL);
+    }
+
+    void SendLoaded(uint16_t tmo_ms)
+    {
         SetTx(tmo_ms * 64); // 0 = no timeout. TimeOut period in ms. sx1262 has 15p625 period, so 1 ms needs 64 ticks
     }
 

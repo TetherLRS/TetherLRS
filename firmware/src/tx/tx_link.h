@@ -8,8 +8,9 @@
 // The Tx's end of the link: its frames, and the receivers' answers
 //*******************************************************
 // A frame goes:
-//   prepare_frame()          LINK_STATE_TRANSMIT: a STARTUP, a payload or an empty frame, one per lane
-//   transmit()               LINK_STATE_TRANSMIT_SEND, at the exact time
+//   transmit_prepare()       LINK_STATE_TRANSMIT: makes it, a STARTUP, a payload or an empty frame, one per lane, and
+//                            loads it into the radio
+//   transmit()               LINK_STATE_TRANSMIT_SEND, at the exact time: the radio only has to be told
 // An answer comes:
 //   radio_event()            reads it from the radio, checks it, and puts it in its receiver's slot
 //   -> slot_receive()        opens it, right away: the first whole copy of it
@@ -23,6 +24,7 @@
 uint8_t link_state;
 uint8_t link_sent; // a bit per radio: its frame is out
 uint16_t cycle_tick; // counts the cycle down, in sys ticks
+uint16_t cycle_tstamp_us; // when it began
 bool cycle_late; // the loop stood still, and the time of the cycle's frame has passed
 uint8_t status_slot; // the receiver this cycle's frame is about: its reception, its command
 uint8_t acked_slots; // the receivers that have the payload in flight, a bit each
@@ -33,6 +35,10 @@ uint8_t lq_serial_counted; // a bit per receiver
 
 
 bool frame_ready; // the cycle's frame is made
+bool frame_loaded; // and in the radio
+
+bool sent_marked; // this cycle's frame is out
+uint16_t sent_mark_us; // since then
 
 
 bool link_one_way(void) { return (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF); }
@@ -169,25 +175,50 @@ bool prepare_frame(uint8_t antenna)
 bool out_lanes(void) { return tx_lanes() && outFrame[LINK_LANE_A].tx.kind != FRAME_KIND_PLAIN; }
 
 
+void transmit_load(uint8_t antenna)
+{
+    if (bind.IsInBind()) {
+        radio_load_frame(antenna, &txBindFrame, FRAME_TX_RX_LEN);
+    } else {
+        radio_load_out_frames(antenna, out_lanes());
+    }
+    frame_loaded = true;
+}
+
+
+// all that can be done before the frame's time. A radio that listens to the channel first would lose what is in it
+void transmit_prepare(uint8_t antenna)
+{
+    rfpower.Update();
+    radios_tune();
+    if (bind.IsInBind()) {
+        bind.make_frame();
+        frame_ready = true;
+    } else {
+        frame_ready = prepare_frame(antenna);
+    }
+    frame_loaded = false;
+    sent_marked = false;
+    if (frame_ready && !cycle_late && !transmit_listens_first(antenna)) transmit_load(antenna);
+    cycle_times.Made(micros16() - cycle_tstamp_us);
+}
+
+
 // sends what was prepared: its time on air, or 0 when the radios may not send now. Late it does not go: the receivers
 // would take its end for that of a cycle in time
 uint32_t transmit(uint8_t antenna)
 {
-    if (bind.IsInBind()) {
-        if (cycle_late || !transmit_go(antenna, FRAME_TX_RX_LEN, FRAME_TX_RX_LEN)) return 0;
-        radio_send_frame(antenna, &txBindFrame, FRAME_TX_RX_LEN);
-        return link_toa_us(FRAME_TX_RX_LEN);
-    }
-
-    bool lanes = out_lanes();
-    uint8_t len_a = outFrame[LINK_LANE_A].len;
+    bool in_bind = bind.IsInBind();
+    bool lanes = !in_bind && out_lanes();
+    uint8_t len_a = (in_bind) ? FRAME_TX_RX_LEN : outFrame[LINK_LANE_A].len;
     uint8_t len_b = (lanes) ? outFrame[LINK_LANE_B].len : len_a;
     if (!frame_ready || cycle_late || !transmit_go(antenna, len_a, len_b)) { // the next cycle sends it, one way too
-        out_frames_held(&sender, lanes);
+        if (!in_bind) out_frames_held(&sender, lanes);
         link_task_sent = false;
         return 0;
     }
-    radio_send_out_frames(antenna, lanes);
+    if (!frame_loaded) transmit_load(antenna);
+    radio_send_loaded(antenna);
     return link_toa_us((len_a > len_b) ? len_a : len_b);
 }
 
@@ -411,6 +442,10 @@ bool read_frame(uint8_t antenna)
     if (valid && first) {
         if (more) radio_listen(antenna); // it comes while this one is opened
         if (!slot_receive(slot, frame)) return !more;
+        uint16_t mark_us = radio_mark_us[antenna];
+        if (!slot && sent_marked) cycle_times.Answer(mark_us - sent_mark_us - radio_toa_us(antenna, frame->len),
+                                      Config.frame_rate_ms * 1000 - (uint16_t)(mark_us - cycle_tstamp_us));
+        cycle_times.Read(micros16() - mark_us);
     }
     if (valid) ant_lq[antenna].Inc();
     uint8_t rx_status = (valid) ? RX_STATUS_VALID : RX_STATUS_INVALID;
@@ -426,6 +461,8 @@ void radio_event(uint8_t antenna)
     if (!ev) return;
 
     if (link_state == LINK_STATE_TRANSMIT_WAIT && (ev & RADIO_EVENT_SENT)) {
+        sent_marked = true;
+        sent_mark_us = radio_mark_us[antenna];
         link_sent |= (1 << antenna);
         if (!Config.TransmitBoth || link_sent == 0x03) link_state = LINK_STATE_RECEIVE;
         return;

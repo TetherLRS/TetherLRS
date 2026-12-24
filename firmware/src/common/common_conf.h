@@ -116,8 +116,8 @@
 #define FRAME_LEN_MAX_FLRC              127 // the chips' limit
 #define RX_SLOT_NUM                     4 // receivers one Tx can serve, a reply slot each
 #define BIND_SLOT_KEEP                  0xFF // a bind that leaves the receiver its own slot
-#define RX_ANSWER_US                    300 // from the end of a frame until the receiver takes it up and answers: the Tx listens by then
-#define RX_LATE_US                      700 // with those, how late a frame may end before the receiver takes it for missed
+#define RX_ANSWER_US                    500 // from the end of a frame until the answer goes, which is made meanwhile: the Tx listens by then
+#define RX_LATE_US                      500 // with those, how late a frame may end before the receiver takes it for missed
 #define TX_JITTER_US                    2000 // the Tx may send so much late, else it holds the frame back
 #define RX_SLOT_GUARD_US                2000 // between one reply and the next: the Tx re-arms, the Rx listens before talk
 #define BOND_LANE_LQ_MIN                70 // bonded radios: a lane under this for BOND_SINGLE_AFTER_S puts one frame on both

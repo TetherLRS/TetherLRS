@@ -18,6 +18,7 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `tx/tx_main.cpp`, `rx/rx_main.cpp` | the main loop: what runs when |
 | `tx/tx_link.h`, `rx/rx_link.h` | the frames of each end: made, sent, read, opened |
 | `tx/tx_connect.h`, `rx/rx_connect.h` | the cycle: who is connected, what the next frame needs |
+| `tx/cycle_times.h` | how long the steps of a cycle take: what `timing` prints |
 | `tx/tx_slots.h` | the receivers a Tx serves, up to four |
 | `tx/tx_commands.h` | the Tx's commands to a receiver and their answers |
 | `tx/tx_mode_auto.h`, `common/auto_ladder.h` | Mode = auto: when to go faster or slower |
@@ -47,7 +48,7 @@ The Tx sends in every cycle, whoever hears it. The receiver answers right after.
 
 ```
  tick        +0.75 ms                                                        tick
-  |  prepare  |  Tx frame  | 0.3 ms |  Rx answer  |                            |  prepare
+  |  prepare  |  Tx frame  | 0.5 ms |  Rx answer  |                            |  prepare
   |___________|############|________|=============|____________________________|_________
   Tx: the cycle's clock    Rx: the frame's end sets its clock
 ```
@@ -55,9 +56,16 @@ The Tx sends in every cycle, whoever hears it. The receiver answers right after.
 - The Tx's frame leaves at the same time of every cycle: the last millisecond before a tick is kept free of long work
   (`cycle_guard`), and what takes a varying time is done in the first 0.75 ms.
 - The receiver has no clock of its own to trust: the end of each frame, taken in the radio's interrupt, sets it
-  (`rxclock`). It answers `RX_ANSWER_US` later. When no frame came it answers `RX_LATE_US` after the time the frame
-  would have ended, because the Tx may still hear it.
+  (`rxclock`). It answers `RX_ANSWER_US` later. When no frame came it answers `RX_LATE_US` after that time, because the
+  Tx may still hear it.
+- What can be done before its time is. Each end makes its frame and loads it into the radio beforehand, so that at the
+  right moment the radio only has to be told. The key stream of the next frames is made while the radio sends or listens
+  (`tCrypto::Ahead()`), which leaves the MAC when a frame comes. A radio that has to listen to the channel first would
+  lose what is loaded, so there it is loaded after that.
 - Data is handled between one frame and the next, never while a radio waits to be read.
+
+`timing` on the ground radio's command line prints how long the steps took at most, the receiver's answer too: a period
+can only be as short as the slowest board allows.
 
 With several receivers the cycle grows by a slot for each one beyond the first, and they answer one after the other.
 

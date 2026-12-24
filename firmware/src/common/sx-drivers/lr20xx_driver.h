@@ -179,12 +179,16 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
         return len;
     }
 
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
+    void LoadFrame(uint8_t* const data, uint8_t len)
     {
         set_frame_len(len);
         ClearTxFifo();
         WriteRadioTxFifo(data, len);
         ClearIrq(LR20XX_IRQ_ALL);
+    }
+
+    void SendLoaded(uint16_t tmo_ms)
+    {
         // TODO: What is LR20xx's timeout exactly doing?
         SetTx(tmo_ms * 33); // 0 = no timeout. TimeOut period in ms. LR20xx uses 30.52 = 1/32768 us period, so 1 ms needs 33 rc ticks
     }

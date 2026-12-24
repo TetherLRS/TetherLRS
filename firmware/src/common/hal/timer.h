@@ -76,6 +76,8 @@ uint16_t micros16(void)
     return MICROS_TIMx->CNT;
 }
 
+#define MICROS16_ISR()  ((uint16_t)MICROS_TIMx->CNT) // in an interrupt
+
 
 // needs to be called not later than every 65 ms
 // to ensure the overflow counter is updated properly

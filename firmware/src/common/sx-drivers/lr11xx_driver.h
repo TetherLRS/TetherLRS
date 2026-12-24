@@ -123,12 +123,16 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
         return len;
     }
 
-    void SendFrame(uint8_t* const data, uint8_t len, uint16_t tmo_ms)
+    void LoadFrame(uint8_t* const data, uint8_t len)
     {
         SetFs(); // straight from receiving, FSK now and then sends the preamble alone (ExpressLRS found it, their #3899)
         set_frame_len(len);
         WriteBuffer(data, len);
         ClearIrq(LR11XX_IRQ_ALL);
+    }
+
+    void SendLoaded(uint16_t tmo_ms)
+    {
         SetTx(tmo_ms * 33); // 0 = no timeout. TimeOut period in ms. LR11xx has 1/32768 = 30.517 us period, so 1 ms needs 33 ticks
     }
 

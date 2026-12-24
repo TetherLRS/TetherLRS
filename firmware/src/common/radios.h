@@ -124,27 +124,33 @@ void radio_read_signal(uint8_t antenna)
 }
 
 
-// one frame, by the antenna or by both radios as the link is set up
-void radio_send_frame(uint8_t antenna, void* const data, uint8_t len)
+// A frame goes into the radio while there is time, which has to be idle, and out of it when it is due.
+// One frame, by the antenna or by both radios as the link is set up
+void radio_load_frame(uint8_t antenna, void* const data, uint8_t len)
 {
-    if (Config.TransmitBoth || antenna == ANTENNA_1) sx.SendFrame((uint8_t*)data, len, SEND_FRAME_TMO_MS);
-    if (Config.TransmitBoth || antenna == ANTENNA_2) sx2.SendFrame((uint8_t*)data, len, SEND_FRAME_TMO_MS);
-    if (Config.TransmitBoth) return;
-    if (antenna == ANTENNA_1) { IF_SX2(sx2.SetToIdle()); } else { IF_SX(sx.SetToIdle()); }
+    if (Config.TransmitBoth || antenna == ANTENNA_1) sx.LoadFrame((uint8_t*)data, len);
+    if (Config.TransmitBoth || antenna == ANTENNA_2) sx2.LoadFrame((uint8_t*)data, len);
 }
 
 
-// what is in outFrame: one frame, or with lanes one out of each radio
-void radio_send_out_frames(uint8_t antenna, bool lanes)
+// what is in outFrame: one frame, or with lanes one for each radio
+void radio_load_out_frames(uint8_t antenna, bool lanes)
 {
 #ifdef USE_SX2
     if (lanes) {
-        sx.SendFrame(FRAME_AIR(&outFrame[LINK_LANE_A]), outFrame[LINK_LANE_A].len, SEND_FRAME_TMO_MS);
-        sx2.SendFrame(FRAME_AIR(&outFrame[LINK_LANE_B]), outFrame[LINK_LANE_B].len, SEND_FRAME_TMO_MS);
+        sx.LoadFrame(FRAME_AIR(&outFrame[LINK_LANE_A]), outFrame[LINK_LANE_A].len);
+        sx2.LoadFrame(FRAME_AIR(&outFrame[LINK_LANE_B]), outFrame[LINK_LANE_B].len);
         return;
     }
 #endif
-    radio_send_frame(antenna, FRAME_AIR(&outFrame[LINK_LANE_A]), outFrame[LINK_LANE_A].len);
+    radio_load_frame(antenna, FRAME_AIR(&outFrame[LINK_LANE_A]), outFrame[LINK_LANE_A].len);
+}
+
+
+void radio_send_loaded(uint8_t antenna)
+{
+    if (Config.TransmitBoth || antenna == ANTENNA_1) sx.SendLoaded(SEND_FRAME_TMO_MS);
+    if (Config.TransmitBoth || antenna == ANTENNA_2) sx2.SendLoaded(SEND_FRAME_TMO_MS);
 }
 
 
@@ -234,6 +240,7 @@ typedef enum {
 } RADIO_EVENT_ENUM;
 
 volatile bool radio_pending[2]; // the interrupt came, the radio is not read yet
+volatile uint16_t radio_mark_us[2]; // when, micros16()
 uint8_t radio_events[2]; // read, not handled yet
 #ifdef STM32WL
 volatile uint32_t radio_isr_status;
@@ -244,6 +251,7 @@ IRQHANDLER(
 void SX_DIO_EXTI_IRQHandler(void)
 {
     sx_dio_exti_isr_clearflag();
+    radio_mark_us[ANTENNA_1] = MICROS16_ISR();
 #ifdef DEVICE_IS_RECEIVER
     rxclock_mark(ANTENNA_1);
 #endif
@@ -257,6 +265,7 @@ IRQHANDLER(
 void SX2_DIO_EXTI_IRQHandler(void)
 {
     sx2_dio_exti_isr_clearflag();
+    radio_mark_us[ANTENNA_2] = MICROS16_ISR();
 #ifdef DEVICE_IS_RECEIVER
     rxclock_mark(ANTENNA_2);
 #endif

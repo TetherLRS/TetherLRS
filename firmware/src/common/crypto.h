@@ -24,6 +24,8 @@ Key handling:
 - the nonce of a frame is the number of its cycle, which both ends know: it costs no bytes. It starts anywhere, and a
   STARTUP tells it. No end seals two frames of one lane in the same cycle, or in one before the last, and none opens
   them: a recorded frame is worth nothing either.
+- since the nonce is known beforehand, the key stream is made while the radio sends or listens, see Ahead(): when the
+  frame comes only the MAC is left.
 - a frame is sealed as in NaCl's secretbox: the first 32 bytes of the key stream are the MAC's key, the data takes
   the ones after them. The MAC covers the header and the encrypted data.
 - privacy levels
@@ -47,6 +49,11 @@ Key handling:
 #define CRYPTO_HELLO_MAC_LEN  8
 #define CRYPTO_HELLO_ONE_WAY  UINT64_MAX // in the place of the receiver's random: the Tx cannot hear it
 #define CRYPTO_MAC_MAX_LEN    16
+#ifdef STM32F1 // the RAM is short
+#define CRYPTO_AHEAD_BLOCKS   1
+#else
+#define CRYPTO_AHEAD_BLOCKS   4 // of 64 bytes, the first 32 are the MAC's
+#endif
 #define CRYPTO_SLOT_NUM  4 // receivers a Tx holds a receive key for; the same on both roles, this header is one TU's view
 
 typedef enum {
@@ -93,6 +100,10 @@ class tCrypto
     bool Seal(uint32_t cycle, uint8_t lane, uint8_t* const buf, uint8_t header_len, uint8_t data_len);
     bool Open(uint32_t cycle, uint8_t slot, uint8_t lane, uint8_t* const buf, uint8_t header_len, uint8_t data_len);
 
+    // for idle moments: a block of the key stream for this cycle's frames, or for the next one's where this one's are
+    // through; frames: of two bonded lanes, or of so many receivers. False: there is nothing left to do
+    bool Ahead(uint32_t cycle, bool lanes, uint8_t receivers, uint8_t data_len);
+
     uint64_t SessionRandom(void) { return (_key_rx_set[0]) ? _receive_random[0] : 0; } // Rx only, only for reporting, no function
 
     uint32_t mac_errors;
@@ -106,6 +117,13 @@ class tCrypto
         bool after(uint8_t lane, uint32_t c) const { return !any[lane & 1] || (int32_t)(c - cycle[lane & 1]) > 0; }
         void set(uint8_t lane, uint32_t c) { any[lane & 1] = true; cycle[lane & 1] = c; }
         void clear(void) { any[0] = any[1] = false; }
+    };
+
+    struct tAhead
+    {
+        uint32_t cycle;
+        uint8_t blocks; // done
+        uint8_t stream[64 * CRYPTO_AHEAD_BLOCKS];
     };
 
     uint8_t _role;
@@ -132,9 +150,14 @@ class tCrypto
     bool _key_rx_set[CRYPTO_SLOT_NUM];
     tLast _opened[CRYPTO_SLOT_NUM];
 
+    tAhead _ahead_tx[2]; // the lanes
+    tAhead _ahead_rx[2]; // the lanes, or the first two receivers
+
     void _derive_key(uint8_t key[32], const char* const label, uint64_t random);
-    void _start_stream(uint8_t block0[64], uint8_t nonce[12], const uint8_t key[32], uint32_t cycle, bool from_rx, uint8_t lane);
-    void _stream_data(const uint8_t block0[64], const uint8_t key[32], uint8_t nonce[12], uint8_t* const data, uint8_t len);
+    static void _nonce(uint8_t nonce[12], uint32_t cycle, bool from_rx, uint8_t lane);
+    bool _ahead_block(tAhead* const ahead, uint32_t cycle, const uint8_t key[32], bool from_rx, uint8_t lane, uint8_t blocks);
+    const uint8_t* _stream(const tAhead* const ahead, uint32_t cycle, const uint8_t key[32], const uint8_t nonce[12], uint8_t* const blocks);
+    void _stream_data(const uint8_t* const stream, uint8_t blocks, const uint8_t key[32], const uint8_t nonce[12], uint8_t* const data, uint8_t len);
     void _mac(uint8_t mac[16], const uint8_t block0[64], const uint8_t* const buf, uint8_t header_len, uint8_t data_len);
 };
 
