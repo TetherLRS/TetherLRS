@@ -189,6 +189,9 @@ bool receive_startup(tFrame* const frame)
         link_task = LINK_TASK_RX_SEND_RX_SETUPDATA;
         rx_keys = RX_KEYS_GOOD;
         return true;
+    case CRYPTO_STARTUP_REFUSED:
+        if (Config.RxCount == 1) event_log.FrameLocked(); // with more it can be another receiver's
+        break;
     }
     return !connected(); // it tells the hop index as good as one that does not open
 }
