@@ -132,15 +132,22 @@ static float noise_dbm(int node, double hz, int64_t t0, int64_t t1)
 }
 
 
+// a strong frame is heard on the channel beside it too, as the LR1121 does on the bench
+static float air_dbm(const tSimFrame* f, int node, int radio, const tSimListen* l)
+{
+    return air_dbm(f, node, radio) - ((fabs(f->hz - l->hz) > 100e3) ? 70 : 0);
+}
+
+
 // the frame the radio is locked on: the first one it could catch
 static const tSimFrame* air_locked(int node, int radio, int64_t now, const tSimListen* l, bool ended)
 {
     const tSimFrame* first = nullptr;
     for (auto& f : W.air) {
         if ((ended) ? f.t1 != now : f.t1 <= now) continue;
-        if (f.node == node || f.sf != l->sf || f.sync != l->sync || f.fixed_len != l->fixed_len || fabs(f.hz - l->hz) > 100e3) continue;
+        if (f.node == node || f.sf != l->sf || f.sync != l->sync || f.fixed_len != l->fixed_len || fabs(f.hz - l->hz) > 1.1e6) continue;
         if (l->since > f.t0 + f.preamble / 2) continue;
-        if (air_dbm(&f, node, radio) < NOISE_DBM + snr_needed(f.sf) - 4) continue;
+        if (air_dbm(&f, node, radio, l) < NOISE_DBM + snr_needed(f.sf) - 4) continue;
         if (!first || f.t0 < first->t0) first = &f;
     }
     return first;
@@ -174,7 +181,7 @@ static bool w_air_heard(tSimHost* h, int radio, const tSimListen* l, int64_t end
     const tSimFrame* f = air_locked(h->node, radio, end, l, true);
     if (!f) return false;
 
-    float dbm = air_dbm(f, h->node, radio);
+    float dbm = air_dbm(f, h->node, radio, l);
     float noise = noise_dbm(h->node, f->hz, f->t0, f->t1);
     double margin = dbm - noise - snr_needed(f->sf);
     bool bad = (rnd1() < 1 / (1 + exp(2.5 * margin))) || (rnd1() < W.loss[f->node][h->node]);
@@ -267,6 +274,15 @@ static void node_load(int n, int reset_reason)
     h->restart = false;
     h->air_num = W.air_num;
 
+    // the boot loader: a new firmware gets one start, unless it says it is good
+    enum { NEW, PENDING, VALID, INVALID, ABORTED };
+    if (h->slot_state[h->slot_boot] == PENDING) {
+        h->slot_state[h->slot_boot] = ABORTED;
+        h->slot_boot = 1 - h->slot_boot;
+    }
+    if (h->slot_state[h->slot_boot] == NEW) h->slot_state[h->slot_boot] = PENDING;
+    h->slot_running = h->slot_boot;
+
     node->stack.resize(SIM_STACK);
     getcontext(&node->ctx);
     node->ctx.uc_stack.ss_sp = node->stack.data();
@@ -301,6 +317,13 @@ static void world_init(int receivers, uint64_t seed)
         h->node = n;
         h->drift = (rnd1() - 0.5) * 40e-6; // 20 ppm either way
         for (int i = 0; i < 6; i++) h->mac[i] = rnd();
+        h->nvs_update = -1;
+        for (int i = 0; i < 2; i++) {
+            if (!h->slot[i]) h->slot[i] = (uint8_t*)malloc(SIM_SLOT_SIZE);
+            memset(h->slot[i], i, SIM_SLOT_SIZE);
+            h->slot_state[i] = 2; // valid
+        }
+        h->slot_boot = 0;
         h->yield = w_yield; h->air_send = w_air_send; h->air_next = w_air_next; h->air_heard = w_air_heard;
         h->air_rssi = w_air_rssi; h->random = w_random; h->uart_in = w_uart_in; h->uart_out = w_uart_out; h->fail = w_fail;
         for (int m = 0; m < SIM_NODES; m++) W.path_db[n][m] = W.path_db[m][n] = 70;

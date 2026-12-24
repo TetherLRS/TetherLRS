@@ -45,7 +45,8 @@ struct tChip
     bool implicit; // LoRa without a header
     double hz;
     uint16_t irq, irq_mask, dio_mask;
-    int64_t busy_until;
+    int64_t busy_until; // INT64_MAX: it hangs, only a reset helps
+    bool dead; // not even that
     int64_t until; // the end of what it is doing
     bool tx_cut; // by its timeout
     tSimListen listen;
@@ -73,8 +74,11 @@ static const uint8_t pin_dio[SIM_RADIO_NUM] = { SX_DIO, SX2_DIO };
 static void chip_reset(tChip* c)
 {
     void (*isr)(void) = c->isr;
+    bool dead = c->dead;
     memset((void*)c, 0, sizeof(tChip));
     c->isr = isr;
+    c->dead = dead;
+    if (dead) c->busy_until = INT64_MAX;
     c->until = INT64_MAX;
     c->reg[SX1280_REG_FIRMWARE_VERSION_MSB] = 0xA9; // as the SX1280 has it
     c->reg[SX1280_REG_FIRMWARE_VERSION_MSB + 1] = 0xB5;
@@ -213,6 +217,9 @@ static void chip_command(int r)
 }
 
 
+static bool chip_hung(int r) { return chip[r].busy_until == INT64_MAX; }
+
+
 static uint8_t chip_answer(int r, int i) // the i-th byte of a transaction
 {
     tChip* c = &chip[r];
@@ -240,7 +247,7 @@ void spiTransferBytesNL(spi_t*, const uint8_t* out, uint8_t* in, uint32_t len)
         tChip* c = &chip[r];
         if (!c->selected) continue;
         if (chip[r ^ 1].selected) H->fail(H, "both radios are selected");
-        if (H->now < c->busy_until) H->fail(H, "the radio is spoken to while it is busy");
+        if (H->now < c->busy_until && !chip_hung(r)) H->fail(H, "the radio is spoken to while it is busy");
         for (uint32_t i = 0; i < len; i++) {
             if (c->num >= (int)sizeof(c->cmd)) H->fail(H, "a transfer without an end");
             c->cmd[c->num] = (out) ? out[i] : 0;
@@ -265,7 +272,7 @@ void sim_pins(uint64_t mask, bool high)
     for (int r = 0; r < SIM_RADIO_NUM; r++) {
         tChip* c = &chip[r];
         if (mask & (1ULL << pin_cs[r])) {
-            if (high && c->selected && c->num) chip_command(r);
+            if (high && c->selected && c->num && !chip_hung(r)) chip_command(r);
             c->selected = !high;
             c->num = 0;
         }
@@ -533,6 +540,77 @@ esp_err_t nvs_set_blob(nvs_handle_t, const char*, const void* data, size_t len)
 }
 
 
+esp_err_t nvs_get_u8(nvs_handle_t, const char*, uint8_t* v) { if (H->nvs_update < 0) return -1; *v = H->nvs_update; return ESP_OK; }
+esp_err_t nvs_set_u8(nvs_handle_t, const char*, uint8_t v) { H->nvs_update = v; delay(1); return ESP_OK; }
+
+
+//-------------------------------------------------------
+// Flash with two firmwares. An image is whole when its last 4 bytes are the sum of the others
+//-------------------------------------------------------
+
+static const esp_partition_t slots[2] = { { 0, SIM_SLOT_SIZE }, { 1, SIM_SLOT_SIZE } };
+static int slot_len[2]; // written since the last erase
+
+static void flash_busy(int64_t us) { sim_irq_off(); H->now += us * 1000; sim_irq_on(); } // the processor stands still
+
+const esp_partition_t* esp_ota_get_running_partition(void) { return &slots[H->slot_running]; }
+const esp_partition_t* esp_ota_get_next_update_partition(const esp_partition_t*) { return &slots[1 - H->slot_running]; }
+
+const esp_app_desc_t* esp_ota_get_app_description(void)
+{
+    static esp_app_desc_t d;
+    memcpy(d.app_elf_sha256, H->slot[H->slot_running] + SIM_ID_AT, 32);
+    return &d;
+}
+
+esp_err_t esp_ota_get_state_partition(const esp_partition_t* p, esp_ota_img_states_t* s) { *s = (esp_ota_img_states_t)H->slot_state[p->address]; return ESP_OK; }
+
+esp_err_t esp_partition_erase_range(const esp_partition_t* p, size_t at, size_t len)
+{
+    if (at % 4096 || len % 4096 || at + len > p->size) return -1;
+    if ((int)p->address == H->slot_running) H->fail(H, "it erases the firmware it runs");
+    memset(H->slot[p->address] + at, 0xFF, len);
+    slot_len[p->address] = 0;
+    for (; len; len -= std::min<size_t>(len, 65536)) flash_busy(900000); // slow, so that a small image takes as long as a real one
+
+    return ESP_OK;
+}
+
+esp_err_t esp_partition_write(const esp_partition_t* p, size_t at, const void* data, size_t len)
+{
+    if (at + len > p->size) return -1;
+    for (size_t i = 0; i < len; i++) H->slot[p->address][at + i] &= ((const uint8_t*)data)[i]; // as flash does
+    slot_len[p->address] = at + len;
+    flash_busy(1000);
+    return ESP_OK;
+}
+
+esp_err_t esp_ota_set_boot_partition(const esp_partition_t* p)
+{
+    const uint8_t* d = H->slot[p->address];
+    int len = slot_len[p->address] - 4;
+    uint32_t sum = 0, want;
+    if (len < 0) return -1;
+    for (int i = 0; i < len; i++) sum = sum * 31 + d[i];
+    memcpy(&want, d + len, 4);
+    flash_busy(100000);
+    if (sum != want) return -1;
+    H->slot_boot = p->address;
+    H->slot_state[p->address] = ESP_OTA_IMG_NEW;
+    return ESP_OK;
+}
+
+esp_err_t esp_ota_mark_app_valid_cancel_rollback(void) { flash_busy(50000); H->slot_state[H->slot_running] = ESP_OTA_IMG_VALID; return ESP_OK; }
+
+esp_err_t esp_ota_mark_app_invalid_rollback_and_reboot(void)
+{
+    H->slot_state[H->slot_running] = ESP_OTA_IMG_INVALID;
+    H->slot_boot = 1 - H->slot_running;
+    esp_restart();
+    return ESP_OK;
+}
+
+
 //-------------------------------------------------------
 // For the world
 //-------------------------------------------------------
@@ -599,6 +677,15 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "rssi")) return stats.GetLastRssi();
     if (!strcmp(what, "power")) return radios_power_dbm();
     if (!strcmp(what, "starts")) return event_store.starts;
+    if (!strcmp(what, "slot_running")) return H->slot_running;
+    if (!strcmp(what, "stands_still")) { H->now += i * 1000000LL; return 1; } // for so many ms
+    if (!strcmp(what, "radio_well")) { chip[i].dead = false; return 1; } // at its next reset
+    if (!strcmp(what, "radio_hangs") || !strcmp(what, "radio_dead")) { // from here on
+        chip[i].mode = CHIP_STANDBY;
+        chip[i].until = chip[i].busy_until = INT64_MAX;
+        chip[i].dead = !strcmp(what, "radio_dead");
+        return 1;
+    }
 #ifdef SIM_TX
     if (!strcmp(what, "baud")) return Serials.baud;
     if (!strcmp(what, "slot")) return slot_connected(i);

@@ -160,7 +160,7 @@ static void s_bind(void)
     world_init(1, 2);
     bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Auto" } });
     check(get(0, "scheme") == 3 && get(1, "scheme") == 3, "both have two radios: dual bonded by itself");
-    check(get(0, "lanes") == 2, "two lanes");
+    check_ms(run_until_true(6000, [] { return get(0, "lanes") == 2; }), 6000, "two lanes");
     data_both_ways(1000, 2000, 10, "data");
 }
 
@@ -292,6 +292,82 @@ static void s_restart(void) // the power of either end goes and comes back
 }
 
 
+static void s_stands_still(void) // an end's processor has something else to do for a while, as a flash that is erased
+{
+    world_init(1, 24);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
+    static const int still_ms[] = { 25, 60, 110, 230, 400, 700, 1000 };
+    for (int far = 0; far < 2; far++) {
+        set_path((far) ? 112 : 40); // near, a frame is heard on the channels beside its own too
+        for (int n = 0; n < 2; n++) {
+            int worst = 100, down = 0;
+            for (int ms : still_ms) {
+                run_ms(1500);
+                get(n, "stands_still", ms);
+                run_ms(ms + 100);
+                for (int k = 0; k < 20; k++) { run_ms(100); if (!all_up()) down += 100; }
+                int lq = std::min(get(0, "lq"), get(1, "lq"));
+                worst = std::min(worst, lq);
+                if (lq < 90) printf("       %d ms: LQ %d\n", ms, lq);
+            }
+            char s[120];
+            snprintf(s, sizeof(s), "%s stands still, %s: LQ %d at least a second later, %d ms without the link", (n) ? "the receiver" : "the ground radio", (far) ? "far" : "near", worst, down);
+            check(worst >= 90 && !down, s);
+        }
+        for (int n = 0; n < 2; n++) { // so long that the other end gives the link up
+            for (int ms : { 1300, 1700, 2600 }) {
+                {
+                    tFeed gcs = { 0, 0, 115200, 1500, 100 }, fc = { 1, 1, 115200, 1500, 100 };
+                    feeds = { &gcs, &fc };
+                    run_ms(500);
+                    get(n, "stands_still", ms);
+                    run_ms(ms + 1500);
+                    gcs.bytes_per_s = fc.bytes_per_s = 0;
+                    run_ms(1000);
+                    feeds.clear();
+                }
+                check(all_up(), "for longer: the link is back");
+                data_both_ways(300, 300, 2, "data");
+            }
+        }
+    }
+}
+
+
+static void s_radio_hangs(void) // a radio chip that stays busy for ever: it is reset, and the link goes on
+{
+    world_init(1, 23);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
+    int starts[2] = { get(0, "starts"), get(1, "starts") };
+    int down_ms = 0;
+    for (int i = 0; i < 12; i++) { // one radio, then both, at any time of the cycle
+        int n = i & 1;
+        get(n, "radio_hangs", (i >> 1) & 1);
+        if (i >= 8) get(n, "radio_hangs", 1 - ((i >> 1) & 1));
+        for (int k = 0; k < 307; k++) { run_ms(10); if (!all_up()) down_ms += 10; }
+        check(all_up(), (n) ? "the receiver's hung" : "the ground radio's hung");
+    }
+    char s[80];
+    snprintf(s, sizeof(s), "without the link for %d ms, 12 hangs", down_ms);
+    check(!down_ms, s);
+    data_both_ways(400, 800, 5, "data");
+    check(has(type(0, "+++", 1500), "OK") && has(type(0, "log;", 500), "hung and was reset"), "the log tells of it");
+    type(0, "exit;", 300);
+
+    for (int i = 0; i < 4; i++) { // the other end hears it on the one channel that is left
+        int n = i & 1;
+        get(n, "radio_dead", i >> 1);
+        run_ms(5000);
+        check(all_up(), (n) ? "a radio of the receiver is dead: connected" : "a radio of the ground radio is dead: connected");
+        data_both_ways(300, 300, 3, "data");
+        get(n, "radio_well", i >> 1);
+        run_ms(61000);
+        check(all_up(), "it works again: connected");
+    }
+    check(get(0, "starts") == starts[0] && get(1, "starts") == starts[1], "nothing started over");
+}
+
+
 template <int LEVEL> static void s_privacy(void)
 {
     static const char* const names[] = { "off", "lvl 1", "lvl 2", "lvl 3" };
@@ -415,7 +491,7 @@ static void s_bonded(void) // two lanes; then one antenna, one channel is bad
 {
     world_init(1, 70);
     bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Radio Scheme", "dual bonded" } });
-    check(get(0, "lanes") == 2, "two lanes");
+    check_ms(run_until_true(6000, [] { return get(0, "lanes") == 2; }), 6000, "two lanes");
     int up, down;
     data_most(10, &up, &down);
     printf("       at most %d bytes/s to the receiver and %d from it at once\n", up, down);
@@ -429,6 +505,12 @@ static void s_bonded(void) // two lanes; then one antenna, one channel is bad
         check(get(0, "connected") && get(1, "connected"), (radio) ? "the receiver's second antenna is off: connected" : "the receiver's first antenna is off: connected");
         check(get(0, "lanes") == 1, "one frame on both radios");
         data_both_ways(200, 200, 5, "data");
+        for (int n = 1; n >= 0; n--) { // also from the start
+            power_off(n);
+            run_ms(300);
+            power_on(n);
+            check_ms(run_until_true(15000, all_up), 15000, (n) ? "the receiver restarted, connected" : "the ground radio restarted, connected");
+        }
         W.antenna_db[1][radio] = 0;
         check_ms(run_until_true(30000, [] { return get(0, "lanes") == 2; }), 30000, "the antenna is back, two lanes");
         data_both_ways(up / 3, down / 3, 5, "data");
@@ -440,7 +522,7 @@ static void s_bonded_turbo(void) // the shortest cycle
 {
     world_init(1, 77);
     bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Turbo" } });
-    check(get(0, "lanes") == 2, "two lanes");
+    check_ms(run_until_true(6000, [] { return get(0, "lanes") == 2; }), 6000, "two lanes");
     data_both_ways(2000, 2000, 10, "data");
     set_loss(0.1);
     data_both_ways(2000, 2000, 20, "one of 10 frames lost");
@@ -721,12 +803,247 @@ static void s_scan(void) // the channel scan shows where the WiFi is, and the li
 }
 
 
+//-- a new firmware for the receiver over the link: the tool's end, as tool/src/lib/device/rx-update.ts has it
+
+static uint16_t crc_x25(const uint8_t* data, size_t len)
+{
+    uint16_t crc = 0xFFFF;
+    for (size_t i = 0; i < len; i++) {
+        uint8_t t = data[i] ^ (crc & 0xFF);
+        t ^= t << 4;
+        crc = (crc >> 8) ^ (t << 8) ^ (t << 3) ^ (t >> 4);
+    }
+    return crc;
+}
+
+
+static std::string update_image(int len, const char* marker, uint8_t id)
+{
+    std::string s;
+    for (int i = 0; i < len; i++) s += (char)rnd();
+    s[0] = 0xE9;
+    for (int i = 0; i < 32; i++) s[SIM_ID_AT + i] = id;
+    s.replace(len / 2, strlen(marker), marker);
+    uint32_t sum = 0;
+    for (int i = 0; i < len - 4; i++) sum = sum * 31 + (uint8_t)s[i];
+    memcpy(&s[len - 4], &sum, 4);
+    return s;
+}
+
+
+static const uint32_t WINDOW = 960; // of what is on its way
+
+struct tUpdater
+{
+    enum { ASK, BEGIN, DATA, END };
+    enum { NOT_HERE, READY, WRITING, DONE, FAILED };
+
+    const std::string& image;
+    size_t pos = W.node[0].out.size();
+    std::string in;
+    int state = -1, error = 0, running = -1;
+    uint32_t next = 0, sent = 0;
+    int64_t t_moved = W.now, t_asked = 0, t_begun = 0;
+    bool begun = false;
+
+    tUpdater(const std::string& _image) : image(_image) {}
+
+    void Send(uint8_t what, uint32_t value, const std::string& data = "")
+    {
+        std::string f("U");
+        f += (char)what;
+        f += (char)data.size();
+        f.append((char*)&value, 4);
+        f += data;
+        uint16_t crc = crc_x25((const uint8_t*)f.data(), f.size());
+        f.append((char*)&crc, 2);
+        put(0, f);
+        t_asked = W.now;
+    }
+
+    bool Heard(void) // the newest status
+    {
+        bool any = false;
+        for (auto& out = W.node[0].out; pos < out.size(); pos++) in += (char)out[pos].c;
+        while (in.size() >= 18) {
+            const uint8_t* d = (const uint8_t*)in.data();
+            uint16_t crc = crc_x25(d, 16);
+            if (d[0] != 'U' || memcmp(d + 16, &crc, 2)) { in.erase(0, 1); continue; }
+            if (begun && d[3] != (uint8_t)image.back() && d[1] != READY) { in.erase(0, 18); continue; } // of the one before
+            state = d[1]; error = d[2]; running = d[8];
+            uint32_t n;
+            memcpy(&n, d + 4, 4);
+            if (n != next) t_moved = W.now;
+            next = n;
+            if (sent < next) sent = next;
+            in.erase(0, 18);
+            any = true;
+        }
+        return any;
+    }
+
+    // goes on until it is done, failed, or the time or the bytes are over
+    void Run(int ms, uint32_t until = UINT32_MAX)
+    {
+        int64_t end = W.now + ms * MS;
+        t_moved = W.now;
+        while (W.now < end && state != DONE && next < until) {
+            run_ms(10);
+            Heard();
+            if (state == FAILED && begun) return;
+            if (state == READY && running == (uint8_t)image[SIM_ID_AT]) { state = DONE; return; } // the one status was lost
+            if (state == NOT_HERE) return;
+            if (state != WRITING || !begun) {
+                if (state >= 0 && state != FAILED && (!begun || W.now - t_begun > 3000 * MS)) {
+                    Send(BEGIN, image.size(), image.substr(image.size() - 8));
+                    begun = true;
+                    t_begun = W.now;
+                    sent = 0;
+                } else if (W.now - t_asked > 300 * MS) {
+                    Send(ASK, 0);
+                }
+                continue;
+            }
+            if (next == image.size()) { if (W.now - t_asked > 1000 * MS || sent == next) { Send(END, next); sent = next + 1; } continue; }
+            if (W.now - t_moved > 500 * MS) { sent = next; t_moved = W.now; }
+            while (sent < image.size() && sent - next < WINDOW) {
+                size_t n = std::min<size_t>(240, image.size() - sent);
+                Send(DATA, sent, image.substr(sent, n));
+                sent += n;
+            }
+            if (W.now - t_asked > 300 * MS) Send(ASK, 0);
+        }
+    }
+
+    // what runs there after the restart
+    int Running(int ms)
+    {
+        int64_t end = W.now + ms * MS;
+        state = -1;
+        while (W.now < end && state != READY) { run_ms(250); Send(ASK, 0); Heard(); }
+        return (state == READY) ? running : -1;
+    }
+};
+
+
+#define MARKER "TetherLRS:Rx:GENERIC 2400 TD PA:v2."
+
+static void update_open(void)
+{
+    run_ms(1100);
+    std::string s = type(0, "+++", 1500);
+    if (!has(s, "OK")) type(0, ";", 200); // it was in command mode already
+    check(has(type(0, "update rx;", 30), "sends the receiver a firmware"), "update rx opens the way");
+}
+
+
+static void update_close(void)
+{
+    check(has(type(0, "", 3500), "update rx: over"), "the command line is back when nothing comes");
+}
+
+
+static void s_update(void)
+{
+    world_init(1, 97);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
+    std::string good = update_image(80000, MARKER, 0x5A);
+
+    update_open();
+    size_t fc_from = W.node[1].out.size();
+    int64_t t = W.now;
+    tUpdater u(good);
+    u.Run(60000);
+    char s[120];
+    snprintf(s, sizeof(s), "80000 bytes and the check of them in %.1f s", (W.now - t) / 1e9);
+    check(u.state == tUpdater::DONE, s);
+    check(W.node[1].out.size() == fc_from, "nothing of it reaches the autopilot");
+    check(u.Running(10000) == 0x5A, "the new firmware runs");
+    run_ms(200); // it writes that to its flash
+    check(get(1, "slot_running") == 1 && W.node[1].host.slot_state[1] == 2, "and is good to stay");
+    update_close();
+    check(has(type(0, "log rx;", 1500), "new firmware is in use"), "the receiver's log tells of it");
+    type(0, "exit;", 1500);
+    data_both_ways(400, 800, 5, "data");
+
+    set_loss(0.1); // and the ground radio goes in between
+    std::string next = update_image(80000, MARKER, 0x33);
+    update_open();
+    tUpdater a(next);
+    a.Run(60000, 30000);
+    check(a.next >= 30000 && a.state == tUpdater::WRITING, "one frame in ten lost: it goes on");
+    power_off(0);
+    run_ms(8000);
+    power_on(0);
+    check_ms(run_until_true(10000, all_up), 10000, "the ground radio was away: connected");
+    update_open();
+    tUpdater b(next);
+    b.Run(3000);
+    check(b.next >= 30000, "it goes on where it was");
+    b.Run(60000);
+    check(b.state == tUpdater::DONE && b.Running(10000) == 0x33, "and that firmware runs");
+    update_close();
+    set_loss(0);
+}
+
+
+static void s_update_bad(void)
+{
+    world_init(1, 98);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Turbo" }, { "Privacy", "lvl 2" } });
+
+    int starts = W.node[1].starts;
+
+    static const struct { const char* marker; bool damaged; int error; const char* what; } bad[] = {
+        { "TetherLRS:Rx:GENERIC 900 TD PA:v2.", false, 3, "another board's firmware is refused" },
+        { "TetherLRS:Tx:GENERIC 2400 TD PA:v2.", false, 3, "a ground radio's too" },
+        { "TetherLRS:Rx:GENERIC 2400 TD PA:v1.", false, 3, "and one of another major version" },
+        { MARKER, true, 4, "a damaged one too" },
+    };
+    for (auto& b : bad) {
+        std::string image = update_image(20000, b.marker, 0x77);
+        if (b.damaged) image[5000] ^= 1;
+        update_open();
+        tUpdater u(image);
+        u.Run(30000);
+        check(u.state == tUpdater::FAILED && u.error == b.error, b.what);
+        update_close();
+    }
+    std::string large = update_image(SIM_SLOT_SIZE + 4, MARKER, 0x78);
+    update_open();
+    tUpdater l(large);
+    l.Run(30000);
+    check(l.state == tUpdater::FAILED && l.error == 1, "one that has no room is refused");
+    update_close();
+    check(get(1, "slot_running") == 0 && W.node[1].starts == starts, "the receiver runs what it ran");
+
+    std::string deaf = update_image(20000, MARKER, 0x44);
+    update_open();
+    tUpdater u(deaf);
+    u.Run(30000);
+    check(u.state == tUpdater::DONE, "a good one goes in");
+    set_path(200); // as if it could not hear the ground radio
+    run_ms(20000);
+    check(get(1, "slot_running") == 1, "it runs, and hears nothing");
+    int ms = run_until_true(60000, [] { return get(1, "slot_running") == 0; });
+    check_ms(ms, 60000, "it goes back to the one before");
+    set_path(70);
+    check_ms(run_until_true(10000, all_up), 10000, "which has the link");
+    run_ms(4000);
+    check(has(type(0, "log rx;", 1500), "back to the one before"), "the receiver's log tells of it");
+    run_ms(8000);
+    check(get(1, "slot_running") == 0 && !W.node[1].host.nvs_update, "and it stays");
+    type(0, "exit;", 1500);
+    data_both_ways(400, 800, 5, "data");
+}
+
+
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind },
     { "fast", s_mode<0> }, { "medium", s_mode<1> }, { "long", s_mode<2> }, { "turbo", s_mode<3> },
-    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "clocks", s_clocks }, { "serial", s_serial },
+    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> },
-    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "settings", s_settings }, { "scan", s_scan },
+    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "settings", s_settings }, { "scan", s_scan }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
     { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };
