@@ -19,6 +19,7 @@
 #include "tasks.h"
 #include "setup_tx.h"
 #include "../common/tlrs_key.h"
+#include "tx_scan.h"
 #ifdef USE_SERIAL_ESCAPE
 #include "sik_at.h"
 #endif
@@ -43,6 +44,7 @@ extern tSerialPorts Serials;
 extern tStats stats;
 extern tTxInfo txinfo;
 extern tTxTasks tasks;
+extern tTxScan scan;
 
 
 //-------------------------------------------------------
@@ -377,6 +379,7 @@ class tTxCli
     void print_log_do(void); // printed in chunks
     void get_rx_log(uint8_t page);
     void print_rx_log_do(void); // a page at a time, as the receiver sends them
+    void print_scan_do(void); // a line per pass, until a character comes or the scan ends
     void stream(void);
 
     bool is_cmd(const char* const cmd);
@@ -414,6 +417,7 @@ class tTxCli
         CLI_STATE_PRINT_LISTFREQS,
         CLI_STATE_PRINT_LOG,
         CLI_STATE_PRINT_RX_LOG,
+        CLI_STATE_PRINT_SCAN,
     } CLI_STATE_ENUM;
 
     void print_it(uint8_t _state) { state = _state; print_index = 0; }
@@ -1045,6 +1049,34 @@ void tTxCli::print_rx_log_do(void)
 }
 
 
+// scan <the first channel's kHz>+<the step>: how loud it was on each one, in dBm without the minus
+void tTxCli::print_scan_do(void)
+{
+    if (com->available()) { com->getc(); scan.Stop(); }
+    if (!scan.Running()) { putsn("  scan stopped, the link starts again"); print_it_reset(); return; }
+    if (!scan.PassDone()) return;
+
+    if (!print_index) {
+        puts("scan ");
+        puts(utoBCD_s(scan.KHz(0)));
+        putc('+');
+        puts(utoBCD_s(scan.KHz(1) - scan.KHz(0)));
+        putc(':');
+    } else if (millis32() - tlast_ms < 25) { // only as many fit into the smallest tx buffer at once
+        return;
+    }
+    tlast_ms = millis32();
+    for (uint8_t n = 0; n < 27 && print_index < scan.Num(); n++) {
+        putc(' ');
+        puts(utoBCD_s(-(int16_t)scan.Level_dbm(print_index++)));
+    }
+    if (print_index < scan.Num()) return;
+    putsn("");
+    print_index = 0;
+    scan.PassNext();
+}
+
+
 void tTxCli::get_rx_log(uint8_t page)
 {
     rx_log_wanted = page;
@@ -1076,6 +1108,7 @@ void tTxCli::print_help_do(void)
         case 14:
             putsn("  stats           -> starts streaming statistics");
             putsn("  log, log rx     -> what happened to this radio, to the receiver");
+            putsn("  scan            -> how loud it is on each channel, the link stops meanwhile");
             break;
         case 15:
             putsn("  linkkey [= hex] -> show, set (64 hex digits) or clear (none) the link key");
@@ -1150,6 +1183,9 @@ bool rx_param_changed;
         return;
     case CLI_STATE_PRINT_RX_LOG:
         print_rx_log_do();
+        return;
+    case CLI_STATE_PRINT_SCAN:
+        print_scan_do();
         return;
     }
 
@@ -1288,6 +1324,16 @@ bool rx_param_changed;
         } else
         if (is_cmd("listfreqs")) {
             print_it(CLI_STATE_PRINT_LISTFREQS);
+        } else
+        if (is_cmd("scan")) {
+            if (bind.IsInBind()) {
+                putsn("err: binding");
+            } else {
+                putsn("  scans the channels, the link stops meanwhile: -dBm by channel, for a minute");
+                putsn("  send any character to stop");
+                scan.Start();
+                print_it(CLI_STATE_PRINT_SCAN);
+            }
 
         //-- Serial escape, SiK's ATO too
 #ifdef USE_SERIAL_ESCAPE

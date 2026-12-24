@@ -675,12 +675,58 @@ static void s_serial(void) // the ground radio finds the speed of whatever is on
 }
 
 
+static void s_scan(void) // the channel scan shows where the WiFi is, and the link comes back after it
+{
+    world_init(1, 95);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
+    W.jammer = { { 0, 2427, 2447, -50, 23 * MS, 8 * MS } };
+    run_ms(1100);
+    check(has(type(0, "+++", 1500), "OK"), "+++ opens the command line");
+    std::string s = type(0, "scan;", 5000);
+    check(!get(0, "connected") && !get(1, "connected"), "the link stands still");
+
+    int passes = 0, loudest[80] = {};
+    for (size_t at = 0; (at = s.find("scan 2401000+1000:", at)) != std::string::npos; passes++) {
+        const char* p = s.c_str() + at + 18;
+        char* end;
+        int v[80], n = 0;
+        while (n < 80 && *p == ' ') { v[n++] = -strtol(p, &end, 10); p = end; }
+        at++;
+        if (n < 80) break; // it was not over yet
+        for (int i = 0; i < 80; i++) {
+            loudest[i] = (passes) ? std::max(loudest[i], v[i]) : v[i];
+        }
+    }
+    printf("       %d passes, 2411 MHz %d dBm, 2437 MHz %d dBm\n", passes, loudest[10], loudest[36]);
+    check(passes >= 8, "a pass takes about half a second");
+    bool there = true, only = true;
+    for (int i = 0; i < 80; i++) {
+        int mhz = 2401 + i;
+        if (mhz >= 2428 && mhz <= 2446 && loudest[i] < -55) there = false;
+        if ((mhz <= 2425 || mhz >= 2449) && loudest[i] > -90) only = false;
+    }
+    check(there, "it shows on every channel of the WiFi");
+    check(only, "and on no other");
+
+    check(has(type(0, "x", 500), "scan stopped"), "a character stops it");
+    check_ms(run_until_true(5000, all_up), 5000, "connected again");
+    check(has(type(0, "log;", 1500), "channel scan"), "the log tells of it");
+    type(0, "scan;", 1000);
+    run_ms(58000);
+    check(!get(0, "connected"), "left alone it goes on for a minute");
+    check_ms(run_until_true(8000, all_up), 8000, "then the link is back");
+    check(has(type(0, "v;", 1000), "Tx:"), "the command line works as before");
+    type(0, "exit;", 1500);
+    data_both_ways(400, 800, 5, "data");
+}
+
+
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind },
     { "fast", s_mode<0> }, { "medium", s_mode<1> }, { "long", s_mode<2> }, { "turbo", s_mode<3> },
     { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "clocks", s_clocks }, { "serial", s_serial },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> },
-    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "settings", s_settings },
+    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "settings", s_settings }, { "scan", s_scan },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
     { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };

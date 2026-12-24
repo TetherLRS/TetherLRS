@@ -36,6 +36,7 @@ typedef enum {
     EVENT_SERIAL_FULL, // value: ms the serial port's queue was full, what came then is lost
     EVENT_RADIO_ERROR, // value: how many
     EVENT_SERIAL_SPEED, // Tx Ser Baudrate = auto found another, value: in 100 baud
+    EVENT_SCAN, // the CLI's channel scan: the link stood still for it
 } EVENT_ENUM;
 
 typedef enum {
@@ -294,6 +295,7 @@ void event_text(char* s, const tEvent* const e)
     case EVENT_START: event_put(s, event_start_text(e->value)); break;
     case EVENT_STORED: event_put(s, "settings stored, started over with them"); break;
     case EVENT_BIND: event_put(s, "bind"); break;
+    case EVENT_SCAN: event_put(s, "channel scan, the link stopped for it"); break;
     case EVENT_LINK_UP:
     case EVENT_LINK_CHANGED: {
         char name[8] = {}; // the names may fill what they are given

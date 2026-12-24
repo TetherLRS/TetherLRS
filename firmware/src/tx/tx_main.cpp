@@ -133,6 +133,7 @@ tConfigId config_id;
 tTxInfo txinfo;
 tTxCli cli;
 tTxTasks tasks;
+tTxScan scan;
 
 
 //-------------------------------------------------------
@@ -331,6 +332,26 @@ void link_state_do(void)
 }
 
 
+// the channel scan has the radios, and the CLI prints what it finds; then the link starts again as it was
+void scan_do(void)
+{
+    if (scan.Do()) {
+        radios_idle();
+        link_init();
+        event_log.Add(EVENT_SCAN);
+    }
+    radios_forget_events();
+    cycle_due = cycle_guard = false;
+    if (serial_data_old()) sx_serial.discard();
+#ifdef USE_SERIAL_ESCAPE
+    serial_escape.Do();
+#endif
+    spare_cnt = 1;
+    spare_do();
+    if (!scan.Running()) link_restart();
+}
+
+
 void enter_system_bootloader(void)
 {
     disp.DrawBoot();
@@ -370,6 +391,7 @@ RESTARTCONTROLLER
     disp.Init();
     tasks.Init();
     config_id.Init();
+    scan.Init();
 
     spare_cnt = 0;
     cycle_sent_us = 0;
@@ -379,6 +401,12 @@ INITCONTROLLER_END
     // after a long task, like a display transfer, it is called once for each tick missed, so nothing in it may need the
     // exact time
     if (doSysTask()) systick_do();
+
+    if (scan.Running()) {
+        safe_start_do();
+        scan_do();
+        return;
+    }
 
     //-- The link
 

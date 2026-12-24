@@ -32,6 +32,7 @@ export class DemoSerialPort {
   private plusTimer?: ReturnType<typeof setTimeout>;
   private line = '';
   private statsTimer?: ReturnType<typeof setInterval>;
+  private scanTimer?: ReturnType<typeof setInterval>;
   private params: DemoParam[];
   private linkKey = false;
   private plan = { centre: 869525, span: 250, lbt: 1, dbm: 27 };
@@ -101,6 +102,7 @@ export class DemoSerialPort {
 
   async close(): Promise<void> {
     clearInterval(this.statsTimer);
+    clearInterval(this.scanTimer);
     clearTimeout(this.plusTimer);
     try {
       this.out?.close();
@@ -172,6 +174,10 @@ export class DemoSerialPort {
       clearInterval(this.statsTimer);
       this.statsTimer = undefined;
       this.putsn('  streaming stats stopped');
+      return;
+    }
+    if (this.scanTimer !== undefined) {
+      this.scanEnd();
       return;
     }
     if (ch !== '\r' && ch !== '\n' && ch !== ',' && ch !== ';') {
@@ -298,6 +304,14 @@ export class DemoSerialPort {
       this.putsn('  starts streaming stats');
       this.putsn('  send any character to stop');
       this.statsTimer = setInterval(() => this.statsLine(), 500);
+    } else if (line === 'scan') {
+      this.putsn('  scans the channels, the link stops meanwhile: -dBm by channel, for a minute');
+      this.putsn('  send any character to stop');
+      let pass = 0;
+      this.scanTimer = setInterval(() => {
+        this.scanLine(pass++);
+        if (pass === 180) this.scanEnd();
+      }, 330);
     } else if (line === 'exit' || line === 'ato') {
       this.putsn('  back to data');
       this.command = false;
@@ -306,7 +320,7 @@ export class DemoSerialPort {
     } else if (line === 'h' || line === 'help' || line === '?') {
       for (const l of ['  help, h, ?      -> this help page', '  v               -> print device and version', '  pl              -> list all parameters',
         '  p name          -> get parameter value', '  p name = value  -> set parameter value', '  pstore          -> store parameters',
-        '  log, log rx     -> what happened to this radio, to the receiver', '  listfreqs       -> lists frequencies used in fhss scheme', '  ATI5, ATSn=v... -> SiK AT commands, RT... for the receiver']) this.putsn(l);
+        '  log, log rx     -> what happened to this radio, to the receiver', '  scan            -> how loud it is on each channel, the link stops meanwhile', '  listfreqs       -> lists frequencies used in fhss scheme', '  ATI5, ATSn=v... -> SiK AT commands, RT... for the receiver']) this.putsn(l);
     } else if (/^linkkey\s*$/.test(line)) {
       this.putsn(this.linkKey ? '  link key: set' : '  link key: not set');
     } else if (/^linkkey\s*=/.test(line)) {
@@ -336,6 +350,30 @@ export class DemoSerialPort {
     } else {
       this.putsn('  invalid cmd');
     }
+  }
+
+  private scanEnd() {
+    clearInterval(this.scanTimer);
+    this.scanTimer = undefined;
+    this.putsn('  scan stopped, the link starts again');
+  }
+
+  // with RF Band 2 the bands in turn; WiFi on channels 6 and 11, something narrow at 866 MHz, on the air now and then
+  private scanLine(pass: number) {
+    const us = this.find('RF_BAND')!.value === 1;
+    const wide = this.find('RF_BAND_2')!.value !== 0 && pass % 2 === 1;
+    const [first, step, num] = wide ? [2401000, 1000, 80] : us ? [902400, 600, 43] : [863275, 525, 13];
+    const six = Math.random() < 0.8;
+    const eleven = Math.random() < 0.4;
+    const dbm = Array.from({ length: num }, (_, i) => {
+      const mhz = (first + step * i) / 1000;
+      const floor = -104 + Math.random() * 5;
+      if (six && Math.abs(mhz - 2437) <= 9) return -58 + Math.random() * 6 - Math.abs(mhz - 2437) / 3;
+      if (eleven && Math.abs(mhz - 2462) <= 9) return -76 + Math.random() * 6;
+      if (Math.abs(mhz - 866.4) < 0.3 && Math.random() < 0.5) return -78 + Math.random() * 8;
+      return floor;
+    });
+    this.putsn(`scan ${first}+${step}: ${dbm.map((v) => Math.round(-v)).join(' ')}`);
   }
 
   private printPlan() {

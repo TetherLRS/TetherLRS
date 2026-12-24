@@ -5,6 +5,7 @@ import { TX_BAUDS, TxSession } from './device/tx';
 import { RX_BAUDS, RxSession } from './device/rx';
 import type { CustomPlan, DeviceVersion, Param, ParamOptions, RxInfo } from './device/cli-parse';
 import { runLoopback, type BenchmarkOptions, type BenchmarkProgress, type BenchmarkResult } from './device/benchmark';
+import { addPass, type ScanBand } from './device/scan';
 import { resumeHistory, type History } from './link-metrics';
 import { isDesktop, rememberRx, rememberTx, type PortEntry } from './serial/ports';
 import { loadManifest, type Manifest } from './firmware/manifest';
@@ -66,6 +67,9 @@ class App {
   rxList = $state<RxInfo[]>([]); // several receivers: what the Tx knows of each slot
   bench = $state<{ running: boolean; progress?: BenchmarkProgress; result?: BenchmarkResult; error?: string }>({ running: false });
   private benchStop = false;
+  scan = $state<{ running: boolean; ending?: boolean; bands: ScanBand[]; error?: string }>({ running: false, bands: [] });
+  private scanStop = false;
+  private scanRun?: Promise<void>;
 
   firmwareBase = $state(savedSource());
   manifest = $state<Manifest | undefined>();
@@ -188,6 +192,7 @@ class App {
   async disconnect(): Promise<void> {
     clearInterval(this.keepAlive);
     this.keepAlive = undefined;
+    await this.stopScan();
     if (this.streaming) await this.stopStats();
     if (this.tx && this.link?.isOpen) {
       try {
@@ -210,6 +215,7 @@ class App {
     this.linkKeySet = undefined;
     this.customPlan = undefined;
     this.bench = { running: false };
+    this.scan = { running: false, bands: [] };
   }
 
   // the Tx was unplugged: nothing more can go to it, so everything goes back without a word to the port
@@ -232,6 +238,7 @@ class App {
     this.linkKeySet = undefined;
     this.customPlan = undefined;
     this.bench = { running: false };
+    this.scan = { running: false, bands: [] };
     this.error = `${this.entry?.label ?? 'The radio'} was unplugged.`;
   }
 
@@ -391,6 +398,38 @@ class App {
     this.benchStop = true;
   }
 
+  // the channel scan: the link stops for it, the receiver comes back a second or two after it
+  startScan(): Promise<void> {
+    this.scanRun ??= this.runScan().finally(() => (this.scanRun = undefined));
+    return this.scanRun;
+  }
+
+  stopScan(): Promise<void> {
+    this.scanStop = true;
+    return this.scanRun ?? Promise.resolve();
+  }
+
+  private async runScan(): Promise<void> {
+    this.scanStop = false;
+    this.scan = { running: true, bands: [] };
+    try {
+      await this.withoutStats(async () => {
+        if (!this.tx) return;
+        const r = await this.tx.scan((p) => (this.scan.bands = addPass(this.scan.bands, p)), () => this.scanStop);
+        if (!r.ok) this.scan.error = r.message;
+        else {
+          this.scan.ending = true; // the link is coming back
+          await sleep(2000);
+          if (this.tx) await this.refresh();
+        }
+      });
+    } catch (e) {
+      this.scan.error = e instanceof Error ? e.message : String(e);
+    }
+    this.scan.running = this.scan.ending = false;
+    if (this.tx && statsPage(this.page)) await this.startStats();
+  }
+
   async loadOptions(name: string): Promise<ParamOptions | undefined> {
     return this.exclusive(async () => {
       if (!this.tx || !this.connected || this.streaming || this.saving) return undefined;
@@ -464,8 +503,8 @@ class App {
     const c = cmd.trim();
     if (!this.tx || !c || this.streaming) return;
     const say = (...lines: string[]) => (this.terminal = [...this.terminal, ...lines].slice(-1000));
-    if (/^(exit|ato|systemboot|stats)$/i.test(c)) {
-      say(`> ${c}`, `  ${c === 'stats' ? 'use the Link page' : c === 'systemboot' ? 'use the Firmware page' : 'use Disconnect'} for this`);
+    if (/^(exit|ato|systemboot|stats|scan)$/i.test(c)) {
+      say(`> ${c}`, `  ${c === 'stats' || c === 'scan' ? 'use the Link page' : c === 'systemboot' ? 'use the Firmware page' : 'use Disconnect'} for this`);
       return;
     }
     if (c === 'pstore') {
@@ -535,7 +574,8 @@ class App {
   }
 
   private wantStats(on: boolean): Promise<void> {
-    this.statsWanted = on && !this.version?.onlyRx && !this.binding; // a receiver alone has no link to measure
+    // a receiver alone has no link to measure, and a scan has the CLI
+    this.statsWanted = on && !this.version?.onlyRx && !this.binding && !this.scan.running;
     this.statsMoving ??= (async () => {
       while (this.tx && this.streaming !== this.statsWanted) {
         if (this.statsWanted) {

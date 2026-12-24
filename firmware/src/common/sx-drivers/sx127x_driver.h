@@ -139,6 +139,11 @@ class Sx127xDriver : public tRadioChip<Sx127xDriverBase>
         *RssiSync = rssi_limited(rssi);
     }
 
+    int8_t GetRssiInst_dbm(void)
+    {
+        return rssi_limited((int16_t)((low_frequency_mode == SX1276_LOW_FREQUENCY_MODE_OFF) ? -157 : -164) + ReadRegister(SX1276_REG_RssiValue));
+    }
+
     void SetRfFrequency(uint32_t RfFrequency) { AfcSetRfFrequency(RfFrequency); }
 
     void HandleAFC(void) { AfcDo(); }

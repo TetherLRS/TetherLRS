@@ -6,12 +6,14 @@
   import LinkGraph from './LinkGraph.svelte';
   import LinkTiles from './LinkTiles.svelte';
   import BenchmarkCard from './BenchmarkCard.svelte';
+  import ScanCard from './ScanCard.svelte';
 
   // live from the moment the page opens; leaving the page gives the serial port back
   onMount(() => {
     void app.startStats();
   });
   onDestroy(() => {
+    void app.stopScan();
     if (!statsPage(app.page)) void app.stopStats(); // only when leaving for a page without them, not on a rebuild
   });
 
@@ -28,6 +30,8 @@
 
   <LinkGraph metric={current} />
 </div>
+
+<ScanCard />
 
 <BenchmarkCard />
 

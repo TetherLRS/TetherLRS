@@ -17,6 +17,7 @@ import {
   type Param,
   type ParamOptions,
 } from './cli-parse';
+import { parseScanLine, type ScanPass } from './scan';
 
 export const TX_BAUDS = [115200, 57600, 230400]; // the default first, then SiK's 57600
 const GUARD_MS = 1100; // the firmware wants 1 s of silence before and after "+++"
@@ -135,6 +136,40 @@ export class TxSession {
     const err = /err: (.*?)\r?$/m.exec(out);
     if (err) return { ok: false, message: err[1] };
     return { ok: /bind mode/.test(out) };
+  }
+
+  // the link stands still while the Tx listens to the channels, until stop() says so or its own minute is over
+  async scan(onPass: (p: ScanPass) => void, stop: () => boolean): Promise<SetResult> {
+    let pending = '';
+    let result: SetResult | undefined;
+    const off = this.link.onText((text) => {
+      const lines = (pending + text).split('\n');
+      pending = lines.pop() ?? '';
+      for (const line of lines) {
+        const pass = parseScanLine(line);
+        if (pass) onPass(pass);
+        else if (/scan stopped/.test(line)) result = { ok: true };
+        else if (/invalid cmd/.test(line)) result = { ok: false, message: 'this firmware has none, update the ground radio' };
+        else if (/err: /.test(line)) result = { ok: false, message: line.replace(/.*err: /, '').trim() };
+      }
+    });
+    try {
+      await this.link.write('scan\r');
+      let end = performance.now() + 70000;
+      let asked = false;
+      while (!result && this.link.isOpen && performance.now() < end) {
+        if (!asked && stop()) {
+          asked = true;
+          end = performance.now() + 3000;
+          await this.link.write('x'); // any character ends it
+        }
+        await sleep(50);
+      }
+      return result ?? { ok: false, message: 'the ground radio does not answer' };
+    } finally {
+      off();
+      this.link.take();
+    }
   }
 
   async exitCommandMode(): Promise<void> {
