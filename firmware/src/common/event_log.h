@@ -38,7 +38,13 @@ typedef enum {
     EVENT_SERIAL_SPEED, // Tx Ser Baudrate = auto found another, value: in 100 baud
     EVENT_SCAN, // the CLI's channel scan: the link stood still for it
     EVENT_RADIO_HUNG, // value: how often
+    EVENT_UPDATE, // a firmware that came over the link, value: EVENT_UPDATE_ENUM
 } EVENT_ENUM;
+
+typedef enum {
+    EVENT_UPDATE_GOOD = 0, // it has the link
+    EVENT_UPDATE_WENT_BACK, // it had none, or did not run
+} EVENT_UPDATE_ENUM;
 
 typedef enum {
     EVENT_START_POWER = 0,
@@ -299,6 +305,10 @@ void event_text(char* s, const tEvent* const e)
     case EVENT_STORED: event_put(s, "settings stored, started over with them"); break;
     case EVENT_BIND: event_put(s, "bind"); break;
     case EVENT_SCAN: event_put(s, "channel scan, the link stopped for it"); break;
+    case EVENT_UPDATE:
+        s = event_put(s, "update over the link: ");
+        event_put(s, (e->value == EVENT_UPDATE_GOOD) ? "the new firmware is in use" : "the new firmware had no link, back to the one before");
+        break;
     case EVENT_LINK_UP:
     case EVENT_LINK_CHANGED: {
         char name[8] = {}; // the names may fill what they are given

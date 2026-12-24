@@ -134,6 +134,7 @@ tTxInfo txinfo;
 tTxCli cli;
 tTxTasks tasks;
 tTxScan scan;
+tTxUpdate rx_update;
 
 
 //-------------------------------------------------------
@@ -402,9 +403,9 @@ INITCONTROLLER_END
     // exact time
     if (doSysTask()) systick_do();
 
-    if (scan.Running()) {
     radios_unstick();
 
+    if (scan.Running()) {
         safe_start_do();
         scan_do();
         return;

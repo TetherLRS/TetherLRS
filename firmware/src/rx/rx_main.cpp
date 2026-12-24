@@ -160,6 +160,9 @@ tRxDroneCan dronecan;
 // Link
 //-------------------------------------------------------
 
+#include "rx_update.h"
+tRxUpdate rx_update;
+
 #include "rx_link.h"
 #include "rx_connect.h"
 
@@ -261,6 +264,7 @@ void main_loop(void)
 INITCONTROLLER_ONCE
     safe_start_init();
     event_log.Start();
+    rx_update.Start();
     usb_port.InitOnce();
     stack_check_init();
 RESTARTCONTROLLER
@@ -290,11 +294,11 @@ INITCONTROLLER_END
 
     //-- The link
 
+    radios_unstick();
     link_state_do();
 
     radios_read();
     IF_SX(radio_event(ANTENNA_1));
-    radios_unstick();
     IF_SX2(radio_event(ANTENNA_2));
 
     if (doPostReceive && !radios_pending()) { // a radio's frame that is there belongs to this cycle
@@ -323,6 +327,7 @@ INITCONTROLLER_END
         msp.Do();
     }
     dronecan.Do();
+    rx_update.Do(link_state == LINK_STATE_TRANSMIT_WAIT || !connected());
 
     //-- Store parameters
 

@@ -69,6 +69,17 @@ void load_payload(bool lanes, bool one_way)
 
     if (link_restart_cnt) return; // no data into the last frames before a link restart, it would be lost
 
+    if (rx_update.On() && slot_connected(rx_selected)) { // before the data: it comes from the CLI, which waits for it
+        uint8_t* data = sender.Data(LINK_LANE_A);
+        uint8_t len = rx_update.Read(data + 1, share.Limit() - frame_layout.empty - 1);
+        if (len) {
+            data[0] = FRAME_CMD_UPDATE_RX;
+            sender.LoadCmd(lanes, 1 + len, rx_selected);
+            acked_slots = 0;
+            return;
+        }
+    }
+
     if (!connected() && !one_way) return;
 
     uint8_t data_max = ((one_way) ? share.Conf().cap : share.Limit()) - frame_layout.empty;
@@ -128,8 +139,8 @@ void prepare_frame(uint8_t antenna)
 
     stats.last_transmit_antenna = antenna;
 
-    sender.SetTries((one_way) ? 1 : link_tries(Config.Mode, Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT,
-                                               Config.RxCount > 1 || lanes, stats.FreshFrames()));
+    bool to_the_end = (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT || rx_update.On());
+    sender.SetTries((one_way) ? 1 : link_tries(Config.Mode, to_the_end, Config.RxCount > 1 || lanes, stats.FreshFrames()));
     if (!startup) load_payload(lanes, one_way);
 
     stats.FrameSent(!sender.Pending(LINK_LANE_A) || !sender.arq[LINK_LANE_A].tries);

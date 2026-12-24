@@ -46,6 +46,8 @@ extern tTxInfo txinfo;
 extern tTxTasks tasks;
 extern tTxScan scan;
 
+#include "tx_update.h"
+
 
 //-------------------------------------------------------
 // param helper routines
@@ -418,6 +420,7 @@ class tTxCli
         CLI_STATE_PRINT_LOG,
         CLI_STATE_PRINT_RX_LOG,
         CLI_STATE_PRINT_SCAN,
+        CLI_STATE_UPDATE_RX,
     } CLI_STATE_ENUM;
 
     void print_it(uint8_t _state) { state = _state; print_index = 0; }
@@ -449,6 +452,7 @@ void tTxCli::Init(void)
     com = Serials.com;
 
     initialized = (com != nullptr) ? true : false;
+    rx_update.Init(com);
 
     pos = 0;
     buf[pos] = '\0';
@@ -1109,6 +1113,7 @@ void tTxCli::print_help_do(void)
             putsn("  stats           -> starts streaming statistics");
             putsn("  log, log rx     -> what happened to this radio, to the receiver");
             putsn("  scan            -> how loud it is on each channel, the link stops meanwhile");
+            putsn("  update rx       -> for the app: a new firmware for the receiver, over the link");
             break;
         case 15:
             putsn("  linkkey [= hex] -> show, set (64 hex digits) or clear (none) the link key");
@@ -1186,6 +1191,9 @@ bool rx_param_changed;
         return;
     case CLI_STATE_PRINT_SCAN:
         print_scan_do();
+        return;
+    case CLI_STATE_UPDATE_RX:
+        if (!rx_update.Do()) { putsn("  update rx: over, nothing came for 3 s"); print_it_reset(); }
         return;
     }
 
@@ -1333,6 +1341,17 @@ bool rx_param_changed;
                 putsn("  send any character to stop");
                 scan.Start();
                 print_it(CLI_STATE_PRINT_SCAN);
+            }
+        } else
+        if (is_cmd("update rx")) {
+            if (!connected()) {
+                putsn("err: receiver not connected");
+            } else if (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF) {
+                putsn("err: not without the downlink");
+            } else {
+                putsn("  the app sends the receiver a firmware");
+                rx_update.Start();
+                print_it(CLI_STATE_UPDATE_RX);
             }
 
         //-- Serial escape, SiK's ATO too

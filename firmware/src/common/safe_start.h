@@ -10,7 +10,7 @@
 // - after SAFE_START_CNT starts in a row that ended in a hang or a crash it runs with the defaults of its serial side;
 //   what the link needs stays as stored, so the other radio still finds it
 // - on the ESP32 family an update counts as good only after SAFE_START_OK_MS of running, until then a restart goes
-//   back to the firmware before it
+//   back to the firmware before it. One that came over the link has to hear the ground radio too, rx_update.h
 //*******************************************************
 #ifndef SAFE_START_H
 #define SAFE_START_H
@@ -38,6 +38,7 @@ typedef struct {
 #if defined ESP32
 
 RTC_NOINIT_ATTR tSafeStart safe_start; // survives a reset, not a power up
+bool safe_start_hold = false; // somebody else decides whether the new firmware is good
 
 // asked by the Arduino core at start, which else calls every update good at once
 extern "C" bool verifyRollbackLater(void) { return true; }
@@ -64,12 +65,18 @@ void watchdog_refresh(void)
     esp_task_wdt_reset();
 }
 
-void safe_start_good(void)
+bool safe_start_is_new(void) // an update that does not count as good yet
 {
     esp_ota_img_states_t state;
-    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) != ESP_OK) return;
-    if (state == ESP_OTA_IMG_PENDING_VERIFY) esp_ota_mark_app_valid_cancel_rollback();
+    return (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY);
 }
+
+void safe_start_good(void)
+{
+    if (safe_start_is_new()) esp_ota_mark_app_valid_cancel_rollback();
+}
+
+void safe_start_ran(void) { if (!safe_start_hold) safe_start_good(); }
 
 #elif defined ESP8266
 
@@ -89,7 +96,7 @@ void safe_start_load(void) { ESP.rtcUserMemoryRead(SAFE_START_RTC_OFS, (uint32_t
 void safe_start_store(void) { ESP.rtcUserMemoryWrite(SAFE_START_RTC_OFS, (uint32_t*)&safe_start, sizeof(safe_start)); }
 void watchdog_init(void) {} // runs since power up, and the core feeds it between two loops
 void watchdog_refresh(void) { ESP.wdtFeed(); }
-void safe_start_good(void) {}
+void safe_start_ran(void) {}
 
 #else // STM32
 
@@ -125,7 +132,7 @@ void watchdog_tick_ms(void)
     if (watchdog_ms && ++watchdog_ms > WATCHDOG_TMO_MS) safe_start_crash();
 }
 
-void safe_start_good(void) {}
+void safe_start_ran(void) {}
 
 #endif
 
@@ -173,7 +180,7 @@ void safe_start_do(void)
     done = true;
     if (!safe_start_active()) safe_start.cnt = 0; // else it stays until the power goes: the stored setup hangs
     safe_start_store();
-    safe_start_good();
+    safe_start_ran();
 }
 
 

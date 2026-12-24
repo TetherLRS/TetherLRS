@@ -152,6 +152,10 @@ void receive_command(tFrame* const frame)
         link_log_page = data[1];
         link_task = LINK_TASK_RX_SEND_LOG;
         break;
+    case FRAME_CMD_UPDATE_RX:
+        link_task = LINK_TASK_NONE; // no data frames come meanwhile to tell that the Tx has its answer
+        rx_update.Put(data + 1, frame->data_len - 1);
+        break;
     case FRAME_CMD_SET_LINK: {
         // Mode = auto: the mode and band to restart with; the answer names them, the restart waits for the Tx to have
         // the answer; a band or mode this receiver cannot run is not taken, and the answer says none
@@ -253,6 +257,8 @@ void prepare_frame(uint8_t antenna)
     // the Tx alone hears it, whatever the number of receivers
     sender.SetTries(link_tries(Config.Mode, Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT, lanes, stats.FreshFrames()));
 
+    if (sender.arq[LINK_LANE_A].acked) rx_update.Arrived(sender.Tag(LINK_LANE_A));
+
     if (sender.Free(lanes)) {
         if (link_task == LINK_TASK_RX_SEND_RX_SETUPDATA) {
             sender.LoadCmd(lanes, pack_rxcmdframe_rxsetupdata(sender.Data(LINK_LANE_A)));
@@ -264,6 +270,13 @@ void prepare_frame(uint8_t antenna)
             uint8_t len = event_log.Page(&log, link_log_page);
             memcpy(sender.Data(LINK_LANE_A), &log, len);
             sender.LoadCmd(lanes, len);
+        } else
+        if (connected() && rx_update.StatusDue()) {
+            uint8_t* data = sender.Data(LINK_LANE_A);
+            tUpdateStatus status = rx_update.TakeStatus();
+            data[0] = FRAME_CMD_RX_UPDATE;
+            memcpy(data + 1, &status, sizeof(status));
+            sender.LoadCmd(lanes, 1 + sizeof(status), status.state);
         } else
         if (doLinkRestart) { // no data into the last frame before the link restarts, it would be lost
         } else
@@ -329,6 +342,14 @@ bool answer(uint8_t antenna)
 // The Tx's frames
 //-------------------------------------------------------
 
+void serial_heard(void) // the serial LQ: a cycle brought what was next
+{
+    if (lq_serial_counted) return;
+    lq_serial_counted = true;
+    stats.serial_data_received.Inc();
+}
+
+
 void receive_frame(tFrame* const frame, uint8_t lane)
 {
     if (frame_for_me(frame)) {
@@ -373,6 +394,7 @@ void receive_frame(tFrame* const frame, uint8_t lane)
 
     if (is_cmd) {
         if (is_new) receive_command(frame);
+        if (is_new && frame_data(frame)[0] == FRAME_CMD_UPDATE_RX) serial_heard();
         return;
     }
 
@@ -393,10 +415,7 @@ void receive_frame(tFrame* const frame, uint8_t lane)
         }
         stats.bytes_received.Add(frame->data_len);
     }
-    if ((is_new || frame->tx.kind == FRAME_KIND_EMPTY) && !lq_serial_counted) {
-        stats.serial_data_received.Inc();
-        lq_serial_counted = true;
-    }
+    if (is_new || frame->tx.kind == FRAME_KIND_EMPTY) serial_heard();
 }
 
 

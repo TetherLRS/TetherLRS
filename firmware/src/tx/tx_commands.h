@@ -193,6 +193,10 @@ void receive_command_answer(tFrame* const frame, uint8_t slot)
         if (link_task == LINK_TASK_TX_GET_RX_LOG && rx_log_here) link_task_reset();
         return;
     }
+    if (data[0] == FRAME_CMD_RX_UPDATE && slot == rx_selected) {
+        rx_update.Write(data + 1, frame->data_len - 1);
+        return;
+    }
     if (data[0] != FRAME_CMD_RX_SETUPDATA) return;
 
     rxslot[slot].setup_known = true;

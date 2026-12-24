@@ -214,10 +214,12 @@ typedef struct
 // CMD_SET_RX_PARAMS              tTxCmdFrameRxParams      -> the Rx answers with RX_SETUPDATA
 // CMD_STORE_RX_PARAMS            only 1 cmd byte          -> no response, rx reboots
 // CMD_GET_RX_LOG                 1 cmd byte + the page    -> the Rx answers with RX_LOG
+// CMD_UPDATE_RX                  1 cmd byte + bytes of the tool's frames, update_frames.h -> RX_UPDATE for each whole one
 // Rx -> Tx
 // CMD_RX_SETUPDATA               tRxCmdFrameRxSetupData
 // CMD_RX_HELLO                   1 cmd byte + the 8 byte random the next STARTUP has to name
 // CMD_RX_LOG                     tRxCmdFrameRxLog
+// CMD_RX_UPDATE                  1 cmd byte + tUpdateStatus
 
 typedef enum {
     FRAME_CMD_NONE = 0,
@@ -234,6 +236,8 @@ typedef enum {
     FRAME_CMD_RX_HELLO,                 // rx -> tx, the random the next STARTUP has to name, so an old one is worth nothing
     FRAME_CMD_GET_RX_LOG,               // tx -> rx, ask for a page of its event log
     FRAME_CMD_RX_LOG,                   // rx -> tx, that page
+    FRAME_CMD_UPDATE_RX,                // tx -> rx, some of a new firmware for it
+    FRAME_CMD_RX_UPDATE,                // rx -> tx, how far that is
 } FRAME_CMD_ENUM;
 
 
