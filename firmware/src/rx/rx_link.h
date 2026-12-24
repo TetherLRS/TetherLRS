@@ -44,6 +44,7 @@ bool bond_single_rx; // bonded radios: the Tx's last frame said one frame goes o
 // what the cycle brought, taken as it came
 uint8_t lanes_heard; // a bit per lane that had a frame of the Tx
 uint8_t heard_len; // of that, 0: none
+uint8_t radios_missed; // a bit per radio: its channel brought nothing in the last cycle
 bool in_step; // it was of the cycle this end was in
 bool lq_serial_counted; // once a cycle, bonded lanes bring two frames
 
@@ -157,6 +158,9 @@ void receive_command(tFrame* const frame)
     case FRAME_CMD_STORE_RX_PARAMS:
         doParamsStore = true;
         return;
+    case FRAME_CMD_SET_CHANNELS:
+        fhss.Swap((tFhssSwap*)(data + 1), (frame->data_len - 1) / sizeof(tFhssSwap));
+        return;
     }
 
     if (!for_me) return;
@@ -235,8 +239,9 @@ void set_transmit_status(tFrame* const frame, uint8_t antenna)
     frame->rx.antenna = stats.last_antenna;
     frame->rx.transmit_antenna = antenna;
     frame->rx.rssi_u7 = rssi_u7_from_i8(stats.GetLastRssi());
-    frame->rx.LQ_link = stats.GetLQ_link();
-    frame->rx.LQ_serial = stats.GetLQ_serial();
+    frame->rx.LQ_link_u6 = lq_to_u6(stats.GetLQ_link());
+    frame->rx.LQ_serial_u6 = lq_to_u6(stats.GetLQ_serial());
+    frame->rx.missed = radios_missed;
     frame->rx.power_code = rfpower.Code();
     frame->rx.queued = 0;
 

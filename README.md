@@ -23,6 +23,8 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
   one way only it gets up to twice the speed, with data both ways half each.
 - **Encryption** (off from the factory): what somebody records, forges or sends again is worth nothing, and the channels
   are drawn with the key, so that nobody else can foresee where the next frame goes.
+- **Channels that are taken are left**: where a WiFi, a video link or a jammer sits, the link finds out by itself and
+  goes on other channels of the band, within seconds.
 - **Two radios, two lanes**: boards with two radios on both ends (true diversity receivers, Gemini modules) run two
   lanes for twice the data, and fall back to the same frame on both while a channel is poor; dual band boards send
   every frame on both bands.

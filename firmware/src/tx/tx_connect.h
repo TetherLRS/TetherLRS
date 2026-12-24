@@ -34,6 +34,7 @@ void link_init(void)
     crypto.SetTransmitKey(Config.SessionRandom);
     fhss.Init(&Config.Fhss, &Config.Fhss2, crypto.HopKey());
     if (crypto.PrivacyLevel()) fhss.SetCycle(setup_new_random()); // from anywhere: the last session does not tell this one's channels
+    channel_watch.Init(&fhss, 1 + Config.Fhss.FrequencyBand + (Config.Fhss2.FrequencyBand << 4));
     rfpower.Init();
     regulatory.Init();
     radios_tune();
@@ -134,6 +135,7 @@ void slot_connect_heard(uint8_t slot)
     rs->connect_state = CONNECT_STATE_CONNECTED;
     rs->connected_once = true;
     connected_once = true;
+    channel_watch.Tell();
     if (!bind.IsInBind()) event_log.LinkUp(Config.Mode, Config.FrequencyBand, slot);
     // its setup, when not known, is asked for by link_task_pick()
 }
@@ -240,6 +242,7 @@ void link_update_1hz(void)
     for (uint8_t s = 0; s < link_frames(); s++) { rxslot[s].lq.Update1Hz(); rxslot[s].lq_serial.Update1Hz(); }
     if (!bind.IsInBind()) history_update_1hz();
     bond_update_1hz();
+    channel_watch_due = true;
     mode_auto_update_1hz();
 
     if (Setup.Tx[Config.ConfigId].Buzzer == BUZZER_RX_LQ && connected_once) buzzer.BeepLQ(stats.GetReceivedLQ_link());
@@ -290,6 +293,7 @@ void link_cycle(void)
     radios_idle();
 
     bool any_heard = cycle_receive();
+    channels_update();
     antennas_update(any_heard);
     link_history.Cycle(any_heard, Config.frame_rate_ms);
 

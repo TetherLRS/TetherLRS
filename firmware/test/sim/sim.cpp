@@ -596,6 +596,95 @@ static void s_wifi(void) // three access points beside the ground radio, on the 
 }
 
 
+// channels of a node inside a span, and whether both ends have the same ones
+static int channels_in(int n, int mhz1, int mhz2)
+{
+    int num = 0;
+    for (int i = 0; i < get(n, "channels"); i++) if (get(n, "channel_khz", i) >= mhz1 * 1000 && get(n, "channel_khz", i) <= mhz2 * 1000) num++;
+    return num;
+}
+
+
+static bool channels_alike(void)
+{
+    for (int i = 0; i < get(0, "channels"); i++) if (get(0, "channel_khz", i) != get(1, "channel_khz", i)) return false;
+    return true;
+}
+
+
+static int lq_worst(int seconds) // of both ends, as each counts what it hears
+{
+    int lq = 100;
+    for (int s = 0; s < seconds; s++) { run_ms(1000); lq = std::min(lq, std::min(get(0, "slot_lq"), get(1, "lq"))); }
+    return lq;
+}
+
+
+// somebody sends all the time on a part of the band: these channels are given up for others. WHERE: 0 beside both ends,
+// 1 beside the receiver
+template <int SCHEME, int WHERE> static void s_disturbed(void)
+{
+    world_init(1, 80 + SCHEME * 2 + WHERE);
+    tSettings settings = { { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Privacy", (WHERE) ? "light" : "off" } };
+    if (SCHEME) settings.push_back({ "Radio Scheme", (SCHEME == 1) ? "dual bonded" : "dual redund" });
+    bind_all(settings);
+    int mhz1 = 2402, mhz2 = 2422;
+    set_path(105);
+    run_ms(3000);
+    int lq0 = lq_worst(5), in = channels_in(0, mhz1, mhz2);
+    W.jammer = { { (WHERE) ? 1 : -1, mhz1 - 0.4, mhz2 + 0.4, -65, 1000 * MS, 1000 * MS } };
+    int lq1 = lq_worst(4);
+    int ms = run_until_true(40000, [&] { return !channels_in(0, mhz1, mhz2) && channels_alike(); });
+    check_ms(ms, 40000, "none of the disturbed channels is in use any more");
+    run_ms(2000);
+    int lq2 = lq_worst(10);
+    printf("       LQ at least %d, with %d of %d channels disturbed %d, then %d; %d places changed\n", lq0, in, get(0, "channels"), lq1, lq2, get(0, "swapped"));
+    check(in > 0 && lq2 >= lq0 - 6, "the link is as good as before");
+    data_both_ways(100, 200, 5, "data");
+
+    int swapped = get(0, "swapped");
+    set_path(125); // the frames are lost now and then on all of them
+    set_loss(0.35);
+    run_ms(20000);
+    check(get(0, "swapped") <= swapped + 1, "a poor link changes nothing");
+    set_loss(0);
+    set_path(105);
+    run_until_true(20000, all_up);
+
+    for (int n = 1; n >= 0; n--) {
+        power_off(n);
+        run_ms(500);
+        power_on(n);
+        check_ms(run_until_true(15000, all_up), 15000, (n) ? "the receiver restarted, connected" : "the ground radio restarted, connected");
+        ms = run_until_true(40000, [&] { return !channels_in(0, mhz1, mhz2) && channels_alike(); });
+        check_ms(ms, 40000, "both have the same channels, none of them disturbed");
+    }
+}
+
+
+static void s_disturbed2(void) // beside one of two receivers
+{
+    world_init(2, 95);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", "2" }, { "Privacy", "strong" } });
+    set_path(105);
+    W.jammer = { { 2, 2439.6, 2462.4, -65, 1000 * MS, 1000 * MS } };
+    int in = channels_in(0, 2440, 2462);
+    int ms = run_until_true(60000, [&] { return !channels_in(0, 2440, 2462) && !channels_in(1, 2440, 2462) && !channels_in(2, 2440, 2462) && channels_alike(); });
+    check_ms(ms, 60000, "none of the disturbed channels is in use any more");
+    run_ms(3000);
+    int lq = 100;
+    for (int s = 0; s < 10; s++) { run_ms(1000); lq = std::min(lq, std::min(get(0, "slot_lq", 0), std::min(get(0, "slot_lq", 1), get(2, "lq")))); }
+    printf("       %d of them, LQ at least %d\n", in, lq);
+    check(in > 0 && lq >= 95, "the link is as good as before");
+    data_both_ways(100, 200, 5, "data");
+    power_off(1);
+    run_ms(5000);
+    power_on(1);
+    check_ms(run_until_true(20000, all_up), 20000, "the other one went and came back");
+    check_ms(run_until_true(5000, [&] { return !channels_in(1, 2440, 2462) && channels_alike(); }), 5000, "it has the channels of the others");
+}
+
+
 static void s_europe(void) // listen before talk: frames are held back, none is lost
 {
     world_init(1, 73);
@@ -1291,7 +1380,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "fast", s_mode<0> }, { "medium", s_mode<1> }, { "long", s_mode<2> }, { "turbo", s_mode<3> },
     { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
-    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
+    { "auto", s_auto }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "wifi", s_wifi }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
     { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };

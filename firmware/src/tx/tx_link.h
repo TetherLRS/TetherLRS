@@ -37,6 +37,7 @@ uint8_t lq_serial_counted; // a bit per receiver
 bool frame_ready; // the cycle's frame is made
 bool frame_loaded; // and in the radio
 
+uint32_t cycle_sent_us; // the air time of this cycle's frame, 0: it was held back
 bool sent_marked; // this cycle's frame is out
 uint16_t sent_mark_us; // since then
 
@@ -67,6 +68,14 @@ void load_payload(bool lanes, bool one_way)
     }
 
     if (link_restart_cnt) return; // no data into the last frames before a link restart, it would be lost
+
+    if (connected() && !one_way && channel_watch.Due()) {
+        uint8_t* data = sender.Data(LINK_LANE_A);
+        data[0] = FRAME_CMD_SET_CHANNELS;
+        sender.LoadCmd(lanes, 1 + channel_watch.Pack(data + 1), status_slot | LINK_HDR_TX_ALL);
+        acked_slots = 0;
+        return;
+    }
 
     if (rx_update.On() && slot_connected(rx_selected)) { // before the data: it comes from the CLI, which waits for it
         uint8_t* data = sender.Data(LINK_LANE_A);
@@ -247,15 +256,16 @@ void receive_frame(uint8_t slot, tFrame* const frame)
     }
 
     rs = &rxslot[rx];
+    rs->missed = frame->rx.missed;
     rs->received_rssi = rssi_i8_from_u7(frame->rx.rssi_u7);
-    rs->received_LQ_serial = frame->rx.LQ_serial;
+    rs->received_LQ_serial = lq_from_u6(frame->rx.LQ_serial_u6);
     if (rx == rx_selected) {
         stats.received_antenna = frame->rx.antenna;
         stats.received_transmit_antenna = frame->rx.transmit_antenna;
         stats.received_rssi = rs->received_rssi;
-        stats.received_LQ_link = frame->rx.LQ_link;
+        stats.received_LQ_link = lq_from_u6(frame->rx.LQ_link_u6);
         stats.received_power_code = frame->rx.power_code;
-        stats.received_LQ_serial = frame->rx.LQ_serial;
+        stats.received_LQ_serial = rs->received_LQ_serial;
     }
 
     bool is_cmd = (frame->rx.kind == FRAME_KIND_CMD);
@@ -371,6 +381,33 @@ void answers_update(void)
         if (!(acked_slots & (1 << s))) all_have_it = false;
     }
     sender.Answer(LINK_LANE_A, all_have_it);
+}
+
+
+// what the cycle tells of its channels, both ways
+void channels_update(void)
+{
+    if (link_one_way() || bind.IsInBind()) return;
+
+    if (connected() && cycle_sent_us) {
+        bool both = fhss.TwoChannels();
+        for (uint8_t a = 0; a < ((both) ? 2 : 1); a++) {
+            bool ok = !both || Config.RxCount > 1 || link_rx_status[a] == RX_STATUS_VALID;
+            if (Config.Bonded) {
+                ok = ok && (rxslot[0].heard || rxslot[1].heard) && !(rxslot[0].missed & (1 << a));
+            } else {
+                for (uint8_t s = 0; s < Config.RxCount; s++) {
+                    if (slot_connected(s) && (!rxslot[s].heard || (rxslot[s].missed & (1 << a)))) ok = false;
+                }
+            }
+            channel_watch.Cycle(fhss.List(a), fhss.CurrChannel(a), ok);
+        }
+    }
+
+    tArqSender* arq = &sender.arq[LINK_LANE_A];
+    if (arq->acked && sender.Kind(LINK_LANE_A) == FRAME_KIND_CMD && sender.Data(LINK_LANE_A)[0] == FRAME_CMD_SET_CHANNELS) {
+        event_log.ChannelsChanged(channel_watch.Taken());
+    }
 }
 
 

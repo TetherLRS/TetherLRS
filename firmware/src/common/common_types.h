@@ -133,6 +133,9 @@ typedef enum : int8_t {
 
 uint8_t rssi_u7_from_i8(int8_t rssi_i8);
 int8_t rssi_i8_from_u7(uint8_t rssi_u7);
+
+uint8_t lq_to_u6(uint8_t lq);
+uint8_t lq_from_u6(uint8_t lq_u6);
 uint8_t rssi_i8_to_ap(int8_t rssi_i8);
 uint8_t rssi_i8_to_mavradio(int8_t rssi_i8, bool connected);
 

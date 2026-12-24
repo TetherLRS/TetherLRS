@@ -10,6 +10,8 @@
 // The cycles of a link are numbered, and a cycle's number tells its channel. A round goes once through the sequence's
 // channels. Without a privacy level every round is the same and its place is told in each frame. With one the link's key
 // picks the channels and shuffles them anew for every round: who does not have the key cannot tell the next channel.
+// The Tx puts others in the place of channels that are disturbed, tx/channel_watch.h, and tells the receivers. At most
+// half of them, so that two ends that do not agree on them still find each other.
 //*******************************************************
 #ifndef FHSS_H
 #define FHSS_H
@@ -25,6 +27,13 @@
 
 #define FHSS_MAX_NUM            32 // in a sequence
 #define FHSS_CHANNELS_MAX       80 // in a band
+
+#ifdef USE_SX2
+  #define FHSS_LISTS            2 // of channels: a band each
+#else
+  #define FHSS_LISTS            1
+#endif
+#define FHSS_SWAPS_MAX          (FHSS_LISTS * 12) // half of the most channels a list with spare ones has
 
 
 //-------------------------------------------------------
@@ -110,6 +119,16 @@ uint8_t fhss_num(uint8_t band, uint8_t plan, uint8_t mode)
 }
 
 
+// another channel in a place of a list, as the command to the receivers has it
+PACKED(
+typedef struct
+{
+    uint8_t place : 7;
+    uint8_t list : 1;
+    uint8_t ch;
+}) tFhssSwap;
+
+
 //-------------------------------------------------------
 // Sequence of one radio
 //-------------------------------------------------------
@@ -118,8 +137,9 @@ class tFhssSequence
 {
   public:
     // key: 32 bytes, or nullptr; which: of the link's sequences, two bands do not go alike
-    void Init(const tFhssGlobalConfig* const c, const uint8_t* const _key = nullptr, uint8_t _which = 0)
+    void Init(const tFhssGlobalConfig* const _c, const uint8_t* const _key = nullptr, uint8_t _which = 0)
     {
+        c = _c;
         key = _key;
         which = _which;
         // the EU wants a pause between two frames on one channel: there a channel stays in its third of the round
@@ -131,7 +151,7 @@ class tFhssSequence
         uint8_t pool[FHSS_CHANNELS_MAX]; // the channels not picked yet
         uint8_t left = 0;
         for (uint8_t ch = 0; ch < channels->num; ch++) {
-            if (may_use(c, ch)) pool[left++] = ch;
+            if (MayUse(ch)) pool[left++] = ch;
         }
 
         cnt = (c->Num < left) ? c->Num : left;
@@ -149,6 +169,11 @@ class tFhssSequence
         shuffled = false;
     }
 
+    // its own channels, without the swaps
+    void Restore(void) { Init(c, key, which); }
+
+    void Swap(uint8_t i, uint8_t ch) { if (i < cnt && MayUse(ch)) ch_list[i] = ch; }
+
     // what the i-th cycle of a round uses
     uint8_t At(uint32_t _round, uint8_t i)
     {
@@ -159,6 +184,23 @@ class tFhssSequence
     uint8_t Cnt(void) const { return cnt; }
     uint8_t Channel(uint8_t i) const { return ch_list[i]; }
     uint32_t KHz(uint8_t i) const { return channels->khz(ch_list[i]); }
+    uint8_t BandCnt(void) const { return channels->num; }
+
+    bool MayUse(uint8_t ch) const
+    {
+        if (ch >= channels->num) return false;
+        if (c->Plan != FHSS_PLAN_DEFAULT) return true;
+        if (ch == fhss_band[c->FrequencyBand].bind_channel) return false;
+        // Ortho: a third of the channels each, for links side by side, in the bands with enough of them
+        if (c->Ortho >= ORTHO_1_3 && c->Ortho <= ORTHO_3_3 && channels->num >= 30 && (ch % 3) != c->Ortho - ORTHO_1_3) return false;
+        if (c->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ && c->Except != EXCEPT_NONE) { // a WiFi channel, 22 MHz wide
+            uint32_t wifi_khz = (c->Except == EXCEPT_2P4_GHZ_WIFIBAND_1) ? 2412000 : (c->Except == EXCEPT_2P4_GHZ_WIFIBAND_6) ? 2437000 :
+                                (c->Except == EXCEPT_2P4_GHZ_WIFIBAND_11) ? 2462000 : 2472000;
+            uint32_t khz = channels->khz(ch);
+            if (khz + 11000 >= wifi_khz && khz <= wifi_khz + 11000) return false;
+        }
+        return true;
+    }
 
   private:
     const uint8_t* key_stream(uint32_t n)
@@ -186,21 +228,6 @@ class tFhssSequence
 
     static bool beside(uint8_t a, uint8_t b) { return (a <= b + 1 && b <= a + 1); }
 
-    bool may_use(const tFhssGlobalConfig* const c, uint8_t ch)
-    {
-        if (c->Plan != FHSS_PLAN_DEFAULT) return true;
-        if (ch == fhss_band[c->FrequencyBand].bind_channel) return false;
-        // Ortho: a third of the channels each, for links side by side, in the bands with enough of them
-        if (c->Ortho >= ORTHO_1_3 && c->Ortho <= ORTHO_3_3 && channels->num >= 30 && (ch % 3) != c->Ortho - ORTHO_1_3) return false;
-        if (c->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ && c->Except != EXCEPT_NONE) { // a WiFi channel, 22 MHz wide
-            uint32_t wifi_khz = (c->Except == EXCEPT_2P4_GHZ_WIFIBAND_1) ? 2412000 : (c->Except == EXCEPT_2P4_GHZ_WIFIBAND_6) ? 2437000 :
-                                (c->Except == EXCEPT_2P4_GHZ_WIFIBAND_11) ? 2462000 : 2472000;
-            uint32_t khz = channels->khz(ch);
-            if (khz + 11000 >= wifi_khz && khz <= wifi_khz + 11000) return false;
-        }
-        return true;
-    }
-
     // linear congruential generator, Microsoft Visual C's: 0 ... 0x7FFF
     static uint16_t prng(uint32_t* const seed)
     {
@@ -208,6 +235,7 @@ class tFhssSequence
         return *seed >> 16;
     }
 
+    const tFhssGlobalConfig* c;
     const tFhssChannels* channels;
     uint8_t ch_list[FHSS_MAX_NUM];
     uint8_t cnt;
@@ -236,9 +264,11 @@ class tFhss
         sequence[ANTENNA_1].Init(c, key);
         round_len = Cnt(ANTENNA_1);
         keyed = (key != nullptr);
+        lists = 1;
 #ifdef USE_SX2
         one_band = (c2->FrequencyBand == c->FrequencyBand);
         sequence[ANTENNA_2].Init(c2, key, (one_band) ? 0 : 1);
+        if (!one_band) lists = 2;
         offset = (c2->Offset) ? Cnt(ANTENNA_1) / 2 : 0; // of the hops in use, which can be fewer than Num
         while (round_len < Cnt(ANTENNA_2)) round_len += Cnt(ANTENNA_1); // one number tells both places
 #endif
@@ -280,6 +310,33 @@ class tFhss
         return right;
     }
 
+    //-- other channels in the place of disturbed ones, from the next cycle on: this one's answer goes where its frame came
+
+    void Swap(const tFhssSwap* const swap, uint8_t num)
+    {
+        for (uint8_t a = 0; a < SEQUENCES; a++) {
+            sequence[a].Restore();
+            for (uint8_t n = 0; n < num; n++) if (swap[n].list == a || lists == 1) sequence[a].Swap(swap[n].place, swap[n].ch);
+        }
+    }
+
+    // the two radios are on one band's channels, or each has its own list
+    uint8_t Lists(void) const { return lists; }
+    uint8_t List(uint8_t antenna) const { return (lists > 1) ? antenna : 0; }
+
+    // whether they are on two channels at a time
+    bool TwoChannels(void) const
+    {
+#ifdef USE_SX2
+        return !one_band || offset;
+#else
+        return false;
+#endif
+    }
+
+    uint8_t BandCnt(uint8_t list) { return of(list).BandCnt(); }
+    bool MayUse(uint8_t list, uint8_t ch) { return of(list).MayUse(ch); }
+
     // whether a radio would hear a frame of that cycle where it listens now
     bool Fits(uint8_t antenna, uint32_t _cycle)
     {
@@ -302,10 +359,15 @@ class tFhss
             return fhss_band[band].channels.khz(fhss_band[band].bind_channel);
         }
         if (waiting) return KHz(antenna, trail(antenna, wait_i));
-        return KHz(antenna, CurrI(antenna));
+        return curr_khz[(SEQUENCES > 1) ? antenna : ANTENNA_1];
     }
 
-    uint8_t CurrI(uint8_t antenna) const { return curr_i[(SEQUENCES > 1) ? antenna : ANTENNA_1]; }
+    uint8_t CurrChannel(uint8_t antenna) // of the band, before a swap
+    {
+        uint8_t a = (SEQUENCES > 1) ? antenna : ANTENNA_1;
+        return Channel(a, curr_i[a]);
+    }
+
     uint8_t Cnt(uint8_t antenna) { return of(antenna).Cnt(); }
     uint8_t Channel(uint8_t antenna, uint8_t i) { return of(antenna).Channel(i); }
     uint32_t KHz(uint8_t antenna, uint8_t i) { return of(antenna).KHz(i); }
@@ -358,7 +420,10 @@ class tFhss
 
     void update(void)
     {
-        for (uint8_t a = 0; a < SEQUENCES; a++) curr_i[a] = at(a, cycle);
+        for (uint8_t a = 0; a < SEQUENCES; a++) {
+            curr_i[a] = at(a, cycle);
+            curr_khz[a] = KHz(a, curr_i[a]);
+        }
     }
 
     // with a radio per band each binds in its own
@@ -378,6 +443,8 @@ class tFhss
     uint32_t cycle;
     uint8_t round_len; // cycles after which the places come again
     uint8_t curr_i[SEQUENCES];
+    uint32_t curr_khz[SEQUENCES];
+    uint8_t lists;
     bool waiting;
     uint8_t wait_i;
     bool is_in_binding;

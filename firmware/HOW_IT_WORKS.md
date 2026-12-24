@@ -154,6 +154,14 @@ With Privacy on the key draws the channels, and a new order of them for every ro
 cannot know where the next frame goes, not even after listening for hours. In the EU below 1 GHz a channel stays in its
 third of the round, so that it rests as long as the rules want.
 
+Channels that somebody else is on are given up for others (`tx/channel_watch.h`). Each answer says whether the Tx's frame
+of that cycle arrived, so the ground radio knows for every channel how much gets lost, both ways. One that loses more than
+half of its frames while others are good gets a spare channel in its place, as far as possible from the bad ones. The
+receivers are told with a command, and the ground radio changes when they have acked it. No step of this has to be exact:
+where the two ends differ for a while the channel was bad anyway, and at most half of the places ever change, so two ends
+that know nothing of each other still meet. A signal that is weak loses frames on all channels, and nothing changes. There
+is nothing to spare in the EU's plans below 1 GHz, at 433 MHz, in India and in a plan of one's own.
+
 ## The log
 
 Each radio keeps its last 30 events (`common/event_log.h`): starts and why, links up and lost, changes of mode, a serial

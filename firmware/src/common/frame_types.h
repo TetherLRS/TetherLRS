@@ -68,8 +68,7 @@ typedef struct
     uint32_t antenna : 1;
     uint32_t transmit_antenna : 1;
     uint32_t rssi_u7 : 7;
-    uint32_t LQ_serial : 7;
-    uint32_t : 7;
+    uint32_t : 14;
     uint32_t : 8;
 }) tFrameStatus; // 5 bytes, what both ends' frames have in common
 
@@ -102,8 +101,9 @@ typedef struct
     uint32_t antenna : 1;
     uint32_t transmit_antenna : 1;
     uint32_t rssi_u7 : 7;
-    uint32_t LQ_serial : 7;
-    uint32_t LQ_link : 7; // the Rx's link LQ, what the world gets to see
+    uint32_t LQ_serial_u6 : 6;
+    uint32_t LQ_link_u6 : 6; // the Rx's link LQ, what the world gets to see
+    uint32_t missed : 2; // a bit per radio: nothing of the Tx came on its channel this cycle
     uint32_t power_code : 3; // the Rx's power index + 1, 0 = not known
     uint32_t queued : 5; // what the Rx still has to send, in FRAME_QUEUED_UNIT bytes; in an empty frame what did not fit
 }) tRxFrameStatus; // 5 bytes
@@ -215,6 +215,7 @@ typedef struct
 // CMD_SET_RX_PARAMS              tTxCmdFrameRxParams      -> the Rx answers with RX_SETUPDATA
 // CMD_STORE_RX_PARAMS            only 1 cmd byte          -> no response, rx reboots
 // CMD_GET_RX_LOG                 1 cmd byte + the page    -> the Rx answers with RX_LOG
+// CMD_SET_CHANNELS               1 cmd byte + tFhssSwap each -> no response, its ack is enough
 // CMD_UPDATE_RX                  1 cmd byte + bytes of the tool's frames, update_frames.h -> RX_UPDATE for each whole one
 // Rx -> Tx
 // CMD_RX_SETUPDATA               tRxCmdFrameRxSetupData
@@ -239,6 +240,7 @@ typedef enum {
     FRAME_CMD_RX_LOG,                   // rx -> tx, that page
     FRAME_CMD_UPDATE_RX,                // tx -> rx, some of a new firmware for it
     FRAME_CMD_RX_UPDATE,                // rx -> tx, how far that is
+    FRAME_CMD_SET_CHANNELS,             // tx -> rx, the channels in the place of disturbed ones, all there are
 } FRAME_CMD_ENUM;
 
 

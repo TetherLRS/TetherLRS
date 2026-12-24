@@ -1023,7 +1023,9 @@ void tTxCli::print_frequencies_do(void)
         puts(u8toBCD_s(fhss.Channel(antenna, i)));
         puts("  f: ");
         puts(utoBCD_s(fhss.KHz(antenna, i)));
-        putsn(" kHz");
+        puts(" kHz  ");
+        puts(u8toBCD_s(channel_watch.Quality(fhss.List(antenna), fhss.Channel(antenna, i))));
+        putsn((channel_watch.Swapped(fhss.List(antenna), i)) ? " %, in place of a disturbed one" : " %");
 
         print_index++;
     }

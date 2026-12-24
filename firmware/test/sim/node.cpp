@@ -693,6 +693,8 @@ static int node_get(const char* what, int i)
 {
     if (!strcmp(what, "connected")) return connected();
     if (!strcmp(what, "next_khz")) { tFhss f = fhss; f.HopToNext(); return f.CurrKHz(i); } // no radio outside knows it, an attacker of the tests does
+    if (!strcmp(what, "channels")) return fhss.Cnt(ANTENNA_1);
+    if (!strcmp(what, "channel_khz")) return fhss.KHz(ANTENNA_1, i);
     if (!strcmp(what, "bind")) return bind.IsInBind();
     if (!strcmp(what, "mode")) return Config.Mode;
     if (!strcmp(what, "band")) return Config.FrequencyBand;
@@ -715,6 +717,7 @@ static int node_get(const char* what, int i)
 #ifdef SIM_TX
     if (!strcmp(what, "baud")) return Serials.baud;
     if (!strcmp(what, "slot")) return slot_connected(i);
+    if (!strcmp(what, "swapped")) { int n = 0; for (int k = 0; k < fhss.Cnt(ANTENNA_1); k++) n += channel_watch.Swapped(0, k); return n; }
     if (!strcmp(what, "turn_min")) return cycle_times.turn_min_us;
     if (!strcmp(what, "turn_max")) return cycle_times.turn_max_us;
     if (!strcmp(what, "slot_lq")) return rxslot[i].lq.GetLQ();

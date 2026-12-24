@@ -36,6 +36,11 @@ int8_t rssi_i8_from_u7(uint8_t rssi_u7)
 }
 
 
+// 0 ... 100 in 6 bits: 0, 1 and 100 stay what they say, no link, a poor one, the best
+uint8_t lq_to_u6(uint8_t lq) { return (lq * 63 + 50) / 100; }
+uint8_t lq_from_u6(uint8_t lq_u6) { return (lq_u6 * 100 + 31) / 63; }
+
+
 // -120 ... -50 dBm -> 0 ... 254, as ArduPilot has it for CRSF: it scales 0 ... 254 to 0.0 ... 1.0, 255 gets 0.0
 uint8_t rssi_i8_to_ap(int8_t rssi_i8)
 {

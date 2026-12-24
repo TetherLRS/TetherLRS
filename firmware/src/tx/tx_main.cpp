@@ -123,6 +123,9 @@
 #include "info.h"
 #include "cycle_times.h"
 tCycleTimes cycle_times;
+#include "channel_watch.h"
+tChannelWatch channel_watch;
+bool channel_watch_due; // a second is over
 
 #include "cli.h"
 
@@ -207,6 +210,11 @@ void spare_do(void)
 {
     if (!spare_cnt || --spare_cnt) return;
 
+    if (channel_watch_due) {
+        channel_watch_due = false;
+        channel_watch.Update1Hz(micros16());
+    }
+
     cli.Do();
     // a silent receiver may be there, and a scan listens
     link_history.Do(Setup.Tx[Config.ConfigId].Downlink != TX_DOWNLINK_OFF && !scan.Running());
@@ -276,9 +284,6 @@ void init_hw(void)
 //*******************************************************
 // MAIN routine
 //*******************************************************
-
-uint32_t cycle_sent_us; // the air time of this cycle's frame, 0: it was held back
-
 
 void systick_do(void)
 {

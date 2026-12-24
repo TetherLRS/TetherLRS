@@ -25,6 +25,7 @@ typedef struct {
     bool single;
     bool blocked; // it has a payload that did not fit
     uint8_t queued; // what it has to send, bytes
+    uint8_t missed; // a bit per radio of its: nothing came on that channel this cycle
     int8_t received_rssi; // what it reports of the Tx's frames: Dyn Power serves the weakest
     uint8_t received_LQ_serial;
     uint64_t hello; // the random it wants to see in the next STARTUP

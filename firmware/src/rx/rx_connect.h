@@ -139,6 +139,14 @@ bool cycle_receive(void)
         if (!(lanes_heard & (1 << lane)) && !bind.IsInBind()) receive_none(lane);
     }
 
+    radios_missed = 0;
+    if (!fhss.TwoChannels()) {
+        if (!lanes_heard) radios_missed = 0x03;
+    } else {
+        if (link_rx_status[ANTENNA_1] != RX_STATUS_VALID) radios_missed |= 0x01;
+        if (link_rx_status[ANTENNA_2] != RX_STATUS_VALID) radios_missed |= 0x02;
+    }
+
     if (link_rx_status[ANTENNA_1] > RX_STATUS_NONE || link_rx_status[ANTENNA_2] > RX_STATUS_NONE) stats.last_antenna = receive_antenna();
     if (heard_len) share.Heard(heard_len); else share.Missed();
     return lanes_heard;
