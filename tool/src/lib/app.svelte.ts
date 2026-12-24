@@ -7,9 +7,10 @@ import type { CustomPlan, DeviceVersion, Param, ParamOptions, RxInfo } from './d
 import { runLoopback, type BenchmarkOptions, type BenchmarkProgress, type BenchmarkResult } from './device/benchmark';
 import type { Flight, FlightRecord } from './device/flights';
 import { addPass, type ScanBand } from './device/scan';
+import { updateReceiver, type RxUpdateResult, type RxUpdateStep } from './device/rx-update';
 import { resumeHistory, type History } from './link-metrics';
 import { isDesktop, rememberRx, rememberTx, type PortEntry } from './serial/ports';
-import { loadManifest, type Manifest } from './firmware/manifest';
+import { loadImage, loadManifest, type FirmwareInfo, type Manifest } from './firmware/manifest';
 import { journal, note } from './journal';
 import { buildReport, systemOf, type ReportParts } from './report';
 import { version as TOOL_VERSION } from '../../package.json';
@@ -45,6 +46,18 @@ function saveSource(base: string): void {
   } catch {
     // storage blocked: the default comes back next time
   }
+}
+
+// a new firmware for the receiver over the link
+interface RxUpdate {
+  running: boolean;
+  stopping?: boolean;
+  step: RxUpdateStep;
+  sent: number;
+  total: number;
+  leftS?: number;
+  done?: string;
+  error?: string;
 }
 
 // the ground radio's flight record
@@ -84,6 +97,8 @@ class App {
   private scanRun?: Promise<void>;
   flights = $state<Flights>({ list: [], records: {} });
   private flightsRun?: Promise<void>;
+  rxUpdate = $state<RxUpdate>({ running: false, step: 'asking', sent: 0, total: 0 });
+  private rxUpdateRun?: Promise<void>;
 
   firmwareBase = $state(savedSource());
   manifest = $state<Manifest | undefined>();
@@ -207,6 +222,7 @@ class App {
     clearInterval(this.keepAlive);
     this.keepAlive = undefined;
     await this.stopScan();
+    await this.stopRxUpdate();
     if (this.streaming) await this.stopStats();
     if (this.tx && this.link?.isOpen) {
       try {
@@ -230,6 +246,7 @@ class App {
     this.customPlan = undefined;
     this.bench = { running: false };
     this.scan = { running: false, bands: [] };
+    this.rxUpdate = { running: false, step: 'asking', sent: 0, total: 0 };
     this.flights = { list: [], records: {} };
   }
 
@@ -477,6 +494,48 @@ class App {
     await this.flightsRun;
   }
 
+  // a new firmware for the receiver over the link; the ground radio's own goes by the Firmware page's session
+  startRxUpdate(info: FirmwareInfo): Promise<void> {
+    this.rxUpdateRun ??= this.runRxUpdate(info).finally(() => (this.rxUpdateRun = undefined));
+    return this.rxUpdateRun;
+  }
+
+  stopRxUpdate(): Promise<void> {
+    this.rxUpdate.stopping = true;
+    return this.rxUpdateRun ?? Promise.resolve();
+  }
+
+  private async runRxUpdate(info: FirmwareInfo): Promise<void> {
+    this.rxUpdate = { running: true, step: 'asking', sent: 0, total: 0 };
+    this.error = '';
+    note(`${this.version?.rxName}, ${this.version?.rxVersion}: ${info.env} ${info.version} over the link`);
+    let from: { ms: number; sent: number } | undefined; // where the sending began
+    const progress = (step: RxUpdateStep, sent: number, total: number) => {
+      const now = performance.now();
+      if (step !== 'sending') from = undefined;
+      else from ??= { ms: now, sent };
+      const ran = from ? now - from.ms : 0;
+      const leftS = from && ran > 3000 ? Math.ceil(((total - sent) * ran) / (sent - from.sent) / 1000) : undefined;
+      Object.assign(this.rxUpdate, { step, sent, total, leftS });
+    };
+    let r: RxUpdateResult = { ok: false, message: 'the ground radio is not connected' };
+    try {
+      const image = await loadImage(this.firmwareBase, info, false);
+      r = await this.withoutStats(async () => {
+        if (!this.link) return r;
+        const result = await updateReceiver(this.link, image, progress, () => !!this.rxUpdate.stopping);
+        if (this.tx) await this.refresh();
+        return result;
+      });
+    } catch (e) {
+      r = { ok: false, message: e instanceof Error ? e.message : String(e) };
+    }
+    const done = r.message === 'already' ? `The receiver runs this very firmware already, ${info.version}.` : `The receiver runs ${info.version} now.`;
+    note(r.ok ? done : `not updated: ${r.message}`);
+    this.rxUpdate = { running: false, step: 'asking', sent: 0, total: 0, ...(r.ok ? { done } : { error: r.message }) };
+    if (this.tx && statsPage(this.page)) await this.startStats();
+  }
+
   async loadOptions(name: string): Promise<ParamOptions | undefined> {
     return this.exclusive(async () => {
       if (!this.tx || !this.connected || this.streaming || this.saving) return undefined;
@@ -623,7 +682,7 @@ class App {
 
   private wantStats(on: boolean): Promise<void> {
     // a receiver alone has no link to measure, and a scan has the CLI
-    this.statsWanted = on && !this.version?.onlyRx && !this.binding && !this.scan.running;
+    this.statsWanted = on && !this.version?.onlyRx && !this.binding && !this.scan.running && !this.rxUpdate.running;
     this.statsMoving ??= (async () => {
       while (this.tx && this.streaming !== this.statsWanted) {
         if (this.statsWanted) {

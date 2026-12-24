@@ -2,6 +2,7 @@
 // firmware's CLI (src/tx/cli.h), with the SiK-style escape, so the tool can be tried without hardware.
 
 import { demoFlight, demoFlights } from './demo-flights';
+import { DemoRxUpdate } from './demo-rx-update';
 
 const GUARD_MS = 1000;
 
@@ -40,6 +41,10 @@ export class DemoSerialPort {
   private linkKey = false;
   private plan = { centre: 869525, span: 250, lbt: 1, dbm: 27 };
   rxConnected = true;
+  readonly rxUpdate = new DemoRxUpdate(
+    (b) => this.sendBytes(b),
+    () => this.putsn('  update rx: over, nothing came for 3 s'),
+  );
 
   constructor() {
     const p = (name: string): DemoParam => this.params.find((x) => x.name === name)!;
@@ -108,6 +113,7 @@ export class DemoSerialPort {
     clearInterval(this.scanTimer);
     clearTimeout(this.flightTimer);
     clearTimeout(this.plusTimer);
+    this.rxUpdate.stop();
     try {
       this.out?.close();
     } catch {
@@ -140,6 +146,7 @@ export class DemoSerialPort {
   }
 
   private fromHost(chunk: Uint8Array) {
+    if (this.rxUpdate.on) return this.rxUpdate.fromHost(chunk);
     const now = performance.now();
     // the receiver in loopback: what went down the link comes back up, a frame or two later
     // (the firmware holds a possible escape back until its guard is over, so a run of '+' is not echoed)
@@ -332,6 +339,10 @@ export class DemoSerialPort {
         if (lines.length) this.flightTimer = setTimeout(some, 200);
       };
       some();
+    } else if (line === 'update rx') {
+      if (!this.rxConnected) return this.putsn('err: receiver not connected');
+      this.putsn('  the app sends the receiver a firmware');
+      this.rxUpdate.start();
     } else if (line === 'exit' || line === 'ato') {
       this.putsn('  back to data');
       this.command = false;

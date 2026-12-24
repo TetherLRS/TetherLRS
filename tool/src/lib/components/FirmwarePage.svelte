@@ -7,6 +7,7 @@
   import { hasWebSerial, isDesktop, requestPort, watchPorts } from '$lib/serial/ports';
   import { saveFile } from '$lib/save';
   import Icon from './Icon.svelte';
+  import RxOverLink from './RxOverLink.svelte';
 
   // the radios are looked at while the list loads, not after: an address that does not answer takes its time
   let unwatch = () => {};
@@ -19,6 +20,12 @@
     unwatch();
     if (app.page !== 'firmware') void radios.release();
   });
+
+  // the receiver behind the connected ground radio takes a new firmware over the link: a row of its own among the radios
+  let linkPicked = $state(app.rxUpdate.running);
+  const linkRx = $derived(app.connected && !app.version?.onlyRx && !!app.version?.rxName && (app.version.rxConnected || app.rxUpdate.running));
+  const overLink = $derived(linkPicked && linkRx);
+  const busy = $derived(radios.busy || app.rxUpdate.running);
 
   const sel = $derived(radios.selected);
   // identified on a click, or the Tx this app is connected to; every other port waits below until Identify
@@ -122,14 +129,15 @@
       <h2>Radios</h2>
       <div class="actions">
         {#if !isDesktop && hasWebSerial}
-          <button class="btn" onclick={add} disabled={radios.busy}><Icon name="usb" size={16} />Add port…</button>
+          <button class="btn" onclick={add} disabled={busy}><Icon name="usb" size={16} />Add port…</button>
         {/if}
-        <button class="btn" onclick={() => radios.scan()} disabled={radios.busy} aria-label="Look again"><Icon name="refresh" size={16} /></button>
+        <button class="btn" onclick={() => radios.scan()} disabled={busy} aria-label="Look again"><Icon name="refresh" size={16} /></button>
       </div>
     </header>
     {#snippet row(r: Radio)}
-      <label class="row" class:checked={r.entry.key === radios.key}>
-        <input type="radio" name="fw-radio" checked={r.entry.key === radios.key} onchange={() => radios.select(r.entry.key)} disabled={radios.busy} />
+      {@const checked = !overLink && r.entry.key === radios.key}
+      <label class="row" class:checked>
+        <input type="radio" name="fw-radio" {checked} onchange={() => { linkPicked = false; radios.select(r.entry.key); }} disabled={busy} />
         <span class="text">
           <span class="title">
             <span>{r.entry.label}</span>
@@ -147,10 +155,21 @@
       {#each known as r (r.entry.key)}
         {@render row(r)}
       {:else}
-        <p class="caption empty">
-          {others.length ? 'None identified yet: pick a port below and Identify.' : 'No ports. Plug a radio in by its own USB, or through a USB serial adapter.'}
-        </p>
+        {#if others.length || !linkRx}
+          <p class="caption empty">
+            {others.length ? 'None identified yet: pick a port below and Identify.' : 'No ports. Plug a radio in by its own USB, or through a USB serial adapter.'}
+          </p>
+        {/if}
       {/each}
+      {#if linkRx}
+        <label class="row" class:checked={overLink}>
+          <input type="radio" name="fw-radio" checked={overLink} onchange={() => (linkPicked = true)} disabled={busy} />
+          <span class="text">
+            <span class="title"><span>Over the link</span><span class="badge">TetherLRS</span><span class="kind">{app.version?.rxName}</span></span>
+            <span class="caption">TetherLRS receiver · {app.version?.rxVersion} · through the ground radio {app.version?.txName.replace(/ TX$/i, '')}</span>
+          </span>
+        </label>
+      {/if}
       {#if others.length}
         <div class="group">
           <span class="group-title">Other ports</span>
@@ -164,7 +183,9 @@
   </section>
 
   <section class="card detail">
-    {#if sel}
+    {#if overLink}
+      <RxOverLink />
+    {:else if sel}
       <div class="head">
         <h2>{f?.name ?? sel.entry.label}</h2>
         <span class="caption">{describe(sel)}{radios.chip ? ` · ${radios.chip}` : ''}</span>
@@ -181,10 +202,10 @@
                 : "Its CLI's serialpassthrough makes it a pipe to the UART of the radio, at 115200. Nothing is saved; it forwards until it is powered off and on."}
             </span>
             <div class="line">
-              <select class="uart" bind:value={ptUart} disabled={radios.busy || sel.entry.passthrough !== undefined} aria-label="UART">
+              <select class="uart" bind:value={ptUart} disabled={busy || sel.entry.passthrough !== undefined} aria-label="UART">
                 {#each [1, 2, 3, 4, 5, 6, 7, 8] as u (u)}<option value={u}>UART{u}</option>{/each}
               </select>
-              <button class="btn" class:accent={fcClosed} onclick={() => radios.passthrough(ptUart)} disabled={radios.busy || !fcClosed}>Open passthrough</button>
+              <button class="btn" class:accent={fcClosed} onclick={() => radios.passthrough(ptUart)} disabled={busy || !fcClosed}>Open passthrough</button>
             </div>
           </div>
         </div>
@@ -196,7 +217,7 @@
           <span class="step-title">Identify</span>
           <span class="caption">{identifyHow}</span>
           <div class="line">
-            <button class="btn" class:accent={!f} onclick={() => radios.identify()} disabled={radios.busy || radios.inRom || fcClosed}>Identify</button>
+            <button class="btn" class:accent={!f} onclick={() => radios.identify()} disabled={busy || radios.inRom || fcClosed}>Identify</button>
           </div>
         </div>
       </div>
@@ -208,9 +229,9 @@
           <span class="caption">{radios.inRom ? `In its bootloader${radios.chip ? `, ${radios.chip}` : ''}. Restart leaves it without flashing.` : connectHow}</span>
           <div class="line">
             {#if radios.inRom}
-              <button class="btn" onclick={() => radios.restart()} disabled={radios.busy}>Restart</button>
+              <button class="btn" onclick={() => radios.restart()} disabled={busy}>Restart</button>
             {:else}
-              <button class="btn" class:accent={!!f} onclick={() => radios.connect()} disabled={radios.busy || fcClosed}>Connect</button>
+              <button class="btn" class:accent={!!f} onclick={() => radios.connect()} disabled={busy || fcClosed}>Connect</button>
             {/if}
           </div>
         </div>
@@ -222,15 +243,15 @@
           <span class="step-title">Back up and go back</span>
           <span class="caption">Everything on it now, to a file, to go back to it. Before the first TetherLRS; an update can skip it.</span>
           <div class="line">
-            <button class="btn" onclick={backup} disabled={!radios.inRom || radios.busy}>Back up to a file</button>
+            <button class="btn" onclick={backup} disabled={!radios.inRom || busy}>Back up to a file</button>
           </div>
           <span class="caption">Back to what it had, or to ExpressLRS or mLRS: a backup or a whole image. On an ESP32 also an application alone, written next to the one it runs.</span>
           <div class="line">
-            <select class="fit" bind:value={writeAt} disabled={!radios.inRom || radios.busy} aria-label="Where in its flash">
+            <select class="fit" bind:value={writeAt} disabled={!radios.inRom || busy} aria-label="Where in its flash">
               <option value={0}>Whole flash or image</option>
               {#if radios.family !== 'ESP8266'}<option value={0x10000}>Application only</option>{/if}
             </select>
-            <button class="btn" onclick={() => fileInput?.click()} disabled={!radios.inRom || radios.busy}>Write a file…</button>
+            <button class="btn" onclick={() => fileInput?.click()} disabled={!radios.inRom || busy}>Write a file…</button>
             <input type="file" accept=".bin,application/octet-stream" bind:this={fileInput} onchange={writeFile} hidden />
           </div>
         </div>
@@ -241,8 +262,8 @@
         <div class="body">
           <span class="step-title">TetherLRS</span>
           <div class="seg" role="group" aria-label="Use as">
-            <button class:on={radios.role === 'Rx'} aria-pressed={radios.role === 'Rx'} onclick={() => radios.setRole('Rx')} disabled={radios.busy}>Aircraft radio (Rx)</button>
-            <button class:on={radios.role === 'Tx'} aria-pressed={radios.role === 'Tx'} onclick={() => radios.setRole('Tx')} disabled={radios.busy}>Ground radio (Tx)</button>
+            <button class:on={radios.role === 'Rx'} aria-pressed={radios.role === 'Rx'} onclick={() => radios.setRole('Rx')} disabled={busy}>Aircraft radio (Rx)</button>
+            <button class:on={radios.role === 'Tx'} aria-pressed={radios.role === 'Tx'} onclick={() => radios.setRole('Tx')} disabled={busy}>Ground radio (Tx)</button>
           </div>
           <div class="line phrase">
             <label>
@@ -257,10 +278,10 @@
                 spellcheck="false"
                 autocomplete="off"
                 aria-invalid={!!radios.phrase && !validPhrase(radios.phrase)}
-                disabled={radios.busy}
+                disabled={busy}
               />
             </label>
-            <button class="btn" onclick={() => (radios.phrase = randomPhrase())} disabled={radios.busy}>Random</button>
+            <button class="btn" onclick={() => (radios.phrase = randomPhrase())} disabled={busy}>Random</button>
             <span class="caption hint" class:err={!!radios.phrase && radios.phrase.length === 6 && !validPhrase(radios.phrase)}>
               The same on both radios of a pair: a to z, 0 to 9, # . _ -. Written into this flash only; the app forgets it when it closes.
             </span>
@@ -278,10 +299,10 @@
                 spellcheck="false"
                 autocomplete="off"
                 aria-invalid={!!radios.linkKey && !validKey(radios.linkKey)}
-                disabled={radios.busy}
+                disabled={busy}
               />
             </label>
-            <button class="btn" onclick={() => (radios.linkKey = randomKey())} disabled={radios.busy}>New</button>
+            <button class="btn" onclick={() => (radios.linkKey = randomKey())} disabled={busy}>New</button>
             <span class="caption hint">
               Optional, 64 hex digits, the same on both radios: the encryption then rests on it too, not on the phrase alone. Goes with the phrase into this flash only.
             </span>
@@ -290,14 +311,14 @@
             <div class="line phrase">
               <label>
                 <span class="caption">Receivers</span>
-                <select bind:value={radios.rxCount} disabled={radios.busy} aria-label="Receivers">
+                <select bind:value={radios.rxCount} disabled={busy} aria-label="Receivers">
                   <option value={undefined}>keep its own</option>
                   {#each [1, 2, 3, 4] as n (n)}<option value={n}>{n}</option>{/each}
                 </select>
               </label>
               <label>
                 <span class="caption">Reply slot</span>
-                <select bind:value={radios.rxSlot} disabled={radios.busy} aria-label="Reply slot">
+                <select bind:value={radios.rxSlot} disabled={busy} aria-label="Reply slot">
                   <option value={undefined}>keep its own</option>
                   {#each [0, 1, 2, 3] as n (n)}<option value={n} disabled={radios.rxCount !== undefined && n >= radios.rxCount}>{n}</option>{/each}
                 </select>
@@ -308,14 +329,14 @@
             </div>
           {/if}
           <div class="line">
-            <select bind:value={radios.env} disabled={!envs.length || radios.busy} aria-label="Firmware">
+            <select bind:value={radios.env} disabled={!envs.length || busy} aria-label="Firmware">
               {#if !envs.length}<option value="">{app.manifest ? 'No build for this role' : 'No firmware list'}</option>{/if}
               {#if envs.length && !radios.env}<option value="">Pick the board</option>{/if}
               {#each envs as x (x.env)}
                 <option value={x.env}>{x.device ?? x.env}{x.bands?.length ? ` (${x.bands.join(', ')})` : ''}</option>
               {/each}
             </select>
-            <button class="btn accent" onclick={() => radios.flash()} disabled={!radios.inRom || !info || radios.busy || !phraseOk}>{update ? 'Update' : 'Flash'}</button>
+            <button class="btn accent" onclick={() => radios.flash()} disabled={!radios.inRom || !info || busy || !phraseOk}>{update ? 'Update' : 'Flash'}</button>
           </div>
           <span class="caption">
             {#if info}{info.env} · {info.version} · {Math.round(info['full.bin'].size / 1024)} KB{keeps ? ` · only the application: settings stay${radios.phrase ? ', the bind phrase changes' : ', the bind phrase too'}` : update ? ` · only the application: the settings of ${f?.version ?? 'the firmware on it'} do not carry over, note them first and type the bind phrase` : ''}{#if f?.family === 'ExpressLRS' && f.name}<br />the hardware ExpressLRS calls {f.name}{/if}{#if f?.family === 'TetherLRS' && /^GENERIC/i.test(f.name ?? '')}<br />it runs a build for its chip, not for its board: if its board is in the list, pick that one, with the bands it really has{/if}{:else}The board is chosen from what Identify finds.{/if}
