@@ -44,8 +44,8 @@ export class DemoSerialPort {
     this.params = [
       { name: 'Bind Phrase', kind: 'phrase', value: 'tlrs.0' },
       {
-        name: 'Mode', kind: 'list', options: MODES, value: 1,
-        allowed: () => (band() === 2 ? (region() === 1 ? [4, 6, 7, 10] : [1, 2, 4, 5, 8, 9, 10]) : [1, 2, 4, 5, 8, 9, 10]),
+        name: 'Mode', kind: 'list', options: MODES, value: 10,
+        allowed: () => [...(band() === 2 && region() === 1 ? [4, 6, 7] : [1, 2, 4, 5, 8, 9]), ...(p('Rx Count').value === 0 ? [10] : [])],
       },
       { name: 'RF Band', kind: 'list', options: BANDS, value: 2, allowed: () => (region() === 1 ? [2] : [1, 2]) },
       { name: 'RF Ortho', kind: 'list', options: ['off', '1/3', '2/3', '3/3'], value: 0, allowed: () => (band() === 1 ? [0, 1, 2, 3] : []) },
@@ -71,8 +71,8 @@ export class DemoSerialPort {
       { name: 'Rx Ser Baudrate', kind: 'list', options: ['57600', '115200', '230400'], value: 1 },
       { name: 'Rx Ser Link Mode', kind: 'list', options: ['transp.', 'mavlink', 'mavlinkX', 'mspX'], value: 0 },
       { name: 'Rx Mav System ID', kind: 'list', options: ['51', '52', '53', '54', '55'], value: 0 },
-      { name: 'Rx Snd RadioStat', kind: 'list', options: ['off', 'ardu_1', 'meth_b'], value: 0 },
-      { name: 'Rx Mav Coalesce', kind: 'list', options: ['off', 'on'], value: 0 },
+      { name: 'Rx Snd RadioStat', kind: 'list', options: ['off', 'ardu_1', 'meth_b', 'auto'], value: 3 },
+      { name: 'Rx Mav Coalesce', kind: 'list', options: ['off', 'auto'], value: 1 },
       { name: 'Rx Downlink', kind: 'list', options: ['as Tx', 'off'], value: 0 },
       { name: 'Rx Ser Out2', kind: 'list', options: ['off', 'tx on rx pin', 'serial 1'], value: 0, allowed: () => [0, 1] },
       { name: 'Rx Ser Baudrate2', kind: 'list', options: ['57600', '115200', '230400'], value: 1 },
@@ -264,9 +264,11 @@ export class DemoSerialPort {
         if (isNaN(n) || n < p.min! || n > p.max!) return this.putsn('err: invalid value');
         p.value = n;
       } else {
-        const n = parseInt(v, 10);
+        const name = p.options!.findIndex((o) => o.replace(/ /g, '').toLowerCase() === v.toLowerCase());
+        const n = name >= 0 ? name : parseInt(v, 10); // an option's name first, as the firmware
         if (isNaN(n) || !this.allowed(p).includes(n)) return this.putsn('err: invalid value');
         p.value = n;
+        if (p.name === 'Rx Count' && n > 0 && this.find('MODE')!.value === 10) this.find('MODE')!.value = 2; // Auto takes one receiver
       }
       this.putsn('ConfigId:0');
       this.printParam(p);

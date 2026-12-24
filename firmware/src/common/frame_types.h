@@ -193,7 +193,8 @@ typedef struct
 
     uint8_t radio_count; // radios this receiver has, 1 or 2
     uint8_t radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
-    uint8_t spare3[41];
+    uint8_t only_7x; // 1: an SX127x
+    uint8_t spare3[40];
 
     uint8_t rx_uid[12]; // 12 bytes = 96 bits
 

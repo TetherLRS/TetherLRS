@@ -147,6 +147,11 @@ bool setup_set_param(uint8_t param_idx, tParamValue value)
         if (*(uint8_t*)(SetupParameterPtr(param_idx)) != value.u8) {
             param_changed = true;
             *(uint8_t*)(SetupParameterPtr(param_idx)) = value.u8;
+            // several receivers: Mode = auto gives way to the mode it starts from, as setup_sanitize_common() has it
+            tCommonSetup* const common = &Setup.Common[Config.ConfigId];
+            if (SetupParameter[param_idx].ptr == &Setup.Common[0].RxCount && value.u8 && common->Mode == MODE_AUTO) {
+                common->Mode = mode_auto_base(SetupMetaData.Mode_allowed_mask & ~(1 << MODE_AUTO));
+            }
         }
         break;
     case SETUP_PARAM_TYPE_INT8:

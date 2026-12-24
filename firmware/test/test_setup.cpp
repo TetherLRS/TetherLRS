@@ -119,8 +119,10 @@ int main(void)
     store_readable = false;
     setup_init();
     check("a new device: its options exist and its link runs", options_ok(Setup) && !link_wrong());
-    check("  Region is free, Mode the chip's default, nothing encrypted, one receiver", Setup.Common[0].Region == REGION_FREE &&
-          Setup.Common[0].Mode == HW_MODE_DEFAULT && Setup.Common[0].Privacy == PRIVACY_NONE && Setup.Common[0].RxCount == 0);
+    uint16_t choice = mode_mask_for_band(Setup.Common[0].FrequencyBand, REGION_FREE);
+    uint8_t mode_new = (choice & (choice - 1)) ? (uint8_t)MODE_AUTO : HW_MODE_DEFAULT;
+    check("  Region is free, Mode auto where there is a choice, nothing encrypted, one receiver", Setup.Common[0].Region == REGION_FREE &&
+          Setup.Common[0].Mode == mode_new && Setup.Common[0].Privacy == PRIVACY_NONE && Setup.Common[0].RxCount == 0);
     bool phrases = true;
     for (int i = 0; i < SETUP_CONFIG_NUM; i++) for (int k = i + 1; k < SETUP_CONFIG_NUM; k++) if (!strcmp(Setup.Common[i].BindPhrase, Setup.Common[k].BindPhrase)) phrases = false;
     check("  each configuration has a bind phrase of its own", phrases);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '$lib/app.svelte';
-  import type { Param } from '$lib/device/cli-parse';
+  import { optionArg, type Param } from '$lib/device/cli-parse';
   import { choicesOf, paramMeta } from '$lib/param-meta';
   import Hint from './Hint.svelte';
 
@@ -22,7 +22,7 @@
 
   async function onSelect(e: Event) {
     const v = parseInt((e.target as HTMLSelectElement).value, 10);
-    if (v !== param.index && !(await app.setParam(param.name, v))) (e.target as HTMLSelectElement).value = String(param.index);
+    if (v !== param.index && !(await app.setParam(param.name, optionArg(opts?.list, v)))) (e.target as HTMLSelectElement).value = String(param.index);
   }
 </script>
 

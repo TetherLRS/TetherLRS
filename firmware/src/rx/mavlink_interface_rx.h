@@ -60,12 +60,14 @@ class tRxAutoPilot
     bool RequestAutopilotVersion(void);
     bool HasMFtpFlowControl(void);
     bool HasRadioLinkStats(void);
+    bool IsPx4(void) { return px4; }
 
     void handle_heartbeat(fmav_message_t* const msg);
     void handle_autopilot_version(fmav_message_t* const msg);
 
     uint8_t sysid; // 0 indicates autopilot not detected
   private:
+    bool px4 = false; // the last autopilot heard was one
     uint8_t autopilot; // from HEARTBEAT, this is the equally named field in HEARTBEAT message, a bit confusing, but it's how it is
     uint32_t flight_sw_version; // from AUTOPILOT_VERSION, 0 indicates versions not known, >0 disables request
     uint32_t middleware_sw_version; // from AUTOPILOT_VERSION
@@ -251,14 +253,9 @@ void tRxMavlink::Do(void)
 
     if (Setup.Rx.SendRadioStatus && connected()) {
         // we currently know that if we determine inject_radio_status here it will be executed immediately
-        switch (Setup.Rx.SendRadioStatus) {
-        case RX_SEND_RADIO_STATUS_METHOD_ARDUPILOT_1:
-            inject_radio_status = handle_txbuf_ardupilot(tnow_ms);
-            break;
-        case RX_SEND_RADIO_STATUS_METHOD_PX4:
-            inject_radio_status = handle_txbuf_method_b(tnow_ms);
-            break;
-        }
+        bool px4 = (Setup.Rx.SendRadioStatus == RX_SEND_RADIO_STATUS_METHOD_PX4) ||
+                   (Setup.Rx.SendRadioStatus == RX_SEND_RADIO_STATUS_AUTO && autopilot.IsPx4());
+        inject_radio_status = (px4) ? handle_txbuf_method_b(tnow_ms) : handle_txbuf_ardupilot(tnow_ms);
     } else if (Setup.Rx.SendRadioStatus && !connected()) {
         if ((tnow_ms - radio_status_tlast_ms) >= 1000) {
             radio_status_tlast_ms = tnow_ms;
@@ -1115,6 +1112,8 @@ void tRxAutoPilot::handle_heartbeat(fmav_message_t* const msg)
 {
     fmav_heartbeat_t payload;
     fmav_msg_heartbeat_decode(&payload, msg);
+
+    if (payload.autopilot != MAV_AUTOPILOT_INVALID) px4 = (payload.autopilot == MAV_AUTOPILOT_PX4); // a camera or gimbal says invalid
 
     // only ArduPilot has what this class looks for: MAVFTP with flow control, the radio link messages
     if (payload.autopilot == MAV_AUTOPILOT_ARDUPILOTMEGA) {

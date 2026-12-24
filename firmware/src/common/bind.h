@@ -270,6 +270,7 @@ void tBindBase::handle_receive(uint8_t antenna, uint8_t rx_status)
     memcpy(Setup.peer_uid[Config.ConfigId], rxBindFrame.rx_uid, 12); // store receiver uid // must both be 12 bytes
     Setup.Common[Config.ConfigId].PeerRadioCount = rxBindFrame.radio_count;
     Setup.Common[Config.ConfigId].PeerRadioBands = rxBindFrame.radio_bands;
+    if (rxBindFrame.only_7x) Setup.Common[Config.ConfigId].Mode = MODE_19HZ_7X; // the one mode it has, where this Tx has it
 }
 
 
@@ -377,6 +378,7 @@ void tBindBase::do_transmit(uint8_t antenna)
 
     rxBindFrame.radio_count = HW_RADIO_COUNT;
     rxBindFrame.radio_bands = HW_RADIO_BANDS;
+    rxBindFrame.only_7x = HW_ONLY_7X;
     memcpy(rxBindFrame.rx_uid, Config.Uid, 12); // send own uid to transmitter // must both be 12 bytes
 
     rxBindFrame.crc = fmav_crc_calculate((uint8_t*)&rxBindFrame, FRAME_TX_RX_LEN - 2);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DemoSerialPort } from '../serial/demo-port';
 import { DeviceLink } from './link';
 import { TxSession } from './tx';
-import type { LinkStats } from './cli-parse';
+import { optionArg, type LinkStats } from './cli-parse';
 
 async function session() {
   const port = new DemoSerialPort();
@@ -24,7 +24,7 @@ describe('a session with the demo Tx', () => {
     await tx.enterCommandMode();
     expect((await tx.version())?.txName).toBe('DAKEFPV 900 MAX 1W TX');
     const params = await tx.params();
-    expect(params.find((p) => p.name === 'Mode')?.text).toBe('Medium');
+    expect(params.find((p) => p.name === 'Mode')?.text).toBe('Auto');
     expect(params.find((p) => p.name === 'RF Ortho')?.unavailable).toBe(true);
     expect((await tx.options('Mode')).list?.map((o) => o.text)).toEqual(['Medium', 'Long', 'Fast', 'Long 7x', 'Long+', 'XLong', 'Auto']);
     const ok = await tx.setParam('Tx Power', 2);
@@ -41,6 +41,18 @@ describe('a session with the demo Tx', () => {
     expect(await tx.command('p tx power = 2')).toContain('err: invalid parameter name');
     expect(await tx.command('p TX_POWER = 2')).toContain('Tx Power = 100 mW [2]');
     expect(await tx.command('p mode')).toContain('  2 = Long'); // no "=" lists the options too
+    await link.close();
+  }, 10000);
+
+  it('several receivers: the number asked for is the number set, and Speed leaves Auto', async () => {
+    const { link, tx } = await session();
+    await tx.enterCommandMode();
+    const list = (await tx.options('Rx Count')).list;
+    expect(optionArg(list, 1)).toBe('2'); // option 1 is two receivers: sent as 1 it would be read as the name of option 0
+    expect((await tx.setParam('Rx Count', optionArg(list, 1))).param).toMatchObject({ text: '2', index: 1 });
+    expect((await tx.params()).find((p) => p.name === 'Mode')?.text).toBe('Long');
+    expect(optionArg((await tx.options('Tx Ser Baudrate')).list, 1)).toBe(1);
+    expect(optionArg(undefined, 3)).toBe(3);
     await link.close();
   }, 10000);
 

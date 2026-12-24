@@ -109,7 +109,7 @@ void setup_default_rx(void)
     Setup.Rx.SerialLinkMode = SETUP_RX_SERIAL_LINK_MODE;
     Setup.Rx.SendRadioStatus = SETUP_RX_SEND_RADIO_STATUS;
     Setup.Rx.MavlinkSystemID = SETUP_RX_MAVLINK_SYSTEM_ID;
-    Setup.Rx.MavCoalesce = 0;
+    Setup.Rx.MavCoalesce = 1; // it drops nothing while the link keeps up
     Setup.Rx.Downlink = RX_DOWNLINK_AS_TX;
     Setup.Rx.SerialOut2 = RX_SERIAL_OUT2_OFF;
     Setup.Rx.SerialBaudrate2 = SERIAL_BAUDRATE_115200;
@@ -298,7 +298,7 @@ void setup_sanitize_rx(void)
     if (SERIAL_LINK_MODE_IS_MSP(rx->SerialLinkMode)) rx->SerialPort = RX_SERIAL_PORT_SERIAL; // not on CAN
     rx->SendRadioStatus = setup_option(rx->SendRadioStatus, RX_SEND_RADIO_STATUS_NUM, SETUP_RX_SEND_RADIO_STATUS);
     rx->MavlinkSystemID = setup_option(rx->MavlinkSystemID, 5, SETUP_RX_MAVLINK_SYSTEM_ID);
-    rx->MavCoalesce = setup_option(rx->MavCoalesce, 2, 0);
+    rx->MavCoalesce = setup_option(rx->MavCoalesce, 2, 1);
     rx->Downlink = setup_option(rx->Downlink, RX_DOWNLINK_NUM, RX_DOWNLINK_AS_TX);
     rx->SerialOut2 = setup_option(rx->SerialOut2, RX_SERIAL_OUT2_NUM, RX_SERIAL_OUT2_OFF, HW_RX_SERIAL_OUT2);
     // on the RX pin only with a transparent link: MAVLink and MSP need to hear the autopilot

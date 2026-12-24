@@ -134,10 +134,9 @@ uint16_t param_get_allowed_mask(uint8_t param_idx)
             mask &= (SetupMetaData.rx_FrequencyBand_allowed_mask << 1) | 0x01; // option b+1 is band b
         }
     }
-    // Mode = auto takes one receiver, since its changes restart the link: of the two, the one set second is refused
+    // Mode = auto takes one receiver, since its changes restart the link
     void* value_ptr = SetupParameter[param_idx].ptr;
     if (value_ptr == &Setup.Common[0].Mode && Setup.Common[Config.ConfigId].RxCount > 0) mask &= ~(1 << MODE_AUTO);
-    if (value_ptr == &Setup.Common[0].RxCount && Setup.Common[Config.ConfigId].Mode == MODE_AUTO) mask &= 0x01;
     return mask;
 }
 
@@ -303,10 +302,10 @@ bool param_set_val_fromstr(bool* const rx_param_changed, char* const svalue, uin
     switch (SetupParameter[param_idx].type) {
     case SETUP_PARAM_TYPE_INT8:
     case SETUP_PARAM_TYPE_LIST:{
-        int32_t value = atoi(svalue);
-        if (!isdigit(svalue[0]) && svalue[0] != '-') { // an option's name; a word that is none must not become option 0
-            value = param_get_opt_fromname(svalue, param_idx);
-            if (value < 0) return false;
+        int32_t value = param_get_opt_fromname(svalue, param_idx); // first, as Rx Count's 3 is a name and not option 3
+        if (value < 0) {
+            if (!isdigit(svalue[0]) && svalue[0] != '-') return false; // a word that is no option must not become option 0
+            value = atoi(svalue);
         }
         return param_set_val_fromint(rx_param_changed, value, param_idx);
         }break;

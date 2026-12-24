@@ -78,12 +78,12 @@
 #define SETUP_RX_SERIAL_LINK_MODE       0 // 0: transparent, 1: mavlink, 2: mavlinkX, 3: mspX
 
 #define SETUP_RX_MAVLINK_SYSTEM_ID      0 // 0: 51, 1: 52, 2: 53, 3: 54, 4: 55  // SiK uses 51, 68
-#define SETUP_RX_SEND_RADIO_STATUS      1 // 0: off, 1: ardu_1, 2: px4 aka "brad"
+#define SETUP_RX_SEND_RADIO_STATUS      3 // 0: off, 1: ardu_1, 2: px4 aka "brad", 3: auto
 
 
 #define BIND_PHRASE                     "tlrs.0" // string of 6 characters, allowed are 'a'-'z','0'-'9','_','-','#','.'
 
-#define SETUP_MODE                      MODE_50HZ // where the board has it, or HW_MODE_DEFAULT
+#define SETUP_MODE                      MODE_AUTO // where the board has two to choose from, or HW_MODE_DEFAULT
 
 #define SETUP_RF_BAND                   SETUP_FREQUENCY_BAND_868_MHZ // where the board has it, or the first it has
 

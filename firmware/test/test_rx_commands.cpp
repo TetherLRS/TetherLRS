@@ -79,7 +79,8 @@ tRxSxSerial sx_serial;
 #define SETUP_PARAMETER_LIST_COMMON_FURTHER
 #define SETUP_PARAMETER_LIST_RX \
   X( Setup.Rx.Power, LIST, "Rx Power", "RX_POWER", 0,0,0, "", "min,max", nullptr) \
-  X( Setup.Rx.SerialLinkMode, LIST, "Rx Ser Link Mode", "RX_SER_LNK_MODE", 0,0,0, "", "transp.,mavlink,mavlinkX,mspX", nullptr)
+  X( Setup.Rx.SerialLinkMode, LIST, "Rx Ser Link Mode", "RX_SER_LNK_MODE", 0,0,0, "", "transp.,mavlink,mavlinkX,mspX", nullptr) \
+  X( Setup.Common[0].RxCount, LIST, "Rx Count", "RX_COUNT", 0,0,0, "", "1,2,3,4", nullptr)
 #define SETUP_OPT_RF_BAND_CLI ""
 #define SETUP_OPT_DIVERSITY_CLI ""
 #include "../src/rx/rx_cli.h"
@@ -255,6 +256,11 @@ int main(void)
         for (char c : std::string("p rx_ser_link_mode = MSPX\r")) port.in.push_back(c);
         run(false, 5);
         CHECK(port.out.find("Rx Ser Link Mode = mspX [3]") != std::string::npos, "%s: takes an option by its name", n);
+        for (char c : std::string("p rx_count = 3\rp rx_count = 0\rp rx_ser_link_mode = 1\r")) port.in.push_back(c);
+        run(false, 60);
+        CHECK(port.out.find("Rx Count = 3 [2]") != std::string::npos && port.out.find("Rx Count = 1 [0]") != std::string::npos &&
+              port.out.find("Rx Ser Link Mode = mavlink [1]") != std::string::npos, "%s: a number is an option's name first, then its place", n);
+        port.out.clear();
         for (char c : std::string("v\r")) port.in.push_back(c);
         run(false, 5);
         CHECK(port.out.find("Rx: ") != std::string::npos, "%s: and answers v", n);
@@ -304,6 +310,24 @@ int main(void)
         CHECK(ap.HasMFtpFlowControl() == f.mftp && ap.HasRadioLinkStats() == f.link_stats,
               "autopilot %u, version %u.%u.%u: MAVFTP with flow control %d, radio link messages %d", f.autopilot, f.major,
               f.minor, f.patch, f.mftp, f.link_stats);
+    }
+
+    // Rx Snd RadioStat = auto: PX4 has its own way to read RADIO_STATUS
+    {
+        fmav_message_t msg;
+        fmav_status_t st = {};
+        fmav_heartbeat_t hb = {};
+        tRxAutoPilot ap = {};
+        ap.Init();
+        bool before = ap.IsPx4();
+        hb.autopilot = MAV_AUTOPILOT_PX4;
+        fmav_msg_heartbeat_encode(&msg, 1, 1, &hb, &st);
+        ap.handle_heartbeat(&msg);
+        bool px4 = ap.IsPx4();
+        hb.autopilot = MAV_AUTOPILOT_ARDUPILOTMEGA;
+        fmav_msg_heartbeat_encode(&msg, 1, 1, &hb, &st);
+        ap.handle_heartbeat(&msg);
+        check("PX4 is told from the others by its heartbeat", !before && px4 && !ap.IsPx4());
     }
 
     printf("%s\n", fails ? "FAILED" : "all passed");

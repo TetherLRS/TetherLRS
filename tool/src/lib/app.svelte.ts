@@ -393,7 +393,10 @@ class App {
       this.unsaved = true;
       // allowed values of other parameters can depend on this one
       this.options = {};
-      if (name === 'Rx Count') this.rxList = this.rxCount > 1 ? await this.tx.rxList() : [];
+      if (name === 'Rx Count') {
+        this.params = await this.tx.params(); // more than one takes Speed off Auto
+        this.rxList = this.rxCount > 1 ? await this.tx.rxList() : [];
+      }
       return true;
     } finally {
       this.state = 'connected';

@@ -119,6 +119,9 @@ const uint8_t HW_MODE_DEFAULT = MODE_31HZ;
 #endif
 
 
+const bool HW_ONLY_7X = (HW_MODES_SUB_GHZ == MODE_BIT(19HZ_7X)); // an SX127x
+
+
 // without auto, which is a choice among these
 uint16_t mode_mask_for_band(uint8_t band, uint8_t region)
 {

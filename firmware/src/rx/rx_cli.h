@@ -515,11 +515,10 @@ bool tRxCli::set_param(uint8_t idx, const char* const svalue)
         *(int8_t*)p = v;
         return true; }
     case RXCLI_TYPE_LIST: {
-        int32_t v = atoi(svalue);
-        if (!isdigit(svalue[0])) { // an option's name
-            char s[32];
-            for (v = 0; opt_str(s, idx, v) && !optstr_is(s, svalue); v++) {}
-        }
+        int32_t v; // an option's name first, as Rx Count's 3 is a name and not option 3
+        char s[32];
+        for (v = 0; opt_str(s, idx, v) && !optstr_is(s, svalue); v++) {}
+        if (isdigit(svalue[0]) && !opt_str(s, idx, v)) v = atoi(svalue);
         if (v < 0 || v >= opt_num(idx) || v > 15 || !(allowed_mask(idx) & (1 << v))) return false;
         *p = v;
         return true; }

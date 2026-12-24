@@ -134,8 +134,8 @@
   X( Setup.Rx.SerialBaudrate,       LIST, "Rx Ser Baudrate",  "RX_SER_BAUD",      0,0,0,"", SETUP_OPT_RX_SERIAL_BAUDRATE, MSK_ALL )\
   X( Setup.Rx.SerialLinkMode,       LIST, "Rx Ser Link Mode", "RX_SER_LNK_MODE",  0,0,0,"", SETUP_OPT_SERIAL_LINK_MODE, MSK_ALL )\
   X( Setup.Rx.MavlinkSystemID,      LIST, "Rx Mav System ID", "RX_MAV_SYSTEM_ID", 0,0,0,"", "51,52,53,54,55", MSK_ALL )\
-  X( Setup.Rx.SendRadioStatus,      LIST, "Rx Snd RadioStat", "RX_SND_RADIOSTAT", 0,0,0,"", "off,ardu_1,meth_b", MSK_ALL )\
-  X( Setup.Rx.MavCoalesce,          LIST, "Rx Mav Coalesce",  "RX_MAV_COALESCE",  0,0,0,"", "off,on", MSK_ALL )\
+  X( Setup.Rx.SendRadioStatus,      LIST, "Rx Snd RadioStat", "RX_SND_RADIOSTAT", 0,0,0,"", "off,ardu_1,meth_b,auto", MSK_ALL )\
+  X( Setup.Rx.MavCoalesce,          LIST, "Rx Mav Coalesce",  "RX_MAV_COALESCE",  0,0,0,"", "off,auto", MSK_ALL )\
   X( Setup.Rx.Downlink,             LIST, "Rx Downlink",      "RX_DOWNLINK",      0,0,0,"", "as Tx,off", MSK_ALL )\
   X( Setup.Rx.SerialOut2,           LIST, "Rx Ser Out2",      "RX_SER_OUT2",      0,0,0,"", "off,tx on rx pin,serial 1", SETUP_MSK_RX_SER_OUT2 )\
   X( Setup.Rx.SerialBaudrate2,      LIST, "Rx Ser Baudrate2", "RX_SER_BAUD2",     0,0,0,"", SETUP_OPT_RX_SERIAL_BAUDRATE, SETUP_MSK_RX_SER_OUT2 )\

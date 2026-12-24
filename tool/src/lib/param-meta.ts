@@ -37,7 +37,7 @@ const META: Record<string, ParamMeta> = {
   'Bind Phrase': { label: 'Bind phrase', help: 'Six characters, the same on both radios. SiK programs set it as NETID: sik025 is NETID 25.' },
   Mode: {
     label: 'Speed',
-    help: 'Faster carries more data, slower reaches further. Long+ and XLong use narrow channels, for custom plans below 1 GHz. Auto starts at Long and speeds up while the signal has margin to spare, slows down when the link gets poor; the Device page shows the speed in use.',
+    help: 'Auto starts at Long, speeds up while the signal has margin to spare and slows down before it runs out; each change pauses the data for about a second, and the Device page shows the speed in use. A fixed speed never pauses: faster carries more data, slower reaches further. Long+ and XLong use narrow channels, for custom plans below 1 GHz.',
   },
   'RF Band': { label: 'Band' },
   'RF Ortho': { label: 'Orthogonal hopping', help: 'Lets three links share the band without colliding.' },
@@ -69,14 +69,14 @@ const META: Record<string, ParamMeta> = {
   'Rx Ser Baudrate': { label: 'Serial baud rate', help: 'Towards the flight controller. 115200 carries every speed.' },
   'Rx Ser Link Mode': { label: 'Serial protocol', help: 'Transparent passes any data. MAVLink modes add flow control towards the autopilot; mavlinkX also compresses.' },
   'Rx Mav System ID': { label: 'MAVLink system ID' },
-  'Rx Snd RadioStat': { label: 'RADIO_STATUS to the autopilot', help: 'ardu_1 for ArduPilot and PX4.' },
+  'Rx Snd RadioStat': { label: 'RADIO_STATUS to the autopilot', help: 'What the autopilot slows its telemetry by when the link is full, in the MAVLink modes. Auto uses the way of the autopilot it hears: PX4 has its own, every other gets ArduPilot\'s. Off sends none.' },
   'Radio Scheme': {
     label: 'Radio scheme', experimental: true,
     help: 'With two radios on both ends: dual bonded runs two lanes for twice the data and falls back to one frame on both radios while a channel is poor; dual redundant always sends every frame on two channels; single keeps the second radio for receiving only. Auto is bonded when the pair can. In the EU on 868 MHz one radio sends whatever the scheme: the on-time limits there are used up by one.',
   },
   'Rx Count': {
     label: 'Receivers', experimental: true,
-    help: 'How many aircraft radios this ground radio serves: each answers in its own slot of the cycle, which grows by a slot for every receiver beyond the first. A bind gives the receiver this count, and Bind to slot its slot too (a plain bind keeps the slot it has); without binding, set both on the Firmware page when flashing it. The Device page lists them.',
+    help: 'How many aircraft radios this ground radio serves: each answers in its own slot of the cycle, which grows by a slot for every receiver beyond the first. More than one takes Speed off Auto, which works with a single receiver. A bind gives the receiver this count, and Bind to slot its slot too (a plain bind keeps the slot it has); without binding, set both on the Firmware page when flashing it. The Device page lists them.',
   },
   'RF Band 2': {
     label: 'Second band', experimental: true,
@@ -98,7 +98,7 @@ const META: Record<string, ParamMeta> = {
   'Rx Test': { label: 'Test', help: 'Loopback sends what came down back up instead of out of the serial port: the loopback test on the Link page uses it.' },
   'Rx Mav Coalesce': {
     label: 'Freshest telemetry',
-    help: 'MAVLink modes: when the link falls behind, an older copy of attitude, position and other state messages still waiting is dropped for the newer one. Parameters, missions and messages are never dropped. GCS link statistics count the dropped copies as lost.',
+    help: 'MAVLink modes. Auto drops nothing while the link keeps up; when it falls behind, an older copy of attitude, position and other state messages still waiting gives way to the newer one, and GCS link statistics count it as lost. Parameters, missions and messages are never dropped. Off delivers every message, however late.',
   },
 };
 

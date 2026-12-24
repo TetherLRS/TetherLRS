@@ -167,6 +167,12 @@ export function parseParamOptions(text: string): ParamOptions {
   return o;
 }
 
+// how to ask for an option: by its number, but by its name where another one is called as that number (Receivers: 1 is
+// also the name of option 0), since the CLI looks at the names first
+export function optionArg(list: { index: number; text: string }[] | undefined, index: number): string | number {
+  return list?.some((o) => o.text === String(index) && o.index !== index) ? (list.find((o) => o.index === index)?.text ?? index) : index;
+}
+
 export function parseVersion(text: string): DeviceVersion | undefined {
   const tx = /^ {2}Tx: ([^,\r\n]+), (v[^,\r\n]+)/m.exec(text);
   if (!tx) return undefined;
