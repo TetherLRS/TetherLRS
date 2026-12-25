@@ -226,6 +226,8 @@ bool prepare_frame(uint8_t antenna)
         if (startup) return prepare_startup(frame, one_way);
         if (!frame_fill(frame, &sender, lane, rarq[lane].seq, FRAME_DATA_MAX, stream.Takes())) ok = false; // what was sent before goes again as it is
     }
+    // no try for the ones that miss it: messages get only a few
+    if (net_on() && frame_has_payload(&outFrame[LINK_LANE_A]) && !net.Reaches(slots_connected() & ~acked_slots)) sender.arq[LINK_LANE_A].NotSent();
     return ok;
 }
 

@@ -394,7 +394,9 @@ void setup_configure_config(uint8_t config_id)
     Config.Mode = common->Mode;
     Config.ModeAuto = (common->Mode == MODE_AUTO);
     Config.RxCount = common->RxCount + 1;
-    Config.Net = (common->RxNet && Config.RxCount > 1);
+    // each channel's time on air is limited there, and all the turns of a cycle are on one
+    bool net_fits = (Config.Region != REGION_EU || common->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ);
+    Config.Net = (common->RxNet && Config.RxCount > 1 && net_fits);
     Config.CustomLbt = common->CustomLbt;
     Config.CustomPowerMaxDbm = common->CustomPowerMaxDbm;
     Config.CustomFreqKHz = common->CustomFreqKHz;

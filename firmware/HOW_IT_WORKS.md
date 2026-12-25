@@ -123,6 +123,7 @@ them are on one channel for the whole cycle, so each hears the answers of the ot
   through each of them in turn.
 
 The 3 bytes of each frame are its price. A receiver knows them from its settings, so all of a network have the same `Relay`.
+In the EU region on 868 MHz it stays off: the time on air is counted per channel, and all the turns of a cycle are on one.
 
 ## Who gets the air
 

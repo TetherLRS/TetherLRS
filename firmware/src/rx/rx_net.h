@@ -170,7 +170,7 @@ class tRxNet
             }
             if (answer_loaded) return;
         } else
-        if (plan.who[turn] == Config.RxSlot && plan.Repeats(turn) && !done) {
+        if (plan.who[turn] == Config.RxSlot && plan.Repeats(turn) && !done && Setup.Rx.Downlink != RX_DOWNLINK_OFF) {
             repeat(t_us);
             return;
         }

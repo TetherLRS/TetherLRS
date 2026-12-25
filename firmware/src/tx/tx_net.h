@@ -95,6 +95,16 @@ class tTxNet
     // a turn of its own in this cycle, which should bring its frame without help
     bool Expects(uint8_t s) const { return plan.Own(s, Config.RxCount) < Config.RxCount && !rx[s].help; }
 
+    // whether this cycle's frame can get to all of these receivers, a bit each: a hidden one needs it repeated
+    bool Reaches(uint8_t slots) const
+    {
+        for (uint8_t s = 0; s < Config.RxCount; s++) {
+            if (!(slots & (1 << s)) || !rx[s].help || (plan.repeat && plan.Own(s, Config.RxCount) < Config.RxCount)) continue;
+            for (uint8_t r = 0; r < Config.RxCount; r++) if (way(s, r)) return false;
+        }
+        return true;
+    }
+
     // whether it is newer than the last one of that receiver: two may have repeated it
     bool New(uint8_t s, uint32_t cycle) const { return !rx[s].any || (int32_t)(cycle - rx[s].last) > 0; }
 
