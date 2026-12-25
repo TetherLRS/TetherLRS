@@ -157,7 +157,7 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
             Lr11xxDriverBase::GetPacketStatus(&rssi, Snr);
         } else { // FSK has no SNR
             GetPacketStatusGFSK(&rssi);
-            *Snr = 0;
+            *Snr = SNR_INVALID;
         }
         *RssiSync = rssi_limited(rssi);
     }

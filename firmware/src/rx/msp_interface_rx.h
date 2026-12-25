@@ -174,7 +174,8 @@ void tRxMsp::send_link_stats(uint32_t now_ms)
     p.uplink_rssi = msp_rssi_positive(stats.GetLastRssi());
     p.downlink_link_quality = stats.received_LQ_serial;
     p.uplink_link_quality = stats.GetLQ_link();
-    p.uplink_snr = stats.GetLastSnr();
+    int8_t snr = stats.GetLastSnr();
+    p.uplink_snr = (snr == SNR_INVALID) ? 0 : snr; // FSK and FLRC have none, and MSP no word for that
     send(MSP_TYPE_REQUEST, MSP_FLAG_SOURCE_ID_RC_LINK | MSP_FLAG_NO_RESPONSE, MSP2_COMMON_SET_MSP_RC_LINK_STATS, &p, sizeof(p));
 }
 

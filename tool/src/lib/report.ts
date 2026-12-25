@@ -39,14 +39,15 @@ const two = (v: number) => String(v).padStart(2, '0');
 const day = (at: Date) => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
 const time = (at: Date) => [at.getHours(), at.getMinutes(), at.getSeconds()].map(two).join(':');
 
+const known = (v: number) => (v === 127 ? undefined : v); // no second radio, or a speed without an SNR
 const COLUMNS: [string, (s: LinkStats) => number | string | undefined][] = [
   ['LQ', (s) => s.lq],
   ['valid', (s) => s.lqValid],
   ['Rx LQ', (s) => s.rxLq],
   ['RSSI', (s) => s.rssi1],
-  ['RSSI2', (s) => s.rssi2],
+  ['RSSI2', (s) => known(s.rssi2)],
   ['Rx RSSI', (s) => s.rxRssi],
-  ['SNR', (s) => s.snr1],
+  ['SNR', (s) => known(s.snr1)],
   ['dBm', (s) => s.txPower],
   ['Rx power', (s) => s.rxPower],
   ['up B/s', (s) => s.bytesTx],

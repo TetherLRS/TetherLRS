@@ -168,7 +168,7 @@ class Sx126xDriver : public tRadioChip<Sx126xDriverBase>
             if (*Snr < 0) rssi += *Snr;
         } else {
             GetPacketStatusGFSK(&rssi);
-            *Snr = 0;
+            *Snr = SNR_INVALID;
         }
         *RssiSync = rssi_limited(rssi);
     }

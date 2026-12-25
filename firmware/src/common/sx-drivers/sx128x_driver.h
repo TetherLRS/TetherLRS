@@ -130,7 +130,7 @@ class Sx128xDriver : public tRadioChip<Sx128xDriverBase>
             Sx128xDriverBase::GetPacketStatus(&rssi, Snr);
         } else { // FLRC has no SNR
             GetPacketStatusFLRC(&rssi);
-            *Snr = 0;
+            *Snr = SNR_INVALID;
         }
         *RssiSync = rssi_limited(rssi);
     }

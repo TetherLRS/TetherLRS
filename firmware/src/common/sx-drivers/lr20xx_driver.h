@@ -222,7 +222,7 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
             GetLoraPacketStatus(&rssi, &rssi_s, Snr);
         } else if (gconfig->Modem == MODEM_FLRC) { // it has no SNR
             GetPacketStatusFLRC(&rssi, &rssi_s);
-            *Snr = 0;
+            *Snr = SNR_INVALID;
         } else {
             GetPacketStatusFSK(&rssi, &rssi_s, Snr);
         }

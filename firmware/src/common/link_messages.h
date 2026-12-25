@@ -109,9 +109,11 @@ typedef tMavlinkParserOf<LINK_MAVLINK_LEN_MAX> tMavlinkParser;
 // what a ground station and an autopilot show of the link
 uint16_t link_radio_status(uint8_t* const buf, uint8_t txbuf, fmav_status_t* const status)
 {
-    int16_t noise = 10 - stats.GetLastSnr(); // it is the only field for it
+    int8_t snr = stats.GetLastSnr();
+    int16_t noise = 10 - snr; // it is the only field for it
     if (noise < 0) noise = 0;
     if (noise > 127) noise = 127;
+    if (snr == SNR_INVALID) noise = UINT8_MAX;
     return fmav_msg_radio_status_pack_to_frame_buf(
         buf, RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
         rssi_i8_to_ap(stats.GetLastRssi()), rssi_i8_to_ap(stats.received_rssi), txbuf, noise, UINT8_MAX, 0, 0, status);

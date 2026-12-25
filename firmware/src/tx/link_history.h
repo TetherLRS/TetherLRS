@@ -491,7 +491,7 @@ void history_second_text(char* s, const tHistorySecond* const f)
     if (up && f->rssi_rx) s = history_putfield(s, -(int16_t)f->rssi_rx); else s = event_put(s, ",");
     s = history_putfield(s, (up) ? f->lq : 0);
     s = history_putfield(s, (up) ? f->lq_rx : 0);
-    if (up) s = history_putfield(s, f->snr); else s = event_put(s, ",");
+    if (up && f->snr != SNR_INVALID) s = history_putfield(s, f->snr); else s = event_put(s, ",");
     s = history_putfield(s, f->power_dbm);
     mode_str_to_strbuf(name, f->mode_band & 0x0F, 7);
     s = event_put(event_put(s, name), ",");
