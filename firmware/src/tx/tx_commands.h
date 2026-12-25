@@ -209,6 +209,7 @@ void receive_command_answer(tFrame* const frame, uint8_t slot)
     if (data[0] != FRAME_CMD_RX_SETUPDATA) return;
 
     rxslot[slot].setup_known = true;
+    rxslot[slot].key_tag = ((tRxCmdFrameRxSetupData*)data)->key_tag;
     if (slot == rx_selected) {
         unpack_rxcmdframe_rxsetupdata(data);
         strbufstrcpy(rxslot[slot].device_name, SetupMetaData.rx_device_name, 21);

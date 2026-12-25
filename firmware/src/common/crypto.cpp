@@ -45,6 +45,16 @@ bool crypto_key_there(const uint8_t* const key, uint8_t len)
 }
 
 
+uint8_t crypto_key_tag(const uint8_t bind_key[CRYPTO_BIND_KEY_LEN], const uint8_t link_key[32])
+{
+    bool link_key_set = crypto_key_there(link_key, 32);
+    if (!link_key_set && !crypto_key_there(bind_key, CRYPTO_BIND_KEY_LEN)) return 0;
+    uint8_t tag;
+    crypto_blake2b(&tag, 1, (link_key_set) ? link_key : bind_key, (link_key_set) ? 32 : CRYPTO_BIND_KEY_LEN);
+    return (tag) ? tag : 1;
+}
+
+
 //-------------------------------------------------------
 // Keys
 //-------------------------------------------------------

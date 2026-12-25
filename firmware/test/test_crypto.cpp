@@ -312,6 +312,11 @@ int main(void)
     rx.Init(tCrypto::RX, phrase, no_key, no_key, STRONG);
     check("without a link key the air bind's is needed", !rx.ValidKeys());
 
+    // what the ends tell each other of the key
+    uint8_t other[32] = { 1 };
+    check("the key's tag: none without a key", !crypto_key_tag(no_key, no_key) && crypto_key_tag(other, no_key) && crypto_key_tag(no_key, link_key));
+    check("  the same for the same, and the link key counts first", crypto_key_tag(other, link_key) == crypto_key_tag(no_key, link_key) && crypto_key_tag(other, no_key) != crypto_key_tag(no_key, link_key));
+
     // privacy off
     tx.Init(tCrypto::TX, phrase, no_key, no_key, 0);
     rx.Init(tCrypto::RX, phrase, no_key, no_key, 0);

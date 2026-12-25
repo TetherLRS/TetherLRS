@@ -42,7 +42,7 @@ const META: Record<string, ParamMeta> = {
   'RF Ortho': { label: 'Orthogonal hopping', help: 'Lets three links share the band without colliding.' },
   Privacy: {
     label: 'Encryption',
-    help: 'Signed: anyone can read the data, but not forge or change it. Light, strong and max encrypt it too, with 4, 8 or 16 bytes in each frame to prove who sent it. With any of them the order of the channels is a secret as well, so the link is hard to follow and to disturb. Bind the radios once or give both a link key: a key made from the bind phrase alone can be guessed.',
+    help: 'Signed: anyone can read the data, but not forge or change it. Light, strong and max encrypt it too, with 4, 8 or 16 bytes in each frame to prove who sent it. With any of them the order of the channels is a secret as well, so the link is hard to follow and to disturb. It needs a key that the bind phrase alone does not give: bind the radios once, or give both the same link key.',
   },
   Region: {
     label: 'Region',

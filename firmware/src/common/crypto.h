@@ -71,6 +71,9 @@ typedef enum {
 
 bool crypto_key_there(const uint8_t* const key, uint8_t len); // not all zero and 0xFF
 
+// tells the two ends whether they hold the same key, and nobody which one. 0: there is none, and with a privacy level no link
+uint8_t crypto_key_tag(const uint8_t bind_key[CRYPTO_BIND_KEY_LEN], const uint8_t link_key[32]);
+
 
 class tCrypto
 {

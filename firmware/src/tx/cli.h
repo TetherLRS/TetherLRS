@@ -402,7 +402,9 @@ void tTxCli::param(void)
     config_id();
     PrintParam(idx);
     if (asked) PrintOptions(idx);
-    if (res == PARAM_CHANGED && !params.IsTx(idx)) tasks.Set(TASK_RX_PARAM_SET);
+    if (res != PARAM_CHANGED || params.IsTx(idx)) return;
+    if (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF) putsn("warn: Tx Downlink is off, the receiver may not follow: turn it on first");
+    tasks.Set(TASK_RX_PARAM_SET);
 }
 
 

@@ -1016,10 +1016,53 @@ static void s_commands(void) // the ground radio's command line
         s = command("h", 1500);
         check(has(s, "  p name [= value]       -> ") && has(s, "systemboot") == false && has(s, "scan"), "the help");
         if (getenv("SHOW")) printf("%s", s.c_str());
+        if (!linked) {
+            check(!has(command("p tx_downlink = off"), "warn") && has(command("p mode = medium"), "warn: Tx Downlink is off"), "a silent receiver may not follow a change");
+        }
         check(has(command("p mode = medium"), "Medium") && has(command("reload"), "reloaded"), "back to what is stored");
         command("exit");
         run_ms(1500);
         if (linked) { check(all_up(), "the link did not notice"); data_both_ways(300, 400, 5, "data"); } else power_off(0);
+    }
+}
+
+
+static void s_no_key(void) // the same phrase and never a bind: Privacy would end the link
+{
+    for (int i = 0; i < 2; i++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 86 + 10 * i);
+        power_on(0);
+        power_on(1);
+        check_ms(run_until_true(15000, all_up), 15000, "linked by the phrase alone");
+        run_ms(1100);
+        check(has(type(0, "+++", 1500), "OK"), "+++");
+        std::string s = command("p privacy = strong");
+        check(has(s, "err: the receiver does not have this radio's key") && has(command("p privacy"), "Privacy = off [0]"), "Privacy is refused, and why");
+        check(!has(command("p privacy = off"), "err"), "off is not");
+        if (i) { // a key for the ground radio alone does not change that
+            command("linkkey = 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1eff");
+            check(has(command("p privacy = max"), "err: the receiver does not have"), "a link key of its own does not help");
+            command("linkkey = none");
+        }
+        power_off(1);
+        run_ms(3000);
+        s = command("p privacy = strong");
+        check(has(s, "warn: no link without a key") && has(s, "Privacy = strong"), "without a receiver it can be set, with a warning");
+        command("pstore", 3000);
+        power_on(1);
+        run_ms(1500);
+        get(0, "start_bind", 0);
+        get(1, "start_bind");
+        run_ms(200);
+        check_ms(run_until_true(20000, [] { return !get(0, "bind") && !get(1, "bind") && all_up(); }), 20000, "bound, with Privacy");
+        run_ms(1100);
+        check(has(type(0, "+++", 1500), "OK") && has(command("p privacy"), "Privacy = strong"), "it is on");
+        s = command("p privacy = max");
+        check(has(s, "Privacy = max") && !has(s, "err") && !has(s, "warn"), "and can be another");
+        command("pstore", 3000);
+        check_ms(run_until_true(15000, all_up), 15000, "linked again");
+        data_both_ways(300, 400, 3, "data");
     }
 }
 
@@ -2278,6 +2321,24 @@ static void s_display(void)
     get(0, "start_bind", 0);
     run_ms(500);
     shot("bind");
+
+    // never bound: Privacy would end the link
+    for (int n = 0; n < 2; n++) { power_off(n); W.node[n].host.nvs_len = 0; power_on(n); }
+    check_ms(run_until_true(15000, all_up), 15000, "linked by the phrase alone");
+    run_ms(2000);
+    press(KEY_RIGHT);
+    for (int i = 0; i < 4; i++) press(KEY_DOWN);
+    see("privacy", { "Privacy" });
+    press(KEY_CENTER);
+    press(KEY_RIGHT);
+    shot("bind_first");
+    check(!shows("Privacy"), "it says to bind first");
+    run_ms(6000);
+    see("privacy_off", { "Privacy" });
+    press(KEY_CENTER);
+    run_ms(1000);
+    type(0, "+++", 1500);
+    check(has(type(0, "p privacy;", 1000), "Privacy = off [0]"), "and Privacy is still off");
 }
 
 
@@ -2287,7 +2348,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> },
     { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
-    { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
+    { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
     { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "silent_back", s_silent_back }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "old_keys", s_old_keys }, { "old_one_way", s_old_one_way }, { "old_session", s_old_session }, { "short_commands", s_short_commands }, { "held_back", s_held_back }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };

@@ -38,6 +38,7 @@ typedef struct {
     bool connected_once;
     bool key_fresh; // its receive key was drawn since it last asked for one
     bool setup_known; // it answered a setup request since it connected
+    uint8_t key_tag; // it told there, crypto_key_tag()
     char device_name[20+1];
     uint32_t firmware_version;
     tStatsLQ lq; // its valid frames
@@ -72,6 +73,17 @@ bool connected(void) // to at least one receiver
 {
     for (uint8_t s = 0; s < Config.RxCount; s++) if (slot_connected(s)) return true;
     return false;
+}
+
+
+// whether the receivers that are connected have the key this radio has: the same phrase is enough to link, but not with Privacy
+bool key_shared(void)
+{
+    uint8_t tag = crypto_key_tag(Setup.bind_key[Config.ConfigId], Setup.LinkKey);
+    for (uint8_t s = 0; s < Config.RxCount; s++) {
+        if (slot_connected(s) && rxslot[s].setup_known && (!tag || rxslot[s].key_tag != tag)) return false;
+    }
+    return true;
 }
 
 

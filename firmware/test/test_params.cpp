@@ -20,7 +20,10 @@
 tSetup Setup;
 tSetupMetaData SetupMetaData;
 tGlobalConfig Config;
+uint8_t crypto_key_tag(const uint8_t* const bind_key, const uint8_t* const) { return bind_key[0]; }
 #include "../src/common/params.h"
+static bool shared = true;
+bool key_shared(void) { return shared; }
 uint8_t mode_auto_base(uint16_t) { return MODE_LONG; }
 
 static int fails = 0;
@@ -137,6 +140,16 @@ int main(void)
     SetupMetaData.rx_FrequencyBand_allowed_mask |= 1 << SETUP_FREQUENCY_BAND_2P4_GHZ;
     check("a second band both have", set("RF Band 2", "2.4") == PARAM_CHANGED && Setup.Common[0].Band2 == SETUP_FREQUENCY_BAND_2P4_GHZ + 1);
     SetupMetaData.rx_available = false;
+
+    //-- the key
+    SetupMetaData.Privacy_allowed_mask = 0x1F;
+    const uint8_t privacy = PARAM_OF(Common[0].Privacy);
+    shared = false;
+    check("a receiver without this radio's key: no Privacy", set("Privacy", "strong") == PARAM_REFUSED && set("Privacy", "off") == PARAM_AS_IT_WAS && !params.KeyWanting(privacy));
+    shared = true;
+    check("nobody there: yes, but it wants a key", set("Privacy", "strong") == PARAM_CHANGED && params.KeyWanting(privacy) && !params.KeyWanting(privacy + 1));
+    Setup.bind_key[0][0] = 7;
+    check("  and has one", !params.KeyWanting(privacy) && set("Privacy", "max") == PARAM_CHANGED && set("Privacy", "off") == PARAM_CHANGED);
 
     //-- several receivers
     set("Mode", "Auto");

@@ -172,6 +172,13 @@ typedef enum : uint8_t {
 } PARAM_SET_ENUM;
 
 
+#ifdef DEVICE_IS_TRANSMITTER
+extern bool key_shared(void); // tx_slots.h
+#else
+bool key_shared(void) { return true; } // nobody is connected while a receiver is set up
+#endif
+
+
 class tParams
 {
   public:
@@ -199,6 +206,8 @@ class tParams
 
     PARAM_SET_ENUM Set(uint8_t idx, uint8_t option) const;
     PARAM_SET_ENUM SetText(uint8_t idx, const char* const text) const; // an option by its name or its number, or a phrase
+
+    bool KeyWanting(uint8_t idx) const; // it is Privacy, on, and there is no key yet
 };
 
 uint16_t tParams::Allowed(uint8_t idx) const
@@ -273,6 +282,7 @@ bool tParams::Find(uint8_t* const idx, const char* const name) const
 PARAM_SET_ENUM tParams::Set(uint8_t idx, uint8_t option) const
 {
     if (param_table[idx].kind != PARAM_LIST || option > 15 || !(Allowed(idx) & (1 << option))) return PARAM_REFUSED;
+    if (idx == PARAM_OF(Common[0].Privacy) && option && !key_shared()) return PARAM_REFUSED; // the link would be lost until a bind
 
     uint8_t* const value = Value(idx);
     if (*value == option) return PARAM_AS_IT_WAS;
@@ -309,6 +319,12 @@ PARAM_SET_ENUM tParams::SetText(uint8_t idx, const char* const text) const
     }
     uint32_t number;
     return (text_to_number(&number, text) && number < 16) ? Set(idx, number) : PARAM_REFUSED;
+}
+
+
+bool tParams::KeyWanting(uint8_t idx) const
+{
+    return idx == PARAM_OF(Common[0].Privacy) && *Value(idx) && !crypto_key_tag(setup->bind_key[Config.ConfigId], setup->LinkKey);
 }
 
 

@@ -82,6 +82,7 @@ tRxSxSerial sx_serial;
 
 tSetupMetaData SetupMetaData; // of a board with nothing to choose but what is set in start()
 uint8_t mode_auto_base(uint16_t) { return MODE_LONG; }
+uint8_t crypto_key_tag(const uint8_t*, const uint8_t*) { return 1; }
 #include "../src/rx/rx_cli.h"
 tRxCli rxcli;
 void rxcli_handle_command(const fmav_command_long_t* const cmd, uint8_t sysid, uint8_t compid) { rxcli.HandleCommand(cmd, sysid, compid); }

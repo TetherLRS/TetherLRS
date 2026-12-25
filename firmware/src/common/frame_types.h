@@ -260,7 +260,7 @@ PACKED(
 typedef struct
 {
     uint8_t cmd;
-    uint8_t spare;
+    uint8_t key_tag; // crypto_key_tag()
     // rx setup meta data 1
     uint16_t firmware_version_u16; // 16.64.64
     uint16_t setup_layout_u16; // 16.64.64

@@ -386,6 +386,7 @@ uint8_t pack_rxcmdframe_rxsetupdata(uint8_t* const data)
 tRxCmdFrameRxSetupData rx_setupdata = {};
 
     rx_setupdata.cmd = FRAME_CMD_RX_SETUPDATA;
+    rx_setupdata.key_tag = crypto_key_tag(Setup.bind_key[0], Setup.LinkKey);
     rx_setupdata.Mode_allowed_mask_band2 = (Config.Band2 < SETUP_FREQUENCY_BAND_NUM) ? mode_mask_for_band(Config.Band2, Config.Region) : 0;
 
     rx_setupdata.firmware_version_u16 = version_to_u16(VERSION);

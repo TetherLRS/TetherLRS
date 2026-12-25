@@ -391,7 +391,9 @@ void tTxDisplay::edit_step(int8_t step)
         n += step;
         if (n < 0 || n > 15) return; // no further one
     } while (!(allowed & (1 << n)));
-    if (params.Set(param_idx, n) == PARAM_CHANGED && !params.IsTx(param_idx)) edit_rx = true;
+    PARAM_SET_ENUM res = params.Set(param_idx, n);
+    if (res == PARAM_CHANGED && !params.IsTx(param_idx)) edit_rx = true;
+    if (res == PARAM_REFUSED && !key_shared()) { notice = "BIND\nFIRST"; notice_ms = DISPLAY_NOTICE_MS; }
 }
 
 

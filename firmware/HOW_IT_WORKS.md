@@ -173,6 +173,10 @@ again: the Tx its settings and its half of the key, by turns with the link's key
 what it is and its half. The receiver that has everything says so for six cycles, stores and starts over; the Tx does when
 it hears that, or when the link of the bind ends after it has sent everything.
 
+There is no link without a key from a bind or a link key, as one made from the phrase alone could be guessed. Two radios that
+never bound still link while Privacy is off, so the receiver tells with its settings which key it has (a tag of one
+byte), and the Tx refuses to turn Privacy on for a receiver that is connected and has another one or none.
+
 The levels are *signed* (the data can be read, but nobody can forge or change it, as bands ask where encryption is not
 allowed), *light*, *strong* and *max*: encrypted, with 4, 8 or 16 bytes to prove who sent it. *Signed* has 8.
 
@@ -183,7 +187,7 @@ knew once more, until it hears the Tx. The STARTUPs go out in every round on two
 16 cycles anywhere; a receiver without a link waits on those two every other time.
 
 The simulation attacks all of this: `recorded`, `replays...`, `old_keys`, `old_session`, `old_one_way`, `held_back`, `forged`,
-`stranger`, `short_commands`.
+`stranger`, `short_commands`. `no_key` turns Privacy on without one.
 
 The details are at the top of `common/crypto.h` and `common/bind_key.h`.
 

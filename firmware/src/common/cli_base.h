@@ -101,7 +101,14 @@ class tCliBase
     PARAM_SET_ENUM ParamSet(uint8_t idx, const char* const value)
     {
         PARAM_SET_ENUM res = params.SetText(idx, value);
-        if (res == PARAM_REFUSED) putsn((*value) ? "err: invalid value" : "err: no value specified");
+        if (res == PARAM_REFUSED) {
+            if (idx == PARAM_OF(Common[0].Privacy) && !key_shared()) {
+                putsn("err: the receiver does not have this radio's key, bind them first or set the same link key in both");
+            } else {
+                putsn((*value) ? "err: invalid value" : "err: no value specified");
+            }
+        } else
+        if (params.KeyWanting(idx)) putsn("warn: no link without a key, bind the radios or set the same link key in both");
         return res;
     }
 
