@@ -31,7 +31,8 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `common/link_sender.h`, `common/arq.h` | what goes next, and until when it is sent again |
 | `common/share.h` | who gets how much of a cycle |
 | `common/stream_link.h`, `common/stream_coder.h`, `common/stream_model.h` | compression: beside the link, the coder, its guess of the next byte |
-| `common/link_messages.h` | the messages of the MAVLink and MSP modes, in two formats |
+| `common/link_messages.h`, `common/msp.h` | the messages of the MAVLink and MSP modes, whole and checked |
+| `rx/flow_control.h` | how much the autopilot may send |
 | `common/port_hold.h` | a serial port slower than the link |
 | `common/crypto.h` | the keys and the sealing of a frame |
 | `common/modes.h` | the modes: their cycle, and their radio setting and sensitivity on each band |
@@ -42,6 +43,10 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `common/config.h` | what the link is set up to from the parameters |
 | `common/link_stats.h` | LQ, RSSI, bytes per second |
 | `common/event_log.h` | what happened lately, kept through a restart: what `log` prints |
+| `tx/tasks.h` | what the command line, the display and MAVLink ask the main loop for |
+| `tx/display.h`, `tx/picture.h`, `common/hal/display_bus.h` | the display: its pages, the dots, the way to it |
+| `tx/wireless_module.h` | the WiFi or Bluetooth module on the second serial port |
+| `rx/dronecan_port.h` | the receiver's CAN port |
 
 `test/` has the tests that run on a computer; `test/test_link_cycle.cpp` runs both ends' sharing and acknowledgements
 against each other with frames lost at random, and `test/test_setup.cpp` puts anything at all into the parameters of
@@ -119,12 +124,15 @@ they arrive, in every mode. A check byte every 1024 bytes tells an end that has 
 end that was switched on again.
 
 Nothing is agreed on. An end sends its data as it is until a frame of the other one says that it can read compressed data, so
-boards without the 14 kB of RAM it takes work with the others. The coder runs in the main loop's spare time, 40 us at a
+boards without the 8 kB of RAM it takes work with the others. The coder runs in the main loop's spare time, 40 us at a
 time (`common/stream_link.h`): an ESP32-C3 needs about 2 us per byte, 5 % of its time for a full port at 230400. It keeps
 only two cycles' data ahead, since what waits before it can still be replaced by a newer message.
 
-In the MAVLink and MSP modes the messages go in their usual form when the stream is compressed, which leaves less of them than of
-the short forms mavlinkX and mspX; those stay for several receivers and for boards that do not compress
+The two directions have tables of their own: what a vehicle sends has more kinds of messages, and longer ones, than what it
+is sent.
+
+In the MAVLink and MSP modes the messages go in their usual form when the stream is compressed, which leaves less of them
+than of the short form of MAVLink, mavlinkX; that one stays for several receivers and for boards that do not compress
 (`common/link_messages.h`). The autopilot's flow control counts with what the link has carried lately, not with its bytes.
 
 `test/test_stream_coder.cpp` has the coder on telemetry, on noise and on broken frames, the simulation's `compressed` and
@@ -140,6 +148,8 @@ With Privacy off everything is in plain text and only the bind phrase keeps link
    cycle.
 3. A receiver takes them only if the STARTUP names the random number the receiver sent last (HELLO). So a STARTUP
    recorded earlier is worth nothing.
+   With several receivers each hears the STARTUPs of the others as well, and can check them: they say that this is its Tx
+   and which cycle it is, so it hops along and asks for its own keys at once.
 4. The cycle's number is the nonce of its frames: both ends know it, so it costs no bytes. No end seals or opens two
    frames of one cycle, so a recorded one is worth nothing either.
 5. The channels of a session are drawn with the key, see below.
@@ -323,3 +333,20 @@ what the next cycle may bring (`common/port_hold.h`); if not, the other end keep
 goes on with what is under way, commands included. A burst as long as both queues together arrives whole. When a port
 takes nothing for half a second nobody reads it, and nothing waits for it. The MAVLink and MSP modes do the same while the
 data is compressed, a message at a time; else they have RADIO_STATUS for this.
+
+A receiver's CAN port (`rx/dronecan_port.h`) carries the serial data in the messages of DroneCAN's tunnel, as ArduPilot
+has it. A message has up to 120 bytes, 19 frames on a classic bus; the next is made when the last frame of the one before
+is out, so what comes meanwhile goes together and libcanard's memory never runs short. `test/test_dronecan_port.cpp` has it
+with the real libcanard on a bus that takes the time of a real one; it needs the generated messages.
+
+## The display and the wireless module
+
+Nothing in the main loop waits for either of them.
+
+A page of the display is drawn whole, in memory, in a fraction of a millisecond. What takes time is to send it: 1 kB on I2C is
+25 ms, longer than some cycles. So only the rows that became others go, by DMA on STM32, by a task on the other core on ESP32.
+A display that comes off is set up again when it is back. `test/test_display.cpp` draws the pages and has the way to it.
+
+The wireless module is told at power up what the settings say, one AT command at a time, while the link already looks for the
+receiver. Until that is over the port is the module's: what it answers is no data, and data would be a command to it.
+`test/test_wireless_module.cpp` has modules that listen at another speed, that are not there, and that do not answer.

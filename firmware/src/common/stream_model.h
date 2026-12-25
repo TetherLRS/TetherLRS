@@ -130,11 +130,13 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
     }
 
   private:
+    enum { UNIT = 8 }; // MUST be even, two places share a byte of history
+
     typedef struct {
         uint16_t id;
         uint16_t at; // its places
         uint16_t used; // when it came last, in messages
-        uint8_t room; // so many places, 0: the entry is free
+        uint8_t room; // so many places, in units; 0: the entry is free
         uint8_t proto;
         uint8_t sys;
         uint8_t comp;
@@ -201,8 +203,8 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
             if (kinds[i].id == id && kinds[i].comp == comp && kinds[i].sys == sys && kinds[i].proto == proto) { k = i; break; }
             if (kinds[oldest].room && (uint16_t)(now - kinds[i].used) > (uint16_t)(now - kinds[oldest].used)) oldest = i;
         }
-        uint8_t need = (len > 247) ? 255 : (len + 7) & ~7;
-        if (!need) need = 8;
+        uint8_t need = (len > 255) ? 256 / UNIT : (len + UNIT - 1) / UNIT;
+        if (!need) need = 1;
 
         tKind* e;
         if (k == MODEL_NONE) {
@@ -219,17 +221,17 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
             e->room = room;
             e->at = at;
             if (room < need) places(e, need);
-            memset(&last[e->at], 0, e->room);
-            memset(&history[e->at], 0, e->room);
+            memset(&last[e->at], 0, e->room * UNIT);
+            memset(&history[e->at / 2], 0, e->room * UNIT / 2);
         } else {
             e = &kinds[k];
             if (e->room < need) {
                 uint16_t from = e->at;
-                uint8_t n = e->room;
+                uint16_t had = e->room * UNIT;
                 places(e, need);
-                for (uint16_t i = 0; i < e->room; i++) { // what it had, and nothing yet beyond
-                    last[e->at + i] = (i < n) ? last[from + i] : 0;
-                    history[e->at + i] = (i < n) ? history[from + i] : 0;
+                for (uint16_t i = 0; i < e->room * UNIT; i++) { // what it had, and nothing yet beyond
+                    last[e->at + i] = (i < had) ? last[from + i] : 0;
+                    if (!(i & 1)) history[(e->at + i) / 2] = (i < had) ? history[(from + i) / 2] : 0;
                 }
             }
         }
@@ -247,10 +249,10 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
     // new ones while there are any, then those of the kind that was not needed for the longest time and has enough
     void places(tKind* const e, uint8_t need)
     {
-        if (places_used + need <= PLACES) {
+        if (places_used + need * UNIT <= PLACES) {
             e->at = places_used;
             e->room = need;
-            places_used += need;
+            places_used += need * UNIT;
             return;
         }
         tKind* old = nullptr;
@@ -260,7 +262,7 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
             if (!old || (uint16_t)(now - o->used) > (uint16_t)(now - old->used)) old = o;
         }
         if (!old) { // a long one: over all of them
-            e->at = (uint16_t)(id * 40503u) % (PLACES - need + 1);
+            e->at = (uint16_t)(id * 40503u) % (PLACES / UNIT - need + 1) * UNIT;
             e->room = need;
             return;
         }
@@ -276,7 +278,9 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
     {
         if (place >= PLACES) return;
         bool same = (c == last[place]);
-        history[place] = (history[place] << 1) | same;
+        uint8_t shift = (place & 1) * 4;
+        uint8_t h = ((past(place) << 1) | same) & 0x0F;
+        history[place / 2] = (history[place / 2] & (0xF0 >> shift)) | (h << shift);
         last[place] = c;
         changed2 = changed;
         changed = !same;
@@ -285,7 +289,7 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
     void done(void)
     {
         if (kind != MODEL_NONE) { // MAVLink leaves out zeros at the end
-            for (uint16_t i = len; i < kinds[kind].room; i++) last[kinds[kind].at + i] = 0;
+            for (uint16_t i = len; i < kinds[kind].room * UNIT; i++) last[kinds[kind].at + i] = 0;
         }
         field = FIELD_START;
     }
@@ -335,10 +339,10 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
             if (e) guess = (field == FIELD_SYS) ? e->sys : (field == FIELD_COMP) ? e->comp : (field == FIELD_ID) ? e->id : e->id >> 8;
             break;
         case FIELD_PAYLOAD:
-            if (kind == MODEL_NONE || pos >= kinds[kind].room) break;
+            if (kind == MODEL_NONE || pos >= kinds[kind].room * UNIT) break;
             place = kinds[kind].at + pos;
             guess = last[place];
-            context = (history[place] & 0x0F) * 16 + ((changed) ? 8 : 0) + ((changed2) ? 4 : 0) + (pos & 3);
+            context = past(place) * 16 + ((changed) ? 8 : 0) + ((changed2) ? 4 : 0) + (pos & 3);
             break;
         case FIELD_CHECK:
             guess = (proto >= PROTO_MSP1) ? check : mavlink_check();
@@ -412,8 +416,10 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
         return t ^ (uint8_t)check;
     }
 
+    uint8_t past(uint16_t place) const { return (history[place / 2] >> ((place & 1) * 4)) & 0x0F; }
+
     uint8_t last[PLACES];
-    uint8_t history[PLACES]; // a bit per time, 1: the guess was right
+    uint8_t history[PLACES / 2]; // of a place the last four times, 1: the guess was right
     uint8_t loose[MODEL_LOOSE_SIZE]; // by the two bytes before
     tKind kinds[KINDS];
     uint16_t chance[256 + FIELD_NUM * 4 + 1];

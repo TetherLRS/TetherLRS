@@ -73,6 +73,8 @@ jobs:
           (cd tools && python run_copy_st_drivers.py -silent)
           (cd src/common/mavlink && python fmav_generate_c_library.py)
           (cd src/common/dronecan && python dronecan_generate_c_library.py -np)
+      - name: Host test of the CAN port, which needs the generated messages
+        run: test/run_tests.sh test_dronecan_port.cpp
       - name: Build
         run: |
           set -o pipefail

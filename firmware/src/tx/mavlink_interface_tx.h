@@ -1,861 +1,547 @@
 //*******************************************************
-// Copyright (c) MLRS project
+// Copyright (c) TetherLRS project
 // GPL3
-// https://www.gnu.org/licenses/gpl-3.0.de.html
-// OlliW @ www.olliw.eu
-// TetherLRS changes: Copyright (c) TetherLRS project
+// https://www.gnu.org/licenses/gpl-3.0.html
+// after mLRS's MAVLink handling, Copyright (c) OlliW, www.olliw.eu
 //*******************************************************
-// Mavlink Interface TX Side
+// Rx Ser Link Mode = mavlink, mavlinkX: between the ground stations and the link
 //*******************************************************
+// Whole messages pass in both directions. With a second port (Tx Ser Port 2) they are routed: each one gets what is for it.
+//
+//   port 1, 2 --> parser --> to_link   --> getbuf()   --> the link
+//   port 1, 2 <-- parser <-- from_link <-- putbuf()   <-- the link
+//
+// The Tx module itself is a MAVLink component (Tx Mav Component): its settings are parameters a ground station can change.
 #ifndef MAVLINK_INTERFACE_TX_H
 #define MAVLINK_INTERFACE_TX_H
 #pragma once
 
 
 #include "../common/link_messages.h"
-#include "../common/libs/fifo.h"
-#define FASTMAVLINK_ROUTER_LINKS_MAX  4
+#define FASTMAVLINK_ROUTER_LINKS_MAX  3 // the link, and the two ports
 #define FASTMAVLINK_ROUTER_COMPONENTS_MAX  12
 #define FASTMAVLINK_ROUTER_LINK_PROPERTY_DEFAULT  FASTMAVLINK_ROUTER_LINK_PROPERTY_FLAG_ALWAYS_SEND_HEARTBEAT
 #include "../common/mavlink/out/lib/fastmavlink_router.h"
 #include "tasks.h"
+#ifdef USE_DISPLAY
+#include "autopilot_info.h"
+#endif
 
 
 extern volatile uint32_t millis32(void);
 extern bool connected_and_rx_setup_available(void);
-#ifdef USE_DISPLAY
-#include "autopilot_info.h"
-#endif
 extern bool serial_link_up(void);
 extern bool serial_data_old(void);
 extern bool link_packs(void);
 extern bool link_task_free(void);
 extern uint8_t tx_rx_selected(void);
-extern tSetup Setup;
 extern tGlobalConfig Config;
 extern tSerialPorts Serials;
-extern tStats stats;
 extern tTxTasks tasks;
 
 
-#define RADIO_LINK_SYSTEM_ID      (51 + Setup.Rx.MavlinkSystemID) // SiK uses 51, 68
-
-#define MAVLINK_BUF_SIZE          300 // needs to be larger than max MAVLink frame size = 286 bytes
+// the mode's own, see link_memory_owner
+struct tTxMavlinkMemory
+{
+    tMavlinkParser port[2]; // the messages coming from the ground stations
+    // and from the receivers, whose streams are not one. What a cycle brings waits in from_link, each payload behind
+    // its slot and length
+    tMavlinkParser link[RX_SLOT_NUM];
+    fmavx_status_t link_short[RX_SLOT_NUM]; // the short form's parser has but one, it is put aside for the next receiver's payload
+    tFifo<uint8_t,512> from_link; // a payload of each of four receivers, two of bonded lanes
+    uint8_t slot; // the payload being parsed: its receiver, and its bytes still in from_link
+    uint8_t left;
+    tFifo<uint8_t,512> to_link; // MUST hold the longest message
+    fmav_message_t work; // for the short form
+    uint8_t buf[LINK_MAVLINK_LEN_MAX];
+};
 
 
 class tTxMavlink
 {
   public:
-    void Init(void);
+    void Init(tTxMavlinkMemory* const _mem);
     void Do(void);
-    void FrameLost(uint8_t slot);
+    void FrameLost(uint8_t slot) { if (mine() && slot < RX_SLOT_NUM) mem->link[slot].Reset(); } // bytes are missing
     void LinkRestarted(void); // the payloads start over
     void ModeChanged(void) { fmavX_config_compression(mode_is_slow(Config.Mode)); }
 
-    void putbuf(uint8_t slot, uint8_t* const buf, uint16_t len);
-    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) { return fifo_link_out.GetBuf(buf, len_max); }
-    uint16_t put_waiting(void) { return fifo_link_in.Available(); } // of putbuf(), for the serial port
+    void putbuf(uint8_t slot, uint8_t* const buf, uint16_t len); // from the link
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) { take(); return mem->to_link.GetBuf(buf, len_max); } // for it
+    uint16_t put_waiting(void) { return (mine()) ? mem->from_link.Available() : 0; } // of putbuf(), for the serial port
     void flush(void);
 
   private:
-    void send_msg_fifo_link_out(fmav_message_t* const msg);
-    void send_msg_serial_out(void);
+    bool mine(void) const { return link_memory_owner == this; }
+    void take(void);
 
-    void send_radio_status(void); // to serial_out
+    bool routed(void) const { return port[1] != nullptr; }
+    void link_drop(void) { mem->from_link.Flush(); mem->left = 0; }
+    void link_do(void);
+    void port_do(void);
+    void to_link(tMavlinkParser* const m);
+    void send(uint8_t* const buf, uint16_t len); // a message of its own
 
-    uint16_t task_pending_mask;
-    uint32_t task_pending_delay_ms;
+    tTxMavlinkMemory* mem;
+    tSerialBase* port[2]; // the second one can be missing
+    uint8_t port_turn;
+    fmav_status_t status; // of the messages made here
+    uint32_t radio_status_ms;
 
-    tSerialBase* ser;
-    tSerialBase* ser2;
-    bool do_router(void) { return (ser2 != nullptr); }
+    // the component
 
-    // fields for link in -> parser -> serial out: a parser per receiver, their streams are not one; the fifo holds what
-    // a cycle brings, each payload behind its slot and length
-    fmav_status_t status_link_in[RX_SLOT_NUM]; // status for link in parser
-    bool link_in_plain[RX_SLOT_NUM];
-    fmavx_status_t statusX_link_in[RX_SLOT_NUM]; // mavlinkX has but one, it is put aside for the next receiver's payload
-    uint8_t buf_link_in[RX_SLOT_NUM][MAVLINK_BUF_SIZE]; // buffer for link in parser
-    fmav_status_t status_serial_out; // status for serial out (ser and ser2) messages
-    tFifo<char,512> fifo_link_in; // a payload of each of four receivers, two of bonded lanes
-    uint8_t link_in_slot; // the payload being parsed: its receiver, and its bytes still in the fifo
-    uint8_t link_in_left;
-    void parse_link_in_serial_out(void);
+    typedef enum {
+        ASK_NONE = 0,
+        ASK_PARAM       = 0x01,
+        ASK_VERSION     = 0x02,
+        ASK_HEARTBEAT   = 0x04,
+    } COMPONENT_ASK_ENUM;
 
-    // fields for ser/ser2 in -> parser -> link out
-    fmav_status_t status_ser_in; // status for ser in parser
-    uint8_t buf_ser_in[MAVLINK_BUF_SIZE]; // buffer for ser in parser
-    fmav_status_t status_ser2_in;
-    uint8_t buf_ser2_in[MAVLINK_BUF_SIZE];
-    tFifo<char,512> fifo_link_out; // needs to be at least 82 + 280
-    void parse_serial_in_link_out(void);
+    typedef enum {
+        STORE_NONE = 0,
+        STORE_RX,
+        STORE_TX,
+    } COMPONENT_STORE_ENUM;
 
-    fmav_message_t msg_buf; // temporary working buffer, to not burden stack
-    uint8_t _buf[MAVLINK_BUF_SIZE]; // temporary working buffer, to not burden stack
+    // the parameters: three of its own, then those of SetupParameter[] but for its first one, the bind phrase as a text
+    typedef enum {
+        PARAM_PSTORE = 0,
+        PARAM_CONFIG_ID,
+        PARAM_BINDPHRASE,
+        PARAM_OWN_NUM,
+        PARAM_NUM = SETUP_PARAMETER_NUM + PARAM_OWN_NUM - 1,
+    } COMPONENT_PARAM_ENUM;
 
-    // to inject RADIO_STATUS messages
-    uint32_t radio_status_tlast_ms;
-
-    // MAVLink component handling
-#ifdef USE_FEATURE_MAVLINK_COMPONENT
+    bool component_on(void) const { return Setup.Tx[Config.ConfigId].MavlinkComponent == TX_MAVLINK_COMPONENT_ENABLED; }
+    void component_do(uint32_t now_ms);
+    void component_handle(tMavlinkParser* const m);
+    void component_command(uint16_t id, uint32_t param1, const fmav_result_t* const r);
+    static uint8_t setup_idx(uint8_t param) { return param - PARAM_OWN_NUM + 1; }
+    const char* param_name(uint8_t param) const;
+    int16_t param_find(const char* const name) const;
+    uint8_t param_type(uint8_t param) const;
+    bool param_set(uint8_t param, float value);
+    void send_param(uint8_t param);
     void send_heartbeat(void);
-    void send_autopilot_version(void);
-    void send_cmd_ack(uint16_t cmd, uint8_t res, uint8_t tsysid, uint8_t tcompid);
-    void send_param_value(uint16_t param_idx);
-    void component_init(void);
-    void component_do(void);
-    bool component_task(uint8_t* const task);
-    void component_handle_msg(fmav_message_t* const msg);
+    void send_version(void);
 
-    uint16_t inject_task;
-    uint32_t heartbeat_tlast_ms;
-    bool param_request_list;
-    uint16_t param_send_param_idx;
-    uint32_t param_send_tlast_ms;
-#endif
+    uint8_t asked;
+    uint8_t param_next;
+    bool param_list; // all of them, one after the other
+    uint32_t param_ms;
+    uint32_t heartbeat_ms;
+    uint8_t store; // the settings are to be stored: the receiver's first
+    uint32_t store_ms;
 };
 
 
-void tTxMavlink::Init(void)
+void tTxMavlink::Init(tTxMavlinkMemory* const _mem)
 {
-    // ser2 != nullptr indicates that router is to be used
-    //
-    // 2\1      | SERIAL            | WBRIDGE/SERIAL2   | COM/USB
-    // ------------------------------------------------------------------
-    // NONE     | ser = serial      | ser = serial2     | ser = com
-    //          | ser2 = null       | ser2 = null       | ser2 = null
-    // ------------------------------------------------------------------
-    // SERIAL   | should not        | ser = serial2     | should not
-    //          | happen            | ser2 = serial     | happen
-    // ------------------------------------------------------------------
-    // WBRIDGE/ | ser = serial      | should not        | ser = com
-    // SERIAL2  | ser2 = serial2    | happen            | ser2 = serial2
-    // ------------------------------------------------------------------
-    ser = Serials.serial; // already sorted out in serialports.Init()
-    ser2 = nullptr;
+    mem = _mem;
+    link_memory_owner = nullptr;
 
+    port[0] = Serials.serial; // sorted out in Serials.Init()
+    port[1] = nullptr;
     switch (Setup.Tx[Config.ConfigId].SerialPort2) {
     case TX_SERIAL_PORT2_SERIAL:
     case TX_SERIAL_PORT2_SERIAL2:
     case TX_SERIAL_PORT2_WIRELESS_BRIDGE:
-        ser2 = Serials.serial2; // already sorted out in serialports.Init(), can be nullptr
+        port[1] = Serials.serial2;
         break;
     }
-
-    if (!ser) while(1){} // must not happen
-    if (ser == ser2) while(1){} // must not happen
+    if (!port[0] || port[0] == port[1]) while(1){} // must not happen
+    port_turn = 0;
 
     fmav_init();
-
-    for (uint8_t s = 0; s < RX_SLOT_NUM; s++) { status_link_in[s] = {}; link_in_plain[s] = false; statusX_link_in[s] = {}; }
-    link_in_slot = 0;
-    fifo_link_in.Init();
-    link_in_left = 0;
-    status_serial_out = {};
-
-    fmavX_init();
-    LinkRestarted();
-
-    status_ser_in = {};
-    status_ser2_in = {};
-    fifo_link_out.Init();
-
     fmav_router_init();
+    fmavX_init();
+    ModeChanged();
 
-    radio_status_tlast_ms = millis32() + 1000;
-
+    status = {};
+    radio_status_ms = millis32();
 #ifdef USE_DISPLAY
     autopilot_info.Init();
 #endif
 
-    task_pending_mask = 0;
-    task_pending_delay_ms = 0; // 0 means delay is disabled
-
-#ifdef USE_FEATURE_MAVLINK_COMPONENT
-    component_init();
-#endif
+    asked = ASK_NONE;
+    param_next = 0;
+    param_list = false;
+    param_ms = 0;
+    heartbeat_ms = millis32();
+    store = STORE_NONE;
+    store_ms = 0;
 }
 
 
-void tTxMavlink::FrameLost(uint8_t slot)
+void tTxMavlink::take(void)
 {
-    // reset parser link in -> serial out
-    if (slot < RX_SLOT_NUM) fmav_parse_reset(&status_link_in[slot]);
+    if (mine()) return;
+    link_memory_owner = this;
+    for (uint8_t n = 0; n < 2; n++) mem->port[n].Init();
+    for (uint8_t s = 0; s < RX_SLOT_NUM; s++) { mem->link[s].Init(); mem->link_short[s] = {}; }
+    mem->slot = 0;
+    mem->to_link.Init();
+    link_drop();
 }
 
 
-// a restart of the link: its payloads start over, so what of them waits to be parsed goes with them; only the slow
-// modes compress
+// what of the payloads waits to be parsed goes with them; only the slow modes shorten the payloads
 void tTxMavlink::LinkRestarted(void)
 {
-    fifo_link_in.Flush();
-    link_in_left = 0;
-    for (uint8_t s = 0; s < RX_SLOT_NUM; s++) FrameLost(s);
     ModeChanged();
+    if (!mine()) return;
+    link_drop();
+    for (uint8_t s = 0; s < RX_SLOT_NUM; s++) FrameLost(s);
 }
 
 
 void tTxMavlink::Do(void)
 {
-    uint32_t tnow_ms = millis32();
-    bool inject_radio_status = false;
+    uint32_t now_ms = millis32();
 
     if (!serial_link_up()) {
-        radio_status_tlast_ms = tnow_ms;
-        fifo_link_in.Flush();
-        link_in_left = 0;
+        if (mine()) link_drop();
 #ifdef USE_DISPLAY
         autopilot_info.StreamBroken();
 #endif
     }
-    if (serial_data_old()) fifo_link_out.Flush();
 
-    if (!SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) return; // not selected
+    if (!SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) return;
 
-    // parse link in -> serial out, do it before parse_serial_in_link_out()
-    parse_link_in_serial_out();
+    take();
+    if (serial_data_old()) mem->to_link.Flush();
 
-    // parse ser in -> link out
-    parse_serial_in_link_out();
+    link_do();
+    port_do();
 
-    if (Setup.Tx[Config.ConfigId].SendRadioStatus) {
-        if ((tnow_ms - radio_status_tlast_ms) >= 1000) {
-            radio_status_tlast_ms = tnow_ms;
-            inject_radio_status = true;
-        }
-    } else {
-        radio_status_tlast_ms = tnow_ms;
+    if (!Setup.Tx[Config.ConfigId].SendRadioStatus || !serial_link_up()) {
+        radio_status_ms = now_ms;
+    } else if (now_ms - radio_status_ms >= 1000) {
+        radio_status_ms = now_ms;
+        uint8_t buf[FASTMAVLINK_MSG_RADIO_STATUS_FRAME_LEN_MAX];
+        send(buf, link_radio_status(buf, 100, &status)); // no ground station looks at txbuf
+        return; // one a loop
     }
 
-    if (inject_radio_status) { // && serial.tx_is_empty()) {
-        inject_radio_status = false;
-        send_radio_status();
-        return; // only one per loop
-    }
-
-#ifdef USE_FEATURE_MAVLINK_COMPONENT
-    component_do(); // may send to serial_out, so should come last
-
-    uint8_t task;
-    if (component_task(&task)) {
-        // if true, can be TX_TASK_RX_PARAM_SET, TASK_NONE, TX_TASK_PARAM_STORE
-        // TASK_NONE then means to wait with processing of next task
-        if (task != TASK_NONE) tasks.SetMavlinkTask(task);
-        return;
-    }
-    task_pending_mask = 0; // should not be needed, but play it safe
-#endif
-}
-
-
-void tTxMavlink::parse_serial_in_link_out(void)
-{
-    // parse ser in -> link out
-    fmav_result_t result;
-
-if (!do_router()) {
-    // without router, parse ser in -> link out
-    if (fifo_link_out.HasSpace(290)) { // we have space for a full MAVLink message, so can safely parse
-        while (ser->available()) {
-            char c = ser->getc();
-            if (fmav_parse_and_check_to_frame_buf(&result, buf_ser_in, &status_ser_in, c)) {
-                if (result.res == FASTMAVLINK_PARSE_RESULT_OK) {
-                    fmav_frame_buf_to_msg(&msg_buf, &result, buf_ser_in); // requires RESULT_OK
-                    send_msg_fifo_link_out(&msg_buf);
-#ifdef USE_FEATURE_MAVLINK_COMPONENT
-                    component_handle_msg(&msg_buf);
-#endif
-                }
-                break; // do only one message per loop
-            }
-        }
-    }
-} else {
-    // with router, parse ser in, ser2 in -> link out
-    if (fifo_link_out.HasSpace(290)) { // we have space for a full MAVLink message, so can safely parse
-        // link 0 = fifo_link_out
-        // link 1 = ser
-        // link 2 = ser2
-
-        static uint8_t scheduled_ser = 0;
-        INCc(scheduled_ser, 2);
-        if ((scheduled_ser == 0) && !ser->available()) scheduled_ser = 1; // take next if nothing to do
-        if ((scheduled_ser == 1) && !ser2->available()) scheduled_ser = 0; // take next if nothing to do
-
-        while ((scheduled_ser == 0) && ser->available()) {
-            char c = ser->getc();
-            if (fmav_parse_and_check_to_frame_buf(&result, buf_ser_in, &status_ser_in, c)) {
-                fmav_router_handle_message(1, &result);
-                if (fmav_router_send_to_link(1)) {} // DO NOT REFLECT, SO THIS MUST NEVER HAPPEN !!
-                if (fmav_router_send_to_link(2)) {
-                    ser2->putmsg(buf_ser_in, result.frame_len);
-                }
-                if (result.res == FASTMAVLINK_PARSE_RESULT_OK) {
-                    fmav_frame_buf_to_msg(&msg_buf, &result, buf_ser_in); // requires RESULT_OK
-                    if (fmav_router_send_to_link(0)) {
-                        send_msg_fifo_link_out(&msg_buf);
-                    }
-#ifdef USE_FEATURE_MAVLINK_COMPONENT
-                    component_handle_msg(&msg_buf);
-#endif
-                }
-                break; // do only one message per loop
-            }
-        }
-
-        while ((scheduled_ser == 1) && ser2->available()) {
-            char c = ser2->getc();
-            if (fmav_parse_and_check_to_frame_buf(&result, buf_ser2_in, &status_ser2_in, c)) {
-                fmav_router_handle_message(2, &result);
-                if (fmav_router_send_to_link(1)) {
-                    ser->putmsg(buf_ser2_in, result.frame_len);
-                }
-                if (fmav_router_send_to_link(2)) {} // DO NOT REFLECT, SO THIS MUST NEVER HAPPEN !!
-                if (result.res == FASTMAVLINK_PARSE_RESULT_OK) {
-                    fmav_frame_buf_to_msg(&msg_buf, &result, buf_ser2_in); // requires RESULT_OK
-                    if (fmav_router_send_to_link(0)) {
-                        send_msg_fifo_link_out(&msg_buf);
-                    }
-#ifdef USE_FEATURE_MAVLINK_COMPONENT
-                    component_handle_msg(&msg_buf);
-#endif
-                }
-                break; // do only one message per loop
-            }
-        }
-
-    }
-} // end if(do_router())
-}
-
-
-void tTxMavlink::parse_link_in_serial_out(void)
-{
-fmav_result_t result;
-
-    while (link_in_left || fifo_link_in.Available()) {
-        if (!link_in_left) { // the next payload's slot and length
-            uint8_t slot = fifo_link_in.Get();
-            if (slot != link_in_slot) {
-                statusX_link_in[link_in_slot] = fmavx_status;
-                fmavx_status = statusX_link_in[slot];
-                link_in_slot = slot;
-            }
-            link_in_left = fifo_link_in.Get();
-            continue;
-        }
-        char c = fifo_link_in.Get();
-        link_in_left--;
-        uint8_t slot = link_in_slot;
-        uint8_t* const buf_link_in = this->buf_link_in[slot];
-
-        // parse link in -> serial out
-        if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X) {
-            link_parse_mavlink_to_frame_buf(&result, buf_link_in, &status_link_in[slot], &link_in_plain[slot], c);
-        } else {
-            fmav_parse_and_check_to_frame_buf(&result, buf_link_in, &status_link_in[slot], c);
-        }
-        if (result.res == FASTMAVLINK_PARSE_RESULT_OK) {
-
-if (!do_router()) {
-            // without router
-            ser->putmsg(buf_link_in, result.frame_len);
-} else {
-            // with router
-            fmav_router_handle_message(0, &result);
-            if (fmav_router_send_to_link(1)) {
-                ser->putmsg(buf_link_in, result.frame_len);
-            }
-            if (fmav_router_send_to_link(2)) {
-                ser2->putmsg(buf_link_in, result.frame_len);
-            }
-            if (fmav_router_send_to_link(0)) {} // DO NOT REFLECT, SO THIS MUST NEVER HAPPEN !!
-} // end if(do_router())
-
-#ifdef USE_DISPLAY
-            // the display follows the selected receiver
-            if (slot == tx_rx_selected()) {
-                fmav_frame_buf_to_msg(&msg_buf, &result, buf_link_in); // requires RESULT_OK
-                autopilot_info.handle_msg(&msg_buf);
-            }
-#endif
-
-            // Note: makes logically sense
-            // for some time it seemed important to not jump out early here, but appears to give issues with WLE however
-            // so return was re-enabled again
-            // https://github.com/olliw42/mLRS/issues/283
-            return; // do only one message per loop
-        } // if (result.res == FASTMAVLINK_PARSE_RESULT_OK)
-
-    } // while (fifo_link_in.Available())
-}
-
-
-void tTxMavlink::send_msg_fifo_link_out(fmav_message_t* const msg)
-{
-    uint16_t len;
-    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X && !link_packs()) {
-        len = fmavX_msg_to_frame_bufX(_buf, msg);
-    } else {
-        len = fmav_msg_to_frame_buf(_buf, msg);
-    }
-
-    fifo_link_out.PutBuf(_buf, len);
-}
-
-
-void tTxMavlink::send_msg_serial_out(void)
-{
-    // TODO: this could be be done more efficiently by not going via msg_serial_out
-    // but by generating directly into _buf
-
-    uint16_t len = fmav_msg_to_frame_buf(_buf, &msg_buf);
-
-    ser->putmsg(_buf, len);
-
-    if (ser2) ser2->putmsg(_buf, len);
-}
-
-
-void tTxMavlink::putbuf(uint8_t slot, uint8_t* const buf, uint16_t len)
-{
-    // whole or not at all, or the slots and lengths in the fifo lose step
-    if (slot >= RX_SLOT_NUM || !len || len > UINT8_MAX || !fifo_link_in.HasSpace(len + 2)) return;
-    fifo_link_in.Put(slot);
-    fifo_link_in.Put(len);
-    fifo_link_in.PutBuf(buf, len);
+    if (component_on()) component_do(now_ms);
 }
 
 
 void tTxMavlink::flush(void)
 {
-    fifo_link_out.Flush();
-    ser->flush();
-    if (ser2) ser2->flush();
+    if (mine()) mem->to_link.Flush();
+    if (port[1]) port[1]->flush();
 }
 
 
-//-------------------------------------------------------
-// Generate Messages
-//-------------------------------------------------------
-
-void tTxMavlink::send_radio_status(void)
+void tTxMavlink::send(uint8_t* const buf, uint16_t len)
 {
-uint8_t rssi, remrssi, txbuf, noise;
+    port[0]->putmsg(buf, len);
+    if (port[1]) port[1]->putmsg(buf, len);
+}
 
-    rssi = rssi_i8_to_ap(stats.GetLastRssi());
-    remrssi = rssi_i8_to_ap(stats.received_rssi);
 
-    // we don't have a reasonable noise measurement, but can use this field to report on the snr
-    // the snr can be positive and negative however, so we artificially set snr = 10 to zero
-    int16_t snr = -stats.GetLastSnr() + 10;
-    noise = (snr < 0) ? 0 : (snr > 127) ? 127 : snr;
+//-- from the link to the ports
 
-    // we do nothing, I'm not aware that any GCS respect this, and if so, it needs detailed investigation
-    txbuf = 100;
+void tTxMavlink::putbuf(uint8_t slot, uint8_t* const buf, uint16_t len)
+{
+    take();
+    // whole or not at all, or the slots and lengths lose step
+    if (slot >= RX_SLOT_NUM || !len || len > UINT8_MAX || !mem->from_link.HasSpace(len + 2)) return;
+    mem->from_link.Put(slot);
+    mem->from_link.Put(len);
+    mem->from_link.PutBuf(buf, len);
+}
 
-    fmav_msg_radio_status_pack(
-        &msg_buf,
-        RADIO_LINK_SYSTEM_ID, // sysid, SiK uses 51, 68
-        MAV_COMP_ID_TELEMETRY_RADIO,
-        rssi, remrssi, txbuf, noise, UINT8_MAX, 0, 0,
-        //uint8_t rssi, uint8_t remrssi, uint8_t txbuf, uint8_t noise, uint8_t remnoise, uint16_t rxerrors, uint16_t fixed,
-        &status_serial_out);
 
-    send_msg_serial_out();
+// one message at a time, the main loop has other things to do
+void tTxMavlink::link_do(void)
+{
+    while (mem->from_link.Available()) {
+        if (!mem->left) {
+            uint8_t slot = mem->from_link.Get();
+            mem->left = mem->from_link.Get();
+            if (slot != mem->slot) {
+                mem->link_short[mem->slot] = fmavx_status;
+                fmavx_status = mem->link_short[slot];
+                mem->slot = slot;
+            }
+        }
+        mem->left--;
+        tMavlinkParser* m = &mem->link[mem->slot];
+        if (!m->PutPlainOrShort(mem->from_link.Get())) continue;
+
+        if (!routed()) {
+            port[0]->putmsg(m->buf, m->Len());
+        } else {
+            fmav_router_handle_message(0, &m->result);
+            for (uint8_t n = 0; n < 2; n++) if (fmav_router_send_to_link(1 + n)) port[n]->putmsg(m->buf, m->Len());
+        }
+#ifdef USE_DISPLAY
+        if (mem->slot == tx_rx_selected()) autopilot_info.handle_msg(m);
+#endif
+        return;
+    }
+}
+
+
+//-- from the ports to the link
+
+void tTxMavlink::port_do(void)
+{
+    if (!mem->to_link.HasSpace(LINK_MAVLINK_LEN_MAX)) return;
+
+    // in turns, if there is something
+    if (!routed()) {
+        port_turn = 0;
+    } else if (port[1 - port_turn]->available()) {
+        port_turn = 1 - port_turn;
+    }
+    uint8_t n = port_turn;
+
+    tMavlinkParser* m = &mem->port[n];
+    while (port[n]->available()) {
+        if (!m->Put(port[n]->getc())) continue;
+        bool up = true;
+        if (routed()) {
+            fmav_router_handle_message(1 + n, &m->result);
+            if (fmav_router_send_to_link(2 - n)) port[1 - n]->putmsg(m->buf, m->Len());
+            up = fmav_router_send_to_link(0);
+        }
+        if (up) to_link(m);
+        if (component_on() && m->Known()) component_handle(m);
+        return;
+    }
+}
+
+
+void tTxMavlink::to_link(tMavlinkParser* const m)
+{
+    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X && !link_packs() && m->Known()) {
+        mem->to_link.PutBuf(mem->buf, m->Shorten(mem->buf, &mem->work));
+    } else {
+        mem->to_link.PutBuf(m->buf, m->Len());
+    }
 }
 
 
 //-------------------------------------------------------
-// Component/Parameter Handling
+// The component
 //-------------------------------------------------------
-// MissionPlanner inconveniences
-// - connection possible only with autopilot present
-// - one needs to call RefreshParams explicitly
-// - it doesn't disconnect/connect component upon loss of heartbeat and re-appearance of heartbeat
-// - doesn't update list if PARAM_VALUE are send voluntarily
-// MissionPlanner goodies
-// - sends MAV_CMD_PREFLIGHT_STORAGE ca 10 seconds after WriteParams
-#ifdef USE_FEATURE_MAVLINK_COMPONENT
+// MissionPlanner: connects only when there is an autopilot, wants its Refresh Params, does not take over a PARAM_VALUE it
+// has not asked for, and sends MAV_CMD_PREFLIGHT_STORAGE some 10 s after Write Params.
 
-// my mcselec usb vid/pids
-#define MAVLINK_VID               0x16D0
-#define MAVLINK_PID               0x0FCB
+#define MAVLINK_VID  0x16D0
+#define MAVLINK_PID  0x0FCB
 
 
-typedef enum {
-    INJECT_TASK_NONE                = 0,
-    INJECT_TASK_HEARTBEAT           = 0x0001,
-    INJECT_TASK_AUTOPILOT_VERSION   = 0x0002,
-    INJECT_TASK_PROTOCOL_VERSION    = 0x0004,
-    INJECT_TASK_PARAM_VALUE         = 0x0010,
-} INJECT_TASK;
+void tTxMavlink::component_do(uint32_t now_ms)
+{
+    if (now_ms - heartbeat_ms >= 1000) {
+        heartbeat_ms = now_ms;
+        asked |= ASK_HEARTBEAT;
+    }
+    if (param_list && now_ms - param_ms >= 50) {
+        param_ms = now_ms;
+        asked |= ASK_PARAM;
+    }
+
+    if (asked & ASK_PARAM) { // one a loop
+        asked &=~ ASK_PARAM;
+        send_param(param_next);
+        if (++param_next >= PARAM_NUM) param_list = false;
+    } else if (asked & ASK_VERSION) {
+        asked &=~ ASK_VERSION;
+        send_version();
+    } else if (asked & ASK_HEARTBEAT) {
+        asked &=~ ASK_HEARTBEAT;
+        send_heartbeat();
+    }
+
+    if (store == STORE_RX) {
+        tasks.Set(TASK_RX_PARAM_SET);
+        store = STORE_TX;
+        store_ms = now_ms;
+    } else if (store == STORE_TX) {
+        if (now_ms - store_ms < 50) return; // the answer leaves first
+        if (connected_and_rx_setup_available() && !link_task_free()) return; // and the receiver has its settings
+        tasks.Set(TASK_PARAM_STORE);
+        store = STORE_NONE;
+    }
+}
 
 
-// the parameter list needs to be mangled
-uint8_t pstore_u8 = 0;
-uint32_t bindphrase_u32;
+void tTxMavlink::component_handle(tMavlinkParser* const m)
+{
+    fmav_result_t* const r = &m->result;
+    if (!fmav_msg_result_is_for_me(RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO, r)) return;
+    bool only_me = (r->target_sysid == RADIO_LINK_SYSTEM_ID && r->target_compid == MAV_COMP_ID_TELEMETRY_RADIO);
 
-#define PARAM_LIST_TYPE_LIST  MAV_PARAM_TYPE_UINT8
-#define PARAM_LIST_TYPE_INT8  MAV_PARAM_TYPE_INT8
+    switch (r->msgid) {
+    case FASTMAVLINK_MSG_ID_PARAM_REQUEST_LIST:
+        param_list = true;
+        param_next = 0;
+        param_ms = millis32() - 100;
+        break;
 
-// we don't put it in flash but ram, since some pointers need to be modified on init
-fmav_param_entry_t fmav_param_list[] = {
-    { (uint8_t*)&(pstore_u8), MAV_PARAM_TYPE_UINT8, "PSTORE" },
-    { (uint8_t*)&(Setup._ConfigId), MAV_PARAM_TYPE_UINT8, "CONFIG ID" }, // we don't use config_id class here
-    { (uint32_t*)&(bindphrase_u32), MAV_PARAM_TYPE_UINT32, "BIND_PHRASE_U32" },
-    #define X(p,t, n,mn, d,mi,ma,u, s, amp) { \
-            .ptr = (t*)&(p), \
-            .type = PARAM_LIST_TYPE_##t, \
-            .name = mn },
-    SETUP_PARAMETER_LIST_COMMON_FURTHER \
-    SETUP_PARAMETER_LIST_TX \
-    SETUP_PARAMETER_LIST_RX
-    #undef X
-};
+    case FASTMAVLINK_MSG_ID_PARAM_REQUEST_READ: {
+        fmav_param_request_read_t p;
+        m->Decode(&p);
+        int16_t i = (p.param_index < 0) ? param_find(p.param_id) : p.param_index;
+        if (i < 0 || i >= PARAM_NUM) break;
+        param_next = i;
+        asked |= ASK_PARAM;
+        break; }
 
-#define MAV_PARAM_PSTORE_IDX      0
-#define MAV_PARAM_BINDPHRASE_IDX  2
+    case FASTMAVLINK_MSG_ID_PARAM_SET: {
+        if (!only_me) break;
+        fmav_param_set_t p;
+        m->Decode(&p);
+        int16_t i = param_find(p.param_id);
+        if (i < 0 || p.param_type != param_type(i)) break;
+        param_set(i, p.param_value);
+        param_next = i; // the answer says what it is now
+        asked |= ASK_PARAM;
+        break; }
 
-#define FASTMAVLINK_PARAM_NUM     sizeof(fmav_param_list)/sizeof(fmav_param_entry_t)
-STATIC_ASSERT(FASTMAVLINK_PARAM_NUM == SETUP_PARAMETER_NUM + MAV_PARAM_BINDPHRASE_IDX, "FASTMAVLINK_PARAM_NUM missmatch")
-#include "../common/mavlink/out/lib/fastmavlink_parameters.h"
+    case FASTMAVLINK_MSG_ID_COMMAND_LONG: {
+        if (!only_me) break;
+        fmav_command_long_t p;
+        m->Decode(&p);
+        component_command(p.command, p.param1, r);
+        break; }
+
+    case FASTMAVLINK_MSG_ID_COMMAND_INT: {
+        if (!only_me) break;
+        fmav_command_int_t p;
+        m->Decode(&p);
+        component_command(p.command, p.param1, r);
+        break; }
+    }
+}
+
+
+void tTxMavlink::component_command(uint16_t id, uint32_t param1, const fmav_result_t* const r)
+{
+    bool known = (id == MAV_CMD_REQUEST_PROTOCOL_VERSION || id == MAV_CMD_REQUEST_AUTOPILOT_CAPABILITIES ||
+                  (id == MAV_CMD_REQUEST_MESSAGE &&
+                   (param1 == FASTMAVLINK_MSG_ID_AUTOPILOT_VERSION || param1 == FASTMAVLINK_MSG_ID_PROTOCOL_VERSION)));
+    if (known) asked |= ASK_VERSION; // MAVLink has nothing for the protocol's any more, the autopilot's says it is 2
+
+    uint8_t buf[FASTMAVLINK_MSG_COMMAND_ACK_FRAME_LEN_MAX];
+    send(buf, fmav_msg_command_ack_pack_to_frame_buf(
+        buf, RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
+        id, (known) ? MAV_RESULT_ACCEPTED : MAV_RESULT_DENIED, 0, 0, r->sysid, r->compid, &status));
+}
+
+
+//-- its parameters
+
+const char* tTxMavlink::param_name(uint8_t param) const
+{
+    switch (param) {
+    case PARAM_PSTORE: return "PSTORE";
+    case PARAM_CONFIG_ID: return "CONFIG ID";
+    case PARAM_BINDPHRASE: return "BIND_PHRASE_U32";
+    }
+    return SetupParameter[setup_idx(param)].m_name;
+}
+
+
+int16_t tTxMavlink::param_find(const char* const name) const
+{
+    for (uint8_t i = 0; i < PARAM_NUM; i++) if (!strncmp(name, param_name(i), 16)) return i; // 16 need no end
+    return -1;
+}
+
+
+uint8_t tTxMavlink::param_type(uint8_t param) const
+{
+    if (param == PARAM_BINDPHRASE) return MAV_PARAM_TYPE_UINT32;
+    if (param < PARAM_OWN_NUM || SetupParameter[setup_idx(param)].type == SETUP_PARAM_TYPE_LIST) return MAV_PARAM_TYPE_UINT8;
+    return MAV_PARAM_TYPE_INT8;
+}
+
+
+// a value the CLI would refuse is refused here too
+bool tTxMavlink::param_set(uint8_t param, float value)
+{
+    uint8_t v[4]; // a float carries the bytes of any type
+    memcpy(v, &value, 4);
+
+    switch (param) {
+    case PARAM_PSTORE:
+        if (v[0]) store = STORE_RX;
+        return true;
+    case PARAM_CONFIG_ID:
+        if (v[0] >= SETUP_CONFIG_NUM) return false;
+        Setup._ConfigId = v[0];
+        return true;
+    case PARAM_BINDPHRASE: {
+        uint32_t phrase;
+        memcpy(&phrase, v, 4);
+        bindphrase_from_u32(Setup.Common[Config.ConfigId].BindPhrase, phrase);
+        break; }
+    default: {
+        bool rx_changed;
+        int32_t i = (param_type(param) == MAV_PARAM_TYPE_INT8) ? (int8_t)v[0] : v[0];
+        if (!param_set_val_fromint(&rx_changed, i, setup_idx(param))) return false;
+        }
+    }
+
+    setup_sanitize_config(Config.ConfigId);
+    // what would end this very conversation is not to be set from here
+    Setup.Tx[Config.ConfigId].MavlinkComponent = TX_MAVLINK_COMPONENT_ENABLED;
+    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) Setup.Rx.SerialLinkMode = SERIAL_LINK_MODE_MAVLINK;
+    return true;
+}
+
+
+void tTxMavlink::send_param(uint8_t param)
+{
+    fmav_param_value_t p = {};
+    uint8_t v[4] = {};
+    switch (param) {
+    case PARAM_PSTORE: break;
+    case PARAM_CONFIG_ID: v[0] = Setup._ConfigId; break;
+    case PARAM_BINDPHRASE: {
+        uint32_t phrase = u32_from_bindphrase(Setup.Common[Config.ConfigId].BindPhrase);
+        memcpy(v, &phrase, 4);
+        break; }
+    default: v[0] = *(uint8_t*)SetupParameterPtr(setup_idx(param));
+    }
+    memcpy(&p.param_value, v, 4);
+    p.param_type = param_type(param);
+    p.param_count = PARAM_NUM;
+    p.param_index = param;
+    const char* const name = param_name(param);
+    memcpy(p.param_id, name, (strlen(name) < sizeof(p.param_id)) ? strlen(name) : sizeof(p.param_id));
+
+    uint8_t buf[FASTMAVLINK_MSG_PARAM_VALUE_FRAME_LEN_MAX];
+    send(buf, fmav_msg_param_value_encode_to_frame_buf(buf, RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO, &p, &status));
+}
 
 
 void tTxMavlink::send_heartbeat(void)
 {
-    fmav_msg_heartbeat_pack(
-        &msg_buf,
-        RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,  // sysid, compid, SiK uses 51, 68
-        MAV_TYPE_GENERIC, // type ???
-        MAV_AUTOPILOT_INVALID,
-        MAV_MODE_FLAG_SAFETY_ARMED,
-        0,
-        MAV_STATE_ACTIVE,
-        //uint8_t type, uint8_t autopilot, uint8_t base_mode, uint32_t custom_mode, uint8_t system_status,
-        &status_serial_out);
-
-    send_msg_serial_out();
+    uint8_t buf[FASTMAVLINK_MSG_HEARTBEAT_FRAME_LEN_MAX];
+    send(buf, fmav_msg_heartbeat_pack_to_frame_buf(
+        buf, RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
+        MAV_TYPE_GENERIC, MAV_AUTOPILOT_INVALID, MAV_MODE_FLAG_SAFETY_ARMED, 0, MAV_STATE_ACTIVE, &status));
 }
 
 
-void tTxMavlink::send_autopilot_version(void)
+void tTxMavlink::send_version(void)
 {
-uint8_t dummy[18+2] = {};
+    fmav_autopilot_version_t p = {};
+    p.capabilities = MAV_PROTOCOL_CAPABILITY_MAVLINK2 | MAV_PROTOCOL_CAPABILITY_PARAM_ENCODE_BYTEWISE | MAV_PROTOCOL_CAPABILITY_COMMAND_INT;
+    p.flight_sw_version = VERSION;
+    p.vendor_id = MAVLINK_VID;
+    p.product_id = MAVLINK_PID;
 
-    fmav_msg_autopilot_version_pack(
-        &msg_buf,
-        RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO, // sysid, compid, SiK uses 51, 68
-        MAV_PROTOCOL_CAPABILITY_MAVLINK2 | MAV_PROTOCOL_CAPABILITY_PARAM_ENCODE_BYTEWISE | MAV_PROTOCOL_CAPABILITY_COMMAND_INT,
-        VERSION, 0, 0, 0,
-        dummy, dummy, dummy,
-        MAVLINK_VID, MAVLINK_PID, 0, dummy, // TODO: set a uid
-        //uint64_t capabilities,
-        //uint32_t flight_sw_version, uint32_t middleware_sw_version, uint32_t os_sw_version, uint32_t board_version,
-        //const uint8_t* flight_custom_version, const uint8_t* middleware_custom_version, const uint8_t* os_custom_version,
-        //uint16_t vendor_id, uint16_t product_id, uint64_t uid, const uint8_t* uid2,
-        &status_serial_out);
-
-    send_msg_serial_out();
+    uint8_t buf[FASTMAVLINK_MSG_AUTOPILOT_VERSION_FRAME_LEN_MAX];
+    send(buf, fmav_msg_autopilot_version_encode_to_frame_buf(buf, RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO, &p, &status));
 }
-
-
-void tTxMavlink::send_cmd_ack(uint16_t cmd, uint8_t res, uint8_t tsysid, uint8_t tcompid)
-{
-    fmav_msg_command_ack_pack(
-        &msg_buf,
-        RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,  // sysid, compid, SiK uses 51, 68
-        cmd, res, 0, 0,
-        tsysid, tcompid,
-        //uint16_t command, uint8_t result, uint8_t progress, int32_t result_param2,
-        //uint8_t target_system, uint8_t target_component,
-        &status_serial_out);
-
-    send_msg_serial_out();
-}
-
-
-void tTxMavlink::send_param_value(uint16_t param_idx)
-{
-    // if BIND_PHRASE_U32, then do special handling, get bind_phrase_u32 from bind_phrase
-    if (param_idx == MAV_PARAM_BINDPHRASE_IDX) {
-        bindphrase_u32 = u32_from_bindphrase(Setup.Common[Config.ConfigId].BindPhrase);
-    }
-
-    fmav_param_value_t payload;
-    if (!fmav_param_get_param_value(&payload, param_idx)) return; // fill fmav_param_value_t structure from list
-
-    fmav_msg_param_value_encode(
-        &msg_buf,
-        RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,  // sysid, compid, SiK uses 51, 68
-        &payload,
-        &status_serial_out);
-
-    send_msg_serial_out();
-}
-
-
-void tTxMavlink::component_handle_msg(fmav_message_t* const msg)
-{
-    if (Setup.Tx[Config.ConfigId].MavlinkComponent != TX_MAVLINK_COMPONENT_ENABLED) return;
-
-    if (!fmav_msg_is_for_me(RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO, msg)) return; // not for us
-
-    switch (msg->msgid) {
-        case FASTMAVLINK_MSG_ID_PARAM_REQUEST_READ: {
-            fmav_param_request_read_t payload;
-            fmav_msg_param_request_read_decode(&payload, msg);
-            uint16_t param_idx;
-            if (fmav_param_do_param_request_read(&param_idx, &payload)) { // search list for param idx
-                param_send_param_idx = param_idx;
-                inject_task |= INJECT_TASK_PARAM_VALUE;
-            }
-            break;}
-
-        case FASTMAVLINK_MSG_ID_PARAM_REQUEST_LIST: {
-            param_request_list = true;
-            param_send_param_idx = 0;
-            param_send_tlast_ms = millis32() - 100;
-            break;}
-
-        case FASTMAVLINK_MSG_ID_PARAM_SET: {
-            if (msg->target_sysid != RADIO_LINK_SYSTEM_ID ||
-                msg->target_compid != MAV_COMP_ID_TELEMETRY_RADIO) break; // only accept if targeted at us
-
-            fmav_param_set_t payload;
-            fmav_msg_param_set_decode(&payload, msg);
-            uint16_t param_idx;
-            if (fmav_param_do_param_set(&param_idx, &payload)) { // search list for param idx
-                // TetherLRS: a value the CLI would refuse (a band or mode the connected receiver cannot take) is undone
-                uint8_t sp = param_idx - MAV_PARAM_BINDPHRASE_IDX; // the same parameter in SetupParameter[]
-                bool is_list = (param_idx > MAV_PARAM_BINDPHRASE_IDX && SetupParameter[sp].type == SETUP_PARAM_TYPE_LIST);
-                uint8_t* list_value = (uint8_t*)fmav_param_list[param_idx].ptr;
-                uint8_t was = (is_list) ? *list_value : 0;
-                fmav_param_set_value(param_idx, payload.param_value); // set value
-                if (is_list && (*list_value >= 16 || !(param_get_allowed_mask(sp) & (1 << *list_value)))) {
-                    *list_value = was;
-                }
-                // sanitize settings
-                setup_sanitize_config(Config.ConfigId);
-                // don't allow setting TX_MAV_PARAMS
-                Setup.Tx[Config.ConfigId].MavlinkComponent = TX_MAVLINK_COMPONENT_ENABLED;
-                // don't allow disabling setting RX_SER_LNK_MODE
-                if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) {
-                    Setup.Rx.SerialLinkMode = SERIAL_LINK_MODE_MAVLINK;
-                }
-                // if BIND_PHRASE_U32 do special handling
-                if (param_idx == MAV_PARAM_BINDPHRASE_IDX) {
-                    bindphrase_from_u32(Setup.Common[Config.ConfigId].BindPhrase, bindphrase_u32);
-                }
-                // if PSTORE invoke paramstore
-                if (param_idx == MAV_PARAM_PSTORE_IDX && pstore_u8) {
-                    pstore_u8 = 0;
-                    task_pending_mask = (1 << TASK_RX_PARAM_SET) | (1 << TASK_PARAM_STORE);
-                    task_pending_delay_ms = millis32();
-                    if (task_pending_delay_ms == 0) task_pending_delay_ms = -1; // 0 indicates disabled
-                }
-                // send a PARAM_VALUE response
-                param_send_param_idx = param_idx;
-                inject_task |= INJECT_TASK_PARAM_VALUE;
-            }
-            break;}
-
-        case FASTMAVLINK_MSG_ID_COMMAND_INT:
-        case FASTMAVLINK_MSG_ID_COMMAND_LONG: {
-            if (msg->target_sysid != RADIO_LINK_SYSTEM_ID ||
-                msg->target_compid != MAV_COMP_ID_TELEMETRY_RADIO) break; // only accept if targeted at us
-
-            uint16_t command;
-            uint32_t param1;
-            if (msg->msgid == FASTMAVLINK_MSG_ID_COMMAND_LONG) {
-                command = fmav_msg_command_long_get_field_command(msg);
-                param1 = (uint32_t)fmav_msg_command_long_get_field_param1(msg);
-            } else {
-                command = fmav_msg_command_int_get_field_command(msg);
-                param1 = (uint32_t)fmav_msg_command_int_get_field_param1(msg);
-            }
-
-            uint8_t res = MAV_RESULT_DENIED;
-
-            switch (command) {
-                case MAV_CMD_REQUEST_MESSAGE: // #512
-                    switch (param1) { // param1: MAVLink message id of requested message
-                        case FASTMAVLINK_MSG_ID_AUTOPILOT_VERSION: // #148
-                            inject_task |= INJECT_TASK_AUTOPILOT_VERSION;
-                            res = MAV_RESULT_ACCEPTED;
-                            break;
-                        case FASTMAVLINK_MSG_ID_PROTOCOL_VERSION: // #300
-                            inject_task |= INJECT_TASK_PROTOCOL_VERSION;
-                            res = MAV_RESULT_ACCEPTED;
-                            break;
-                    }
-                    // we ignore param7 (target address for requested message, if message has target address fields, 0,1,2)
-                    break;
-                case MAV_CMD_REQUEST_PROTOCOL_VERSION: // #519, replaced by MAV_CMD_REQUEST_MESSAGE
-                    // we ignore param1 (should test for 0,1, and ignore else)
-                    inject_task |= INJECT_TASK_PROTOCOL_VERSION;
-                    res = MAV_RESULT_ACCEPTED;
-                    break;
-                case MAV_CMD_REQUEST_AUTOPILOT_CAPABILITIES: // #520, replaced by MAV_CMD_REQUEST_MESSAGE
-                    // we ignore param1 (should test for 0,1, and ignore else)
-                    inject_task |= INJECT_TASK_AUTOPILOT_VERSION;
-                    res = MAV_RESULT_ACCEPTED;
-                    break;
-            } //end of switch (command)
-
-            // that's a small message, so let's hope buf has enough space
-            send_cmd_ack(command, res, msg->sysid, msg->compid);
-            break;}
-
-      } // end of switch (msg->msgid)
-}
-
-
-void tTxMavlink::component_do(void)
-{
-    if (Setup.Tx[Config.ConfigId].MavlinkComponent != TX_MAVLINK_COMPONENT_ENABLED) return;
-
-    uint32_t tnow_ms = millis32();
-
-    // heartbeat
-
-    if ((tnow_ms - heartbeat_tlast_ms) >= 1000) {
-        heartbeat_tlast_ms = tnow_ms;
-        inject_task |= INJECT_TASK_HEARTBEAT;
-    }
-
-    // param handling
-
-    if (param_request_list) {
-        if ((tnow_ms - param_send_tlast_ms) >= 50) { // send next param in 50 ms
-            param_send_tlast_ms = tnow_ms;
-            inject_task |= INJECT_TASK_PARAM_VALUE;
-        }
-    }
-
-    // send pending messages
-
-    if (inject_task & INJECT_TASK_PARAM_VALUE) {
-        inject_task &=~ INJECT_TASK_PARAM_VALUE;
-        send_param_value(param_send_param_idx);
-        param_send_param_idx++;
-        if (param_send_param_idx >= FASTMAVLINK_PARAM_NUM) param_request_list = false;
-        return; // only one per loop
-    }
-
-    if (inject_task & INJECT_TASK_AUTOPILOT_VERSION) {
-        inject_task &=~ INJECT_TASK_AUTOPILOT_VERSION;
-        send_autopilot_version();
-        return; // only one per loop
-    }
-
-    if (inject_task & INJECT_TASK_PROTOCOL_VERSION) {
-        inject_task &=~ INJECT_TASK_PROTOCOL_VERSION;
-        // note: message PROTOCOL_VERSION (#300) is deprecated and replaced by nothing
-        send_autopilot_version();
-        return; // only one per loop
-    }
-
-    if (inject_task & INJECT_TASK_HEARTBEAT) { // check available size!?
-        inject_task &=~ INJECT_TASK_HEARTBEAT;
-        send_heartbeat();
-        return; // only one per loop
-    }
-}
-
-
-bool tTxMavlink::component_task(uint8_t* const task)
-{
-    if (Setup.Tx[Config.ConfigId].MavlinkComponent != TX_MAVLINK_COMPONENT_ENABLED) {
-        *task = TASK_NONE;
-        return false;
-    }
-
-    if (task_pending_mask & (1 << TASK_RX_PARAM_SET)) {
-        task_pending_mask &=~ (1 << TASK_RX_PARAM_SET);
-        *task = TASK_RX_PARAM_SET;
-        return true;
-    }
-
-    if (task_pending_mask & (1 << TASK_PARAM_STORE)) {
-        // we need to wait for the previous link task to finish
-        // link task is not free in connection stage, so skip if not in connection stage
-        if (connected_and_rx_setup_available() && !link_task_free()) {
-            *task = TASK_NONE;
-            return true;
-        }
-        // delay by 50 ms, so a response message is send
-        if (task_pending_delay_ms) {
-            if ((millis32() - task_pending_delay_ms) < 50) {
-                *task = TASK_NONE;
-                return true;
-            }
-            task_pending_delay_ms = 0;
-        }
-        task_pending_mask &=~ (1 << TASK_PARAM_STORE);
-        *task = TASK_PARAM_STORE;
-        return true;
-    }
-
-    *task = TASK_NONE;
-    return false;
-}
-
-
-void tTxMavlink::component_init(void)
-{
-    heartbeat_tlast_ms = millis32();
-
-    param_request_list = false;
-    param_send_param_idx = 0;
-    param_send_tlast_ms = 0;
-
-    inject_task = INJECT_TASK_NONE;
-
-    pstore_u8 = 0;
-    bindphrase_u32 = u32_from_bindphrase(Setup.Common[Config.ConfigId].BindPhrase);
-    // set pointers, taking into account ConfigId
-    // idx points into SetupParameter[], not fmav_param_list
-    // all extra parameters need to come before bind phrase
-    for (uint8_t idx = MAV_PARAM_BINDPHRASE_IDX; idx < SETUP_PARAMETER_NUM; idx++) {
-        fmav_param_list[MAV_PARAM_BINDPHRASE_IDX + idx].ptr = SetupParameterPtr(idx);
-    }
-}
-
-#endif // USE_FEATURE_MAVLINK_COMPONENT
 
 
 #endif // MAVLINK_INTERFACE_TX_H
-
-/*
-sx_serial:
-
-            TxSerialPort
-  serial  o --\ :                  RxLinkMode
-  serial2 o ---\:                      :
-  wbridge o --- o <=====> transp. o --\:
-  com     o ---/          msp     o -- o  sx_serial  ---> sx_serial.getbuf()    ---> transmit ~~~>
-                          mavlink o --/                   sx_serial.putc()
-                                                     <--- sx_serial.putbuf()    <--- receive <~~~
-
-mavlink (without router):
-
-            TxSerialPort
-  serial  o --\ :
-  serial2 o ---\:
-  wbridge o --- o <====> o mavlink  ---> fifo_link_out ---> getbuf()            ---> sx_serial
-  com     o ---/                    <--- fifo_link_in  <--- putbuf()            <---
-
-  Do:
-    ser->available()  --->  parse&check  --->  msg_to_buf(X)
-    ser->getc()             buf_serial_in      fifo_link_out.PutBuf()
-                            status_serial_in
-
-  read serialport, send fifo_link_in:
-    getbuf():     fifo_link_out.GetBuf()
-
-  read link, send serialport:
-    putc():       parse&check(X)  --->  but_to_msg(), msgtobuf(), ser->putmsg()
-                  buf_link_in
-                  status_link_in
-*/

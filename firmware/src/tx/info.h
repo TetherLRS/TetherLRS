@@ -1,59 +1,43 @@
 //*******************************************************
-// Copyright (c) MLRS project
+// Copyright (c) TetherLRS project
 // GPL3
 // https://www.gnu.org/licenses/gpl-3.0.de.html
-// OlliW @ www.olliw.eu
 //*******************************************************
-// INFO
-//********************************************************
+// What the Tx knows of its wireless module: the name a phone or a PC sees it under
+//*******************************************************
 #ifndef INFO_H
 #define INFO_H
 #pragma once
 
 
-//-------------------------------------------------------
-// Info Class
-//-------------------------------------------------------
+#include <string.h>
+
 
 class tTxInfo
 {
   public:
-    void Init(void)
+    void Init(void) { wireless[0] = '\0'; }
+
+    void SetWireless(const char* const name)
     {
-        wireless.device_id = 0; // unknown
-        wireless.device_name[0] = '\0'; // unknown
+        strncpy(wireless, name, sizeof(wireless) - 1);
+        wireless[sizeof(wireless) - 1] = '\0';
     }
 
-    bool WirelessDeviceName_cli(char* const s)
+    const char* Wireless(void) const { return wireless; } // empty: not known
+
+    // for the display: "mLRS-12345" of "mLRS-12345 AP UDP", "TLRS-12345" of an HC04's "Matek-TLRS-12345-BT"
+    void WirelessShort(char s[10 + 1]) const
     {
-        if (wireless.device_name[0]) {
-            strncpy(s, wireless.device_name, sizeof(wireless.device_name)-1);
-            return true;
-        }
-        return false;
+        const char* name = wireless;
+        if (!strncmp(name, "Matek-", 6)) name += 6;
+        uint8_t n = 0;
+        while (n < 10 && name[n] && name[n] != ' ') { s[n] = name[n]; n++; }
+        s[n] = '\0';
     }
 
-    bool WirelessDeviceName_disp(char* const s)
-    {
-        if (wireless.device_name[0]) {
-            // esp bridge: mLRS-xxxx AP UDP
-            // HC04: Matek-TLRS-xxxxx-BT
-            if (!strncmp(wireless.device_name, "Matek-", 6)) {
-                strcpy(s, wireless.device_name + 6); // strip off "Matek-"
-                s[10] = '\0'; // strip off "-BT"
-            } else {
-                strcpy(s, wireless.device_name);
-                s[9] = '\0';  // strip off " AP UDP" or whatever comes, note: strncpy() is not reliable
-            }
-            return true;
-        }
-        return false;
-    }
-
-    struct {
-        uint16_t device_id; // device_id as used in SSID
-        char device_name[48]; // SSID
-    } wireless;
+  private:
+    char wireless[48];
 };
 
 

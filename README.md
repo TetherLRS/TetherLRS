@@ -185,13 +185,14 @@ You use it, and the hardware you flash with it, entirely at your own risk.
 ## Credits
 
 - **[mLRS](https://github.com/olliw42/mLRS)** by OlliW and the mLRS contributors: where TetherLRS began. `firmware/`
-  starts from mLRS at commit `1eca7374` (v1.4.05 dev), and the chip libraries, the support for its boards, the screens and
-  most of the MAVLink handling are still theirs. Thank you.
+  starts from mLRS at commit `1eca7374` (v1.4.05 dev), and the chip and STM32 libraries, the support for its boards and the
+  short form of MAVLink are still theirs. Thank you.
 - **[ExpressLRS](https://github.com/ExpressLRS/ExpressLRS)** and its community: the hardware descriptions in
   [ExpressLRS/targets](https://github.com/ExpressLRS/targets) the builds are generated from, the single-radio antenna
   diversity, and the hardware TetherLRS runs on.
 - [fastMAVLink](https://github.com/olliw42/fastmavlink) and [MAVLink](https://mavlink.io), Semtech's radio drivers as
-  mLRS uses them, [NeoPixelBus](https://github.com/Makuna/NeoPixelBus), [esptool-js](https://github.com/espressif/esptool-js),
+  mLRS uses them, [libcanard](https://github.com/dronecan/libcanard), [Monocypher](https://monocypher.org),
+  [NeoPixelBus](https://github.com/Makuna/NeoPixelBus), [esptool-js](https://github.com/espressif/esptool-js),
   [Tauri](https://tauri.app) and [Svelte](https://svelte.dev).
 
 ## License

@@ -99,6 +99,15 @@ uint8_t nr, n;
         if (SetupParameter[param_idx].ptr == &(Setup.Rx.SerialLinkMode)) {
             optstr = SETUP_OPT_SERIAL_LINK_MODE_DISP;
         }
+        if (SetupParameter[param_idx].ptr == &(Setup.Common[0].RadioScheme)) {
+            optstr = SETUP_OPT_RADIO_SCHEME_DISP;
+        }
+        if (SetupParameter[param_idx].ptr == &(Setup.Rx.SerialOut2)) {
+            optstr = SETUP_OPT_RX_SER_OUT2_DISP;
+        }
+        if (SetupParameter[param_idx].ptr == &(Setup.Rx.Test)) {
+            optstr = SETUP_OPT_RX_TEST_DISP;
+        }
     }
 
     seps[0] = -1;
@@ -975,10 +984,9 @@ void tTxCli::print_device_version(void)
     print_layout_version_warning();
 
     puts("  Tx: " DEVICE_NAME ", " VERSIONONLYSTR);
-    char s[48];
-    if (txinfo.WirelessDeviceName_cli(s)) {
+    if (txinfo.Wireless()[0]) {
         puts(", ");
-        puts(s);
+        puts(txinfo.Wireless());
     }
     putsn("");
 
@@ -1214,7 +1222,7 @@ void tTxCli::get_rx_log(uint8_t page)
 {
     rx_log_wanted = page;
     rx_log_here = false;
-    tasks.SetCliTask(TASK_GET_RX_LOG);
+    tasks.Set(TASK_GET_RX_LOG);
     tlast_ms = millis32();
     print_it(CLI_STATE_PRINT_RX_LOG);
 }
@@ -1379,12 +1387,12 @@ bool rx_param_changed;
             } else {
                 print_config_id();
                 print_param(param_idx);
-                if (rx_param_changed) tasks.SetCliTask(TASK_RX_PARAM_SET);
+                if (rx_param_changed) tasks.Set(TASK_RX_PARAM_SET);
             }
 
         } else
         if (is_cmd("pstore")) {
-            tasks.SetCliTask(TASK_PARAM_STORE);
+            tasks.Set(TASK_PARAM_STORE);
             print_config_id();
             if (!connected()) {
                 putsn("warn: receiver not connected");
@@ -1395,7 +1403,7 @@ bool rx_param_changed;
 
         } else
         if (is_cmd("bind")) {
-            tasks.SetCliTaskBindSlot(BIND_SLOT_KEEP);
+            tasks.Set(TASK_BIND_START, BIND_SLOT_KEEP);
             putsn("  Tx entered bind mode");
 
         } else
@@ -1403,7 +1411,7 @@ bool rx_param_changed;
             if (value < 0 || value >= Config.RxCount) {
                 putsn("err: the slot is 0 up to Rx Count - 1");
             } else {
-                tasks.SetCliTaskBindSlot(value);
+                tasks.Set(TASK_BIND_START, value);
                 puts("  Tx entered bind mode, the receiver gets slot ");putc('0'+value);putsn("");
             }
 
@@ -1412,7 +1420,7 @@ bool rx_param_changed;
             if (value < 0 || value >= Config.RxCount) {
                 putsn("err: the slot is 0 up to Rx Count - 1");
             } else {
-                tasks.SetCliTaskConfigIdValue(TASK_SELECT_RX, value);
+                tasks.Set(TASK_SELECT_RX, value);
                 puts("  receiver ");putc('0'+value);putsn(" selected, its parameters follow once it answers");
             }
 
@@ -1422,7 +1430,7 @@ bool rx_param_changed;
 
         } else
         if (is_cmd("reload")) {
-            tasks.SetCliTask(TASK_PARAM_RELOAD);
+            tasks.Set(TASK_PARAM_RELOAD);
             print_config_id();
             if (!connected()) {
                 putsn("warn: receiver not connected");
@@ -1440,7 +1448,7 @@ bool rx_param_changed;
             if (value == Config.ConfigId) {
                 putsn("  no change required");
             } else {
-                tasks.SetCliTaskConfigIdValue(TASK_CHANGE_CONFIG_ID, value);
+                tasks.Set(TASK_CHANGE_CONFIG_ID, value);
                 puts("  change ConfigId to ");putc('0'+value);putsn("");
             }
             }
@@ -1510,7 +1518,7 @@ bool rx_param_changed;
 #if !defined ESP32 || defined CONFIG_IDF_TARGET_ESP32C3 || defined CONFIG_IDF_TARGET_ESP32S3 // ESP8266, C3 and S3 can, in software
         } else
         if (is_cmd("systemboot")) {
-            tasks.SetCliTask(TASK_SYSTEM_BOOT);
+            tasks.Set(TASK_SYSTEM_BOOT);
 #endif
 
         //-- ESP wireless bridge handling
@@ -1518,23 +1526,22 @@ bool rx_param_changed;
         } else
         if (is_cmd("esppt")) {
             // enter esp passthrough, can only be exited by re-powering
-            tasks.SetCliTask(TASK_ESPBRIDGE_PASSTHROUGH);
+            tasks.Set(TASK_ESPBRIDGE_PASSTHROUGH);
         } else
         if (is_cmd("espboot")) {
             // enter esp flashing, can only be exited by re-powering
-            tasks.SetCliTask(TASK_ESPBRIDGE_FLASH);
+            tasks.Set(TASK_ESPBRIDGE_FLASH);
 #ifdef USE_ESP_WIFI_BRIDGE_CONFIGURE
         } else
         if (is_cmd("espname")) {
-            char s[48];
-            if (txinfo.WirelessDeviceName_cli(s)) {
-                puts("  ");putsn(s);
+            if (txinfo.Wireless()[0]) {
+                puts("  ");putsn(txinfo.Wireless());
             } else {
                 putsn("  unknown (restart tx module)");
             }
         } else
         if (is_cmd("esp get pswd")) {
-            tasks.SetCliTask(TASK_ESPBRIDGE_GET_PASSWORD);
+            tasks.Set(TASK_ESPBRIDGE_GET_PASSWORD);
         } else
         if (is_cmd_set_str("esp set pswd", svalue)) {
             if (strlen(svalue) != 0 && (strlen(svalue) < 8 || strlen(svalue) > 24)) {
@@ -1542,11 +1549,11 @@ bool rx_param_changed;
             } else {
                 puts("  esp pswd: ");
                 putsn((svalue[0] != '\0') ? svalue : "empty value -> clears pswd");
-                tasks.SetCliTaskEspBridgeStr(TASK_ESPBRIDGE_SET_PASSWORD, svalue);
+                tasks.SetStr(TASK_ESPBRIDGE_SET_PASSWORD, svalue);
             }
         } else
         if (is_cmd("esp get netssid")) {
-            tasks.SetCliTask(TASK_ESPBRIDGE_GET_NETWORK_SSID);
+            tasks.Set(TASK_ESPBRIDGE_GET_NETWORK_SSID);
         } else
         if (is_cmd_set_str("esp set netssid", svalue)) {
             if (strlen(svalue) > 24) {
@@ -1554,7 +1561,7 @@ bool rx_param_changed;
             } else {
                 puts("  esp netssid: ");
                 putsn((svalue[0] != '\0') ? svalue : "empty value -> clears ssid");
-                tasks.SetCliTaskEspBridgeStr(TASK_ESPBRIDGE_SET_NETWORK_SSID, svalue);
+                tasks.SetStr(TASK_ESPBRIDGE_SET_NETWORK_SSID, svalue);
             }
 #endif
 #endif
@@ -1564,10 +1571,10 @@ bool rx_param_changed;
         } else
         if (is_cmd("hc04 pt")) {
             // enter hc04 passthrough, can only be exited by re-powering
-            tasks.SetCliTask(TASK_HC04BRIDGE_PASSTHROUGH);
+            tasks.Set(TASK_HC04BRIDGE_PASSTHROUGH);
         } else
         if (is_cmd("hc04 getpin")) { // getpin
-            tasks.SetCliTask(TASK_HC04BRIDGE_GETPIN);
+            tasks.Set(TASK_HC04BRIDGE_GETPIN);
         } else
         if (is_cmd_set_value("hc04 setpin", &value)) { // setpin = value
             if (value < 1000 || value > 9999) {
@@ -1577,7 +1584,7 @@ bool rx_param_changed;
                 u16toBCDstr(value, pin_str);
                 remove_leading_zeros(pin_str);
                 puts("  hc04 pin: ");putsn(pin_str);
-                tasks.SetCliTaskHc04BridgeValue(TASK_HC04BRIDGE_SETPIN, value);
+                tasks.Set(TASK_HC04BRIDGE_SETPIN, value);
             }
 #endif
 
@@ -1699,7 +1706,7 @@ bool tTxCli::sik_set(uint8_t n, bool remote, uint32_t v)
     default:
         return false; // fixed registers
     }
-    if (ok && rx_param_changed) tasks.SetCliTask(TASK_RX_PARAM_SET);
+    if (ok && rx_param_changed) tasks.Set(TASK_RX_PARAM_SET);
     return ok;
 }
 
@@ -1719,7 +1726,7 @@ void tTxCli::sik_at(tSikAtCmd* const c)
         if (c->remote) break; // the receiver restarts with the Tx's store
         if (sik_store_pending) {
             sik_store_pending = false;
-            tasks.SetCliTask(TASK_PARAM_STORE); // restarts, back in data mode
+            tasks.Set(TASK_PARAM_STORE); // restarts, back in data mode
         } else {
             serial_escape.ExitCommand();
         }

@@ -60,11 +60,11 @@ class tRxSxSerial : public tSerialBase
     {
         serial_out2.putbuf(buf, len); // the link's data as it came, whatever the mode
         if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) {
-            for (uint16_t i = 0; i < len; i++) mavlink.putc(buf[i]); // send to serial via MAVLink parser
+            mavlink.putbuf(buf, len); // send to serial via MAVLink parser
             return;
         }
         if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) {
-            for (uint16_t i = 0; i < len; i++) msp.putc(buf[i]); // send to serial via MSP parser
+            msp.putbuf(buf, len); // send to serial via MSP parser
             return;
         }
         serial->putmsg(buf, len); // send to serial

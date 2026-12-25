@@ -29,7 +29,10 @@ extern "C" {
 #if defined STM32F072xB
 #define USB_RXBUFSIZE       256
 #define USB_TXBUFSIZE       256
-#elif defined STM32G431xx || defined STM32G441xx || defined STM32G491xx || defined STM32G473xx || defined STM32G474xx
+#elif defined STM32G431xx || defined STM32G441xx // 32 kB of RAM
+#define USB_RXBUFSIZE       1024
+#define USB_TXBUFSIZE       1024
+#elif defined STM32G491xx || defined STM32G473xx || defined STM32G474xx
 #define USB_RXBUFSIZE       2048 // for serial
 #define USB_TXBUFSIZE       2048 // helps with cli
 #else

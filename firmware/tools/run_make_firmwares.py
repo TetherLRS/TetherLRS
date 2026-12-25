@@ -416,7 +416,6 @@ INCLUDES = [ # the ?? are going to be replaced with mcu_HAL label, STM32F1xx, ST
 
 SOURCES_MODULES = [
     os.path.join('modules','stm32-dronecan-lib','libcanard','canard.c'),
-    os.path.join('modules','stm32-dronecan-lib','stm32-dronecan-driver-f1.c'),
     os.path.join('modules','stm32-dronecan-lib','stm32-dronecan-driver-g4.c'),
     os.path.join('modules','sx12xx-lib','src','sx126x.cpp'),
     os.path.join('modules','sx12xx-lib','src','sx127x.cpp'),
@@ -427,7 +426,6 @@ SOURCES_MODULES = [
     ]
 
 SOURCES_COMMON = [
-    os.path.join('common','thirdparty','gdisp.c'),
     os.path.join('common','thirdparty','thirdparty.cpp'),
     os.path.join('common','libs','utils.cpp'),
     os.path.join('common','common_types.cpp'),
@@ -449,7 +447,6 @@ SOURCES_RX = [
     ]
 
 SOURCES_TX = [
-    os.path.join('tx','tasks.cpp'),
     os.path.join('tx','config_id.cpp'),
     os.path.join('tx','tx_main.cpp'),
     ]

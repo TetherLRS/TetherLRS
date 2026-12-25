@@ -23,10 +23,6 @@ static void check(bool ok, const char* what)
     if (!ok) failures++;
 }
 
-typedef tStreamEncoder<2048,48,512> tEnc;
-typedef tStreamDecoder<2048,48,1024> tDec;
-
-
 static uint32_t rnd(uint32_t n) { return telemetry_rnd(n); }
 
 
@@ -53,8 +49,8 @@ static tBytes broken(size_t size)
         size_t n = (rnd(3)) ? rnd(m.size()) : m.size();
         s.insert(s.end(), m.begin(), m.begin() + n);
         if (!rnd(4)) { s.push_back("\xFD\xFE$"[rnd(3)]); s.push_back(rnd(256)); }
-        if (!rnd(50)) { tBytes big = noise(rnd(2000)); msp(s, true, rnd(65536), big); }
-        if (!rnd(9)) mavlink(s, rnd(2), rnd(256), rnd(256), rnd(256), noise(rnd(256)), rnd(256));
+        if (!rnd(50)) { tBytes big = noise(rnd(2000)); msp_frame(s, true, rnd(65536), big); }
+        if (!rnd(9)) mavlink_frame(s, rnd(2), rnd(256), rnd(256), rnd(256), noise(rnd(256)), rnd(256));
     }
     return s;
 }
@@ -64,8 +60,11 @@ static tBytes broken(size_t size)
 // A link
 //-------------------------------------------------------
 
-static tEnc enc;
-static tDec dec;
+template <uint16_t PLACES, uint8_t KINDS> struct tCoder
+{
+
+static inline tStreamEncoder<PLACES, KINDS, 512> enc;
+static inline tStreamDecoder<PLACES, KINDS, 1024> dec;
 
 // payloads of any size, a reader that takes its time. What was written has to be out once all payloads are there
 static bool there_and_back(const tBytes& in, int len_max, bool slow, size_t* air)
@@ -190,20 +189,22 @@ static bool start_in_between(int seed)
 }
 
 
-int main()
+static void All(void)
 {
     char s[160];
     size_t air;
+    printf("%d places, %d kinds\n", PLACES, KINDS);
 
-    const char* names[] = { "MAVLink 2", "MAVLink 1", "MSP v1", "MSP v2", "all of them", "noise", "text", "broken messages" };
-    for (int kind = 0; kind < 8; kind++) {
-        tBytes in = (kind < 5) ? telemetry(kind, 60000) : (kind == 5) ? noise(60000) : (kind == 6) ? text(60000) : broken(60000);
+    const char* names[] = { "MAVLink 2", "MAVLink 1", "MSP v1", "MSP v2", "all of them", "noise", "text", "broken messages",
+                            "a ground station, MAVLink", "a ground station, MSP" };
+    for (int kind = 0; kind < 10; kind++) {
+        tBytes in = (kind < 5) ? telemetry(kind, 60000) : (kind == 5) ? noise(60000) : (kind == 6) ? text(60000) : (kind == 7) ? broken(60000) : from_ground(kind == 9, 60000);
         bool ok = true;
         for (int len_max : { 8, 9, 20, 60, 120, 240 }) ok = ok && there_and_back(in, len_max, true, &air);
         ok = ok && there_and_back(in, 120, false, &air);
         int percent = 100 * air / in.size();
         snprintf(s, sizeof(s), "%s: comes out as it went in, %d %% of its size", names[kind], percent);
-        check(ok && percent <= ((kind < 5) ? 60 : (kind == 6) ? 90 : 105), s);
+        check(ok && percent <= ((kind < 5 && KINDS >= 32) ? 60 : (kind < 5 && KINDS >= 20) ? 85 : (kind == 6) ? 90 : (kind < 8) ? 105 : 40), s);
     }
 
     bool ok = true;
@@ -226,6 +227,17 @@ int main()
     ok = true;
     for (int seed = 1; seed <= 200; seed++) ok = ok && with_trouble(seed);
     check(ok, "spoiled, lost and doubled frames: the stream is whole again once they end");
+}
+
+};
+
+
+int main()
+{
+    // the two of stream_link.h, and one so small that places are taken over all the time
+    tCoder<1536,32>::All();
+    tCoder<512,20>::All();
+    tCoder<256,4>::All();
 
     printf("%s\n", (failures) ? "FAILED" : "passed");
     return (failures) ? 1 : 0;

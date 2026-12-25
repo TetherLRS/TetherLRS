@@ -21,5 +21,5 @@ It needs a 64 bit Linux (WSL will do) with g++ and the submodules in `firmware/s
 ## What it does not show
 
 - The time the processor takes for heavy work, such as the encryption: only SPI, serial port and waits take time. Whether a slow processor keeps up is seen on the radio.
-- Other radio chips, STM32 and ESP8266, the WiFi and Bluetooth bridges, the display.
+- Other radio chips, STM32 and ESP8266, the WiFi and Bluetooth modules. The display is there: what goes over its bus is put together again, and `SHOTS=<dir>` keeps the pages as images.
 - Real propagation. The ranges it finds are those of the noise and the sensitivity written in it.

@@ -1,18 +1,15 @@
 //*******************************************************
-// Copyright (c) MLRS project
+// Copyright (c) TetherLRS project
 // GPL3
-// https://www.gnu.org/licenses/gpl-3.0.de.html
-// OlliW @ www.olliw.eu
-// TetherLRS changes: Copyright (c) TetherLRS project
+// https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// MSP Interface TX Side
+// Rx Ser Link Mode = mspX: between the ground station and the link
 //*******************************************************
+// Whole messages pass in both directions. A display shows what the flight controller answers to the ground station, and
+// asks itself for what no one else does.
 #ifndef MSP_INTERFACE_TX_H
 #define MSP_INTERFACE_TX_H
 #pragma once
-
-
-// TODO: share fixed buffers with mavlink interface
 
 
 #include "../common/link_messages.h"
@@ -20,141 +17,119 @@
 
 extern volatile uint32_t millis32(void);
 extern bool connected_and_rx_setup_available(void);
-extern bool link_packs(void);
 extern bool serial_data_old(void);
-extern tSetup Setup;
-extern tGlobalConfig Config;
 extern tSerialPorts Serials;
 
 
-#define MSP_BUF_SIZE  (MSP_FRAME_LEN_MAX + 16) // needs to be larger than max supported MSP frame size
+// the mode's own, see link_memory_owner
+struct tTxMspMemory
+{
+    tMspParser port; // the message coming from the ground station
+    tMspParser link; // and from the flight controller
+    tFifo<uint8_t,1024> to_link; // MUST hold the longest message
+};
 
 
 class tTxMsp
 {
   public:
-    void Init(void);
+    void Init(tTxMspMemory* const _mem);
     void Do(void);
-    void FrameLost(void);
+    void FrameLost(void) { if (mine()) mem->link.Reset(); } // bytes are missing
 
-    void putc(char c);
-    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) { return (ser) ? fifo_link_out.GetBuf(buf, len_max) : 0; }
-    void flush(void);
+    void putbuf(const uint8_t* const buf, uint16_t len); // from the link
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max) { take(); return mem->to_link.GetBuf(buf, len_max); } // for it
+    void flush(void) { if (mine()) mem->to_link.Flush(); }
 
   private:
+    bool mine(void) const { return link_memory_owner == this; }
+    void take(void);
 
-    tSerialBase* ser;
+    tTxMspMemory* mem;
 
-    // fields for link in -> parser -> serial out
-    msp_status_t status_link_in;
-    bool link_in_plain;
-    msp_message_t msp_msg_link_in;
-    void parse_link_in_serial_out(char c);
+#ifdef USE_DISPLAY
+    void ask(uint32_t now_ms);
 
-    // fields for serial in -> parser -> link out
-    msp_status_t status_ser_in;
-    msp_message_t msp_msg_ser_in;
-    tFifo<char,2*512> fifo_link_out; // needs to be at least ??
-    void parse_serial_in_link_out(void);
-
-    uint8_t _buf[MSP_BUF_SIZE]; // temporary working buffer, to not burden stack
+    #define TX_MSP_ASK_NUM  4
+    const uint16_t ask_function[TX_MSP_ASK_NUM] = { MSP2_INAV_STATUS, MSP2_INAV_ANALOG, MSP_RAW_GPS, MSP_ALTITUDE };
+    uint32_t asked_ms[TX_MSP_ASK_NUM]; // by the ground station
+    uint32_t ask_ms;
+    uint8_t ask_n;
+#endif
 };
 
 
-void tTxMsp::Init(void)
+void tTxMsp::Init(tTxMspMemory* const _mem)
 {
-    ser = Serials.serial; // already sorted out in serialports.Init()
-
-    msp_init();
-
-    status_link_in = {};
-    link_in_plain = false;
-    status_ser_in = {};
-    fifo_link_out.Init();
+    mem = _mem;
+    link_memory_owner = nullptr;
+#ifdef USE_DISPLAY
+    memset(asked_ms, 0, sizeof(asked_ms));
+    ask_ms = 0;
+    ask_n = 0;
+#endif
 }
 
 
-void tTxMsp::FrameLost(void)
+void tTxMsp::take(void)
 {
-    msp_parse_reset(&status_link_in);
+    if (mine()) return;
+    link_memory_owner = this;
+    mem->port.Init();
+    mem->link.Init();
+    mem->to_link.Init();
 }
 
 
 void tTxMsp::Do(void)
 {
-    if (serial_data_old()) fifo_link_out.Flush();
+    if (!SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) return;
 
-    if (!SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) return; // not selected
+    take();
+    if (serial_data_old()) flush();
 
-    if (!ser) return; // needs a serial
+    tMspParser* m = &mem->port;
+    while (mem->to_link.HasSpace(MSP_FRAME_LEN_MAX) && Serials.serial->available()) {
+        if (!m->Put(Serials.serial->getc())) continue;
+        mem->to_link.PutBuf(m->buf, m->Len());
+#ifdef USE_DISPLAY
+        for (uint8_t n = 0; n < TX_MSP_ASK_NUM; n++) if (m->Function() == ask_function[n]) asked_ms[n] = millis32();
+#endif
+    }
 
-    // parse serial in -> link out
-    parse_serial_in_link_out();
+#ifdef USE_DISPLAY
+    ask(millis32());
+#endif
 }
 
 
-void tTxMsp::parse_serial_in_link_out(void)
+void tTxMsp::putbuf(const uint8_t* const buf, uint16_t len)
 {
-    // parse serial in -> link out
-    if (fifo_link_out.HasSpace(MSP_FRAME_LEN_MAX + 16)) { // we have space for a full MSP message, so can safely parse
-        while (ser->available()) {
-            char c = ser->getc();
-            if (msp_parse_to_msg(&msp_msg_ser_in, &status_ser_in, c)) {
-                uint16_t len = (link_packs()) ? msp_msg_to_frame_buf(_buf, &msp_msg_ser_in) :
-                                                msp_msg_to_frame_bufX(_buf, &msp_msg_ser_in); // converting to mspX
-                fifo_link_out.PutBuf(_buf, len);
-            }
-        }
+    take();
+    tMspParser* m = &mem->link;
+    for (uint16_t i = 0; i < len; i++) {
+        if (!m->Put(buf[i])) continue;
+#ifdef USE_DISPLAY
+        autopilot_info.handle_msp(m);
+#endif
+        if (m->Type() != MSP_TYPE_REQUEST && (m->Flag() & MSP_FLAG_SOURCE_ID_RC_LINK)) continue; // the display had asked for it
+        Serials.serial->putmsg(m->buf, m->Len());
     }
 }
 
 
-void tTxMsp::parse_link_in_serial_out(char c)
+#ifdef USE_DISPLAY
+// each once a second, unless the ground station does
+void tTxMsp::ask(uint32_t now_ms)
 {
-    // parse link in -> serial out
-    if (link_parse_msp_to_msg(&msp_msg_link_in, &status_link_in, &link_in_plain, c)) {
-        bool send = true;
-
-        if (msp_msg_link_in.type == MSP_TYPE_RESPONSE) {
-            switch (msp_msg_link_in.function) {
-            case MSPX_STATUS:
-                // it's our home brew, catch it
-                send = false;
-                break;
-            }
-
-            if (msp_msg_link_in.flag & MSP_FLAG_SOURCE_ID_RC_LINK) {
-                // it's requested by the receiver, catch it
-                send = false;
-            }
-        }
-
-        if (send) {
-            uint16_t len = msp_msg_to_frame_buf(_buf, &msp_msg_link_in);
-            ser->putmsg(_buf, len);
-        }
-
-    }
+    if (!connected_and_rx_setup_available() || now_ms - ask_ms < 1000 / TX_MSP_ASK_NUM) return;
+    ask_ms = now_ms;
+    if (++ask_n >= TX_MSP_ASK_NUM) ask_n = 0;
+    if (now_ms - asked_ms[ask_n] < 3500 || !mem->to_link.HasSpace(MSP_FRAME_LEN_MAX)) return;
+    uint8_t buf[MSP_HEADER_LEN + 1];
+    mem->to_link.PutBuf(buf, msp_message(buf, MSP_TYPE_REQUEST, MSP_FLAG_SOURCE_ID_RC_LINK, ask_function[ask_n], nullptr, 0));
 }
-
-
-void tTxMsp::putc(char c)
-{
-    if (!ser) return;
-
-    // parse link in -> serial out
-    parse_link_in_serial_out(c);
-}
-
-
-void tTxMsp::flush(void)
-{
-    if (!ser) return;
-
-    fifo_link_out.Flush();
-    ser->flush();
-}
+#endif
 
 
 #endif // MSP_INTERFACE_TX_H
-

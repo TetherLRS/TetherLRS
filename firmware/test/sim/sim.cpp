@@ -7,6 +7,7 @@
 //*******************************************************
 
 #include "world.h"
+#include "../../src/common/thirdparty/font6x8.h"
 
 
 //-------------------------------------------------------
@@ -1224,7 +1225,7 @@ template <int BONDED> static void s_compressed(void)
     bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Long" }, { "Radio Scheme", (BONDED) ? "dual bonded" : "single" } });
     int up, down;
     data_most(10, &up, &down);
-    std::vector<uint8_t> telemetry_down = telemetry(0, 200000), telemetry_up = telemetry(1, 50000);
+    std::vector<uint8_t> telemetry_down = telemetry(0, 200000), telemetry_up = from_ground(false, 50000);
     struct { float loss; float times; const char* what; } c[] = {
         { 0, 2.4f, "telemetry, 2.4 times as much" }, { 0.2f, 1.2f, "one of 5 frames lost, 1.2 times as much" } };
     for (auto& k : c) {
@@ -1279,7 +1280,7 @@ template <int MODE> static void s_messages(void)
 {
     const char* modes[] = { "transparent", "mavlink", "mavlinkX", "mspX" };
     int kind = (MODE == 3) ? 3 : 0;
-    std::vector<uint8_t> telemetry_down = telemetry(kind, 200000), telemetry_up = telemetry(kind, 50000);
+    std::vector<uint8_t> telemetry_down = telemetry(kind, 200000), telemetry_up = from_ground(kind == 3, 50000);
     struct { float loss; int up, down; } c[] = { { 0, 1000, 3300 }, { 0.2f, 500, 1600 } };
     for (auto& k : c) {
         for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
@@ -1310,7 +1311,7 @@ template <int MODE> static void s_messages_of2(void)
     const char* modes[] = { "transparent", "mavlink", "mavlinkX" };
     world_init(2, 115 + MODE);
     bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", "2" } }, { { "Rx Ser Link Mode", modes[MODE] } });
-    std::vector<uint8_t> t0 = telemetry(0, 100000), t1 = telemetry(0, 100000), t2 = telemetry(0, 100000);
+    std::vector<uint8_t> t0 = from_ground(false, 100000), t1 = telemetry(0, 100000), t2 = telemetry(0, 100000);
     tFeed gcs = { 0, 0, 115200, 500, 40 }, fc1 = { 1, 1, 115200, 900, 60 }, fc2 = { 2, 2, 115200, 900, 60 };
     gcs.own = t0;
     fc1.own = t1;
@@ -1695,6 +1696,187 @@ static void s_history(void) // the ground radio's link history
 }
 
 
+//-- the ground radio's display
+
+enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_CENTER };
+
+
+static bool dot(int x, int y) { return get(0, "screen", y / 8 * 128 + x) >> (y % 8) & 1; }
+
+
+// whether the small letters of a text are there, anywhere, also dark on light
+static bool shows(const char* text)
+{
+    static bool d[64][128];
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 128; x++) d[y][x] = dot(x, y);
+    int len = strlen(text);
+    for (int y = 0; y < 57; y++) {
+        for (int x = 0; x + 6 * len <= 129; x++) {
+            bool same = true, other = true;
+            for (int i = 0; i < 6 * len && (same || other); i++) {
+                for (int k = 0; k < 7 && x + i < 128; k++) {
+                    bool want = font6x8[(text[i / 6] - ' ') * 6 + i % 6] >> k & 1;
+                    if (d[y + k][x + i] == want) other = false; else same = false;
+                }
+            }
+            if (same || other) return true;
+        }
+    }
+    return false;
+}
+
+
+static void shot(const char* name) // SHOTS=<directory>: as a picture
+{
+    if (!getenv("SHOTS")) return;
+    FILE* f = fopen((std::string(getenv("SHOTS")) + "/" + name + ".pgm").c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "P5 128 64 255\n");
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 128; x++) fputc((dot(x, y)) ? 255 : 0, f);
+    fclose(f);
+}
+
+
+static void press(int key, int ms = 100)
+{
+    get(0, "keys", 1 << key);
+    run_ms(ms);
+    get(0, "keys", 0);
+    run_ms(150);
+}
+
+
+static void see(const char* name, std::initializer_list<const char*> texts, int ms = 0)
+{
+    run_ms(ms);
+    shot(name);
+    for (auto s : texts) if (!shows(s)) { printf("  BAD  %s does not show '%s'\n", name, s); failures++; }
+    printf("  ok   %s\n", name);
+}
+
+
+static void s_display(void)
+{
+    world_init(1, 61);
+    set_path(75);
+    power_on(0);
+    check_ms(run_until_true(3000, [] { return get(0, "screen_on"); }), 3000, "it is on");
+    run_ms(400);
+    see("start", { "v2.0" });
+    run_ms(1300);
+    see("link_none", { "Link", "No link", "LQ" });
+    power_off(0);
+
+    W.node[0].host.nvs_len = 0;
+    bind_all({ { "Mode", "Fast" }, { "Privacy", "strong" } }, { { "Rx Ser Link Mode", "mavlink" } });
+    run_ms(4000);
+    see("link", { "Link", "Fast", "Tx ", "Rx ", " dBm", "Margin ", " dB" });
+    int bytes = get(0, "screen_bytes");
+    run_ms(20000);
+    bytes = get(0, "screen_bytes") - bytes;
+    printf("       %d bytes a second go to it, a whole picture four times a second were 4096\n", bytes / 20);
+    check(bytes / 20 < 1200, "only what changed goes to it");
+
+    // an autopilot at the other end
+    tFeed fc = { 1, 1, 115200, 1500, 60 };
+    std::vector<uint8_t> m;
+    uint8_t seq = 0;
+    for (int i = 0; i < 500; i++) {
+        std::vector<uint8_t> battery(31), gps(30), hud(20);
+        battery[14] = 15800 & 0xFF; battery[15] = 15800 >> 8; // mV
+        battery[16] = 1230 & 0xFF; battery[17] = 1230 >> 8; // cA
+        battery[30] = 87;
+        gps[28] = 3;
+        gps[29] = 17;
+        float v[3] = { 21.0f, 19.6f, 123.0f }; // airspeed, ground speed, height
+        memcpy(hud.data(), v, 12);
+        mavlink_frame(m, true, seq++, 1, 0, { 0, 0, 0, 0, 1, 3, 0x81, 4, 3 }, 50); // an ArduPilot plane, armed
+        mavlink_frame(m, true, seq++, 1, 1, battery, 124);
+        mavlink_frame(m, true, seq++, 1, 24, gps, 24);
+        mavlink_frame(m, true, seq++, 1, 74, hud, 20);
+    }
+    fc.own = m;
+    feeds = { &fc };
+    run_ms(5000);
+    press(KEY_DOWN);
+    see("autopilot", { "Autopilot", "ArduPilot plane", "ARMED", "Bat 15.8V 12.3A 87%", "GPS 3D 17 sats", "Alt 123m Spd 20m/s", "Messages 100%" });
+    press(KEY_DOWN);
+    see("session", { "Session", "Link up 0:", "Links lost 0", "Received " });
+    press(KEY_DOWN);
+    see("radio", { "Radio", "Mode", "Fast", "Sens.", "both" });
+    press(KEY_DOWN);
+    see("data", { "Data", "0 B/s", "a1", "a2" });
+    press(KEY_DOWN);
+    see("about", { "About", "v2.0" });
+    press(KEY_DOWN);
+    see("about2", { "About" }); // the last one
+    feeds.clear();
+
+    press(KEY_RIGHT);
+    see("common", { "Common", "Bind Phrase", "Mode", "RF Band", "strong" });
+    press(KEY_CENTER);
+    see("phrase", { "Bind Phrase" });
+    for (int i = 0; i < 6; i++) press(KEY_CENTER);
+    press(KEY_RIGHT);
+    see("tx", { "Tx", "Power", "Diversity" });
+    press(KEY_DOWN, 4000); // held, it goes on
+    see("tx_end", { "Downlink" });
+
+    // a setting of the receiver, changed and stored there
+    press(KEY_RIGHT);
+    see("rx", { "Rx", "Power", "Ser Baudrate" });
+    for (int i = 0; i < 7; i++) press(KEY_DOWN);
+    press(KEY_CENTER);
+    see("edit", { "Mav Coalesce", "auto" });
+    press(KEY_LEFT);
+    press(KEY_LEFT); // there is no further one
+    see("edited", { "Mav Coalesce", "off" });
+    press(KEY_CENTER);
+    press(KEY_CENTER); // and once more, to leave another in the middle of it
+    press(KEY_RIGHT);
+    press(KEY_LEFT);
+    press(KEY_CENTER);
+
+    press(KEY_RIGHT);
+    see("actions", { "Actions" });
+    press(KEY_RIGHT); // there is nothing beyond
+    get(0, "keys", 1 << KEY_CENTER);
+    run_ms(150);
+    shot("store");
+    get(0, "keys", 0);
+    check_ms(run_until_true(15000, all_up), 15000, "stored, and connected again");
+    run_ms(1000);
+    type(0, "+++", 1500);
+    std::string s = type(0, "pl rx;", 2000);
+    size_t from = s.find("Rx Mav Coalesce");
+    if (getenv("SHOW")) printf("%s", s.c_str());
+    check(from != std::string::npos && has(s.substr(from, 26), "off"), "the receiver has the new setting");
+    run_ms(1000);
+
+    // it comes off for a while
+    run_ms(3000);
+    get(0, "screen_gone", 1);
+    run_ms(3000);
+    check(all_up(), "without it the link goes on");
+    get(0, "screen_gone", 0);
+    run_ms(600);
+    check(get(0, "screen_on"), "back, it is set up again");
+    see("link_again", { "Link", "Margin " });
+
+    set_path(200);
+    run_ms(5000);
+    see("link_lost", { "No link" });
+    set_path(75);
+    run_until_true(20000, all_up);
+    press(KEY_DOWN);
+    press(KEY_DOWN);
+    see("session2", { "Links lost 1" });
+    get(0, "start_bind", 0);
+    run_ms(500);
+    shot("bind");
+}
+
+
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
@@ -1703,7 +1885,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
-    { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
+    { "display", s_display }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };
 
 

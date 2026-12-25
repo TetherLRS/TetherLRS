@@ -19,7 +19,8 @@
 
 
 #if defined ESP32 || defined ESP8266 || defined STM32WL || defined STM32L4 || defined STM32F3 || \
-    defined STM32G473xx || defined STM32G491xx // it takes 14 kB of RAM, the others have not so much left
+    defined STM32G473xx || defined STM32G491xx || \
+    (defined STM32G431xx && !defined DEVICE_HAS_DRONECAN && !defined DEVICE_HAS_DRONECAN_FD) // it takes 8 kB of RAM
 #define USE_COMPRESSION
 #endif
 
@@ -34,9 +35,22 @@ typedef uint16_t (*tPortRoom)(void);
 #include "stream_coder.h"
 
 
-// both ends have to have the same
-#define STREAM_PLACES     2048
-#define STREAM_KINDS      48
+// both ends have to have the same. What a vehicle sends has more kinds of messages, and longer ones, than what it is sent
+#define STREAM_DOWN       1536, 32
+#define STREAM_UP         512, 20
+
+#ifdef DEVICE_IS_TRANSMITTER
+  #define STREAM_OUT      STREAM_UP
+  #define STREAM_IN       STREAM_DOWN
+#else
+  #define STREAM_OUT      STREAM_DOWN
+  #define STREAM_IN       STREAM_UP
+#endif
+#if defined STM32G431xx // never two lanes
+  #define STREAM_IN_FIFO  512
+#else
+  #define STREAM_IN_FIFO  1024
+#endif
 
 #define STREAM_SLICE_US   40 // each way, and up to a chunk more
 #define STREAM_CHUNK      16
@@ -202,8 +216,8 @@ class tStreamLink
     tPortRead read;
     tPortWrite write;
     tPortRoom room;
-    tStreamEncoder<STREAM_PLACES, STREAM_KINDS, 512> enc;
-    tStreamDecoder<STREAM_PLACES, STREAM_KINDS, 1024> dec;
+    tStreamEncoder<STREAM_OUT, 512> enc;
+    tStreamDecoder<STREAM_IN, STREAM_IN_FIFO> dec;
     uint8_t chunk[STREAM_CHUNK]; // from the port
     uint8_t got, at;
     uint16_t sent, received;

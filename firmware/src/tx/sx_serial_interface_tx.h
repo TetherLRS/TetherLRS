@@ -74,7 +74,7 @@ void tTxSxSerial::putbuf_from(uint8_t slot, uint8_t* const buf, uint16_t len)
         return;
     }
     if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) { // this has to go via the parser
-        for (uint16_t i = 0; i < len; i++) msp.putc(buf[i]);
+        msp.putbuf(buf, len);
         return;
     }
     ser->putmsg(buf, len);

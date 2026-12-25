@@ -14,7 +14,7 @@ export OUT
 export FLAGS="-O1 -g1 -fPIC -fno-gnu-unique -fvisibility=hidden -funsigned-char -w -Ifake -D ESP32 -D RX_ELRS_GENERIC_2400_TD_PA_ESP32"
 
 obj() { # tx or rx, source
-    case $1 in tx) flags="$FLAGS -D TLRS_RX_AS_TX -D SIM_TX";; *) flags=$FLAGS;; esac
+    case $1 in tx) flags="$FLAGS -D TLRS_RX_AS_TX -D SIM_TX -D DEVICE_HAS_I2C_DISPLAY";; *) flags=$FLAGS;; esac
     o="$OUT/$1/$(basename "$2").o"
     case $2 in *.c) gcc -std=gnu11 $flags -c "$2" -o "$o";; *) g++ -std=gnu++17 $flags -c "$2" -o "$o";; esac
 }
@@ -27,7 +27,7 @@ export -f obj
         done
         printf '%s\0%s\0' $end node.cpp
     done
-    for f in tx/tasks.cpp tx/config_id.cpp common/thirdparty/thirdparty.cpp; do printf '%s\0%s\0' tx $SRC/$f; done
+    for f in tx/config_id.cpp common/thirdparty/thirdparty.cpp; do printf '%s\0%s\0' tx $SRC/$f; done
 } | xargs -0 -n2 -P $JOBS bash -c 'obj "$1" "$2"' _ || exit 1
 g++ -shared -Wl,-Bsymbolic -o "$OUT/tx.so" "$OUT"/tx/*.o || exit 1
 g++ -shared -Wl,-Bsymbolic -o "$OUT/rx.so" "$OUT"/rx/*.o || exit 1

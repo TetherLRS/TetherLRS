@@ -57,11 +57,6 @@
 #include "../modules/esp-lib/esp-uartf.h"
 #endif
 #endif
-#ifdef USE_I2C
-#include "../modules/esp-lib/esp-i2c.h"
-#elif defined DEVICE_HAS_SPI_DISPLAY || defined DEVICE_HAS_TFT_DISPLAY
-#include "../modules/esp-lib/esp-display-spi.h"
-#endif
 #include "../common/hal/esp-timer.h"
 
 #else
@@ -154,17 +149,19 @@ tTxMavlink mavlink;
 #include "msp_interface_tx.h"
 tTxMsp msp;
 
+union { // one of them is on
+    tTxMavlinkMemory mavlink;
+    tTxMspMemory msp;
+} link_memory;
+
 #include "sx_serial_interface_tx.h"
 tTxSxSerial sx_serial;
 
-#include "disp.h"
-tTxDisp disp;
+#include "display.h"
+tTxDisplay display;
 
-#include "esp-wifi-bridge.h"
-tTxEspWifiBridge espbridge;
-
-#include "hc04-bridge.h"
-tTxHc04Bridge hc04bridge;
+#include "wireless_module.h"
+tWirelessModule wireless_module;
 
 
 //-------------------------------------------------------
@@ -195,7 +192,6 @@ uint16_t tick_1hz_cycles;
 // next one comes.
 
 uint8_t spare_cnt; // loops until the work begins: what the pause starts with comes first; 0: done
-uint32_t spare_us; // how long the pause is
 
 
 bool spare_while_sending(uint32_t sent_us)
@@ -204,11 +200,7 @@ bool spare_while_sending(uint32_t sent_us)
 }
 
 
-void spare_start(uint32_t us)
-{
-    spare_us = us;
-    spare_cnt = 10;
-}
+void spare_start(void) { spare_cnt = 10; }
 
 
 void spare_do(void)
@@ -224,24 +216,7 @@ void spare_do(void)
     // a silent receiver may be there, and a scan listens
     link_history.Do(Setup.Tx[Config.ConfigId].Downlink != TX_DOWNLINK_OFF && !scan.Running());
 
-#ifdef USE_DISPLAY
-    uint32_t tnow_ms = millis32();
-
-    static uint32_t main_tlast_ms = 0;
-    if (tnow_ms - main_tlast_ms >= 250) { // Update Main page at 4 Hz
-        main_tlast_ms = tnow_ms;
-        disp.UpdateMain();
-    }
-
-    if (bind.IsInBind()) disp.SetBind();
-
-    // drawing takes time, ca 30 ms on G4, slower on other mcu: not in a short pause that has just updated
-    static uint32_t draw_tlast_ms = 0;
-    if ((spare_us > 2000 || main_tlast_ms != tnow_ms) && tnow_ms - draw_tlast_ms >= 50) {
-        draw_tlast_ms = tnow_ms;
-        disp.Draw();
-    }
-#endif
+    display.Draw();
 }
 
 
@@ -274,7 +249,7 @@ void init_hw(void)
 
     setup_init();
 
-    esp_enable(Setup.Tx[Config.ConfigId].SerialPort, Setup.Tx[Config.ConfigId].SerialPort2);
+    wireless_module_power(Setup.Tx[Config.ConfigId].SerialPort, Setup.Tx[Config.ConfigId].SerialPort2);
     Serials.Init(Setup.Tx[Config.ConfigId].SerialPort, Config.SerialBaudrate, Setup.Tx[Config.ConfigId].SerialBaudrate == SERIAL_BAUDRATE_AUTO,
                  Setup.Tx[Config.ConfigId].SerialPort2, Config.SerialBaudrate2);
 
@@ -302,10 +277,10 @@ void systick_do(void)
 
     leds.Tick_ms(connected()); // can take long
     bind.Tick_ms();
-    disp.Tick_ms(); // can take long
+    display.Tick_ms();
     fan.SetPower(radios_power_dbm());
     fan.Tick_ms();
-    espbridge.Tick_ms();
+    wireless_module.Tick_ms();
 }
 
 
@@ -328,9 +303,7 @@ void link_state_do(void)
         link_state = (cycle_sent_us) ? LINK_STATE_TRANSMIT_WAIT : LINK_STATE_RECEIVE;
         link_sent = radios_stuck(); // nobody waits for that one's frame
         radios_forget_events();
-        if (cycle_sent_us && spare_while_sending(cycle_sent_us)) {
-            spare_start(((Config.RxCount > 1) ? link_toa_us(Config.FrameLenHalf) : cycle_sent_us) - 1000);
-        }
+        if (cycle_sent_us && spare_while_sending(cycle_sent_us)) spare_start();
         break; }
 
     case LINK_STATE_RECEIVE:
@@ -338,9 +311,7 @@ void link_state_do(void)
         link_state = LINK_STATE_RECEIVE_WAIT;
         rx_status_clear();
         radios_forget_events();
-        if (!cycle_sent_us || !spare_while_sending(cycle_sent_us)) {
-            spare_start(Config.frame_rate_ms * 1000 - CYCLE_PREPARE_US - cycle_sent_us - 2000);
-        }
+        if (!cycle_sent_us || !spare_while_sending(cycle_sent_us)) spare_start();
         break;
     }
 }
@@ -368,7 +339,8 @@ void scan_do(void)
 
 void enter_system_bootloader(void)
 {
-    disp.DrawBoot();
+    display.Notice("BOOT");
+    delay_ms(250); // to be read
     safe_start_leave();
     BootLoaderInit();
 }
@@ -396,14 +368,13 @@ RESTARTCONTROLLER
                 Setup.Common[Config.ConfigId].Privacy);
     link_init();
 
-    mavlink.Init();
-    msp.Init();
+    mavlink.Init(&link_memory.mavlink);
+    msp.Init(&link_memory.msp);
     sx_serial.Init();
     cli.Init();
-    espbridge.Init();
-    hc04bridge.Init();
+    wireless_module.Init();
     fan.SetPower(radios_power_dbm());
-    disp.Init();
+    display.Init();
     tasks.Init();
     config_id.Init();
     scan.Init();
@@ -413,7 +384,7 @@ RESTARTCONTROLLER
     resetSysTask(); // helps in avoiding too short first loop
 INITCONTROLLER_END
 
-    // after a long task, like a display transfer, it is called once for each tick missed, so nothing in it may need the
+    // after a long task it is called once for each tick missed, so nothing in it may need the
     // exact time
     if (doSysTask()) systick_do();
 
@@ -468,10 +439,11 @@ INITCONTROLLER_END
     //-- CLI and display
 
     spare_do();
+    display.Do();
 
     //-- What they, or MAVLink, ask for
 
-    uint8_t tx_task = tasks.Task();
+    uint8_t tx_task = tasks.Next();
     switch (tx_task) {
     case TASK_RX_PARAM_SET:
         if (connected()) link_task_request(LINK_TASK_TX_SET_RX_PARAMS);
@@ -483,20 +455,19 @@ INITCONTROLLER_END
         setup_reload();
         if (connected()) link_task_request(LINK_TASK_TX_GET_RX_SETUPDATA_WRELOAD);
         break;
-    case TASK_BIND_START: bind.StartBind(tasks.GetBindSlot()); break;
+    case TASK_BIND_START: bind.StartBind(tasks.Value()); break;
     case TASK_GET_RX_LOG: if (connected()) link_task_request(LINK_TASK_TX_GET_RX_LOG); break;
-    case TASK_SELECT_RX: tx_select_rx(tasks.GetConfigIdValue()); break;
+    case TASK_SELECT_RX: tx_select_rx(tasks.Value()); break;
     case TASK_BIND_STOP: bind.StopBind(); break;
     case TASK_SYSTEM_BOOT: enter_system_bootloader(); break;
-    case TASK_CHANGE_CONFIG_ID: config_id.Change(tasks.GetConfigIdValue()); break;
+    case TASK_CHANGE_CONFIG_ID: config_id.Change(tasks.Value()); break;
     }
-    espbridge.HandleTask(tx_task, tasks.GetEspBridgeStr());
-    hc04bridge.HandleTask(tx_task, tasks.GetHc04BridgeValue());
+    wireless_module.HandleTask(tx_task, tasks.Value(), tasks.Str());
     if (tx_task == TASK_RESTART_CONTROLLER) { GOTO_RESTARTCONTROLLER; }
 
-    //-- Wifi bridge, configurations
+    //-- The wireless module, configurations
 
-    espbridge.Do();
+    wireless_module.Do();
     if (config_id.Do()) doParamsStore = true;
 
 }//end of main_loop

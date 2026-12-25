@@ -322,6 +322,8 @@ static tFakeEspTimer timers[2];
 static int timer_num;
 static void (*tick_isr)(void);
 static int64_t watchdog_at = INT64_MAX;
+static int64_t task_at = INT64_MAX; // the display's task is done
+static void task_do(void);
 
 
 static void isr_do(void (*isr)(void))
@@ -367,6 +369,7 @@ void sim_advance(int64_t ns)
         bool any = false;
         for (int r = 0; r < SIM_RADIO_NUM; r++) if (chip[r].until <= H->now) { chip_event(r); any = true; }
         if (any) continue;
+        if (H->now >= task_at && !in_isr) task_do();
         if (H->now > watchdog_at) { H->fail(H, "the watchdog had to restart it"); watchdog_at = INT64_MAX; }
         if (H->now >= H->limit) { H->yield(H); continue; }
         if (H->now >= target) return;
@@ -405,6 +408,95 @@ esp_err_t esp_timer_start_once(esp_timer_handle_t t, uint64_t us)
 }
 
 esp_err_t esp_timer_stop(esp_timer_handle_t t) { t->due = INT64_MAX; return ESP_OK; }
+
+
+//-------------------------------------------------------
+// Display: an SSD1306 on I2C, and the task on the other core that feeds it
+//-------------------------------------------------------
+#ifdef SIM_TX
+
+#include <Wire.h>
+
+TwoWire Wire;
+
+static struct {
+    bool gone; // it does not answer, and starts anew when it does again
+    bool on, pump;
+    uint8_t mode, row, col;
+    uint8_t ram[8][128];
+    int bytes; // of dots, it got
+    uint8_t keys;
+} screen = { false, false, false, 0x02 };
+
+struct tFakeTask { void (*f)(void*); void* arg; };
+static tFakeTask task;
+static bool in_task, task_given;
+struct tTaskWaits {};
+
+BaseType_t xTaskCreatePinnedToCore(void (*f)(void*), const char*, uint32_t, void* arg, int, TaskHandle_t* t, int)
+{
+    if (task.f) H->fail(H, "a second task for the display");
+    task = { f, arg };
+    *t = &task;
+    return pdPASS;
+}
+
+// what the task does takes the other core's time: it is done, all at once, when it would be over. Till then what it was
+// given must stay
+void xTaskNotifyGive(TaskHandle_t) { task_at = after_us(3000); }
+
+uint32_t ulTaskNotifyTake(int, uint32_t) { if (task_given) throw tTaskWaits(); task_given = true; return 1; }
+
+static void task_do(void)
+{
+    task_at = INT64_MAX;
+    in_task = true;
+    task_given = false;
+    try { task.f(task.arg); } catch (tTaskWaits&) {}
+    in_task = false;
+}
+
+
+static void screen_command(const uint8_t* c, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        uint8_t arg = (i + 1 < len) ? c[i + 1] : 0;
+        switch (c[i]) {
+        case 0x00 ... 0x0F: screen.col = (screen.col & 0x70) | c[i]; break;
+        case 0x10 ... 0x17: screen.col = (screen.col & 0x0F) | (c[i] & 0x07) << 4; break;
+        case 0x20: screen.mode = arg; i++; break;
+        case 0x8D: screen.pump = (arg == 0x14); i++; break;
+        case 0xB0 ... 0xB7: screen.row = c[i] & 0x07; break;
+        case 0xAE: case 0xAF: screen.on = c[i] & 0x01; break;
+        case 0x81: case 0xA8: case 0xD3: case 0xD5: case 0xD9: case 0xDA: case 0xDB: i++; break;
+        case 0x2E: case 0x40: case 0xA1: case 0xA4: case 0xA6: case 0xC8: break;
+        default: H->fail(H, "display command the simulation does not know");
+        }
+    }
+}
+
+
+uint8_t TwoWire::endTransmission(bool)
+{
+    if (!in_task) sim_advance((num + 1) * 9 * 1000000000LL / hz);
+    if (adr != 0x3C || screen.gone) return 2;
+    if (buf[0] == 0x00) screen_command(buf + 1, num - 1);
+    if (buf[0] == 0x40) for (size_t i = 1; i < num; i++) {
+        screen.ram[screen.row][screen.col++] = buf[i];
+        screen.bytes++;
+        if (screen.col < 128) continue;
+        screen.col = 0;
+        if (screen.mode != 0x02) screen.row = (screen.row + 1) % 8;
+    }
+    return 0;
+}
+
+
+uint8_t fiveway_read(void) { sim_advance(50000); return screen.keys; }
+
+#else
+static void task_do(void) {}
+#endif
 
 
 //-------------------------------------------------------
@@ -720,6 +812,16 @@ static int node_get(const char* what, int i)
         return 1;
     }
 #ifdef SIM_TX
+    if (!strcmp(what, "keys")) { screen.keys = i; return 1; }
+    if (!strcmp(what, "screen")) return screen.ram[i / 128][i % 128];
+    if (!strcmp(what, "screen_on")) return screen.on && screen.pump && screen.mode == 0x02;
+    if (!strcmp(what, "screen_bytes")) return screen.bytes;
+    if (!strcmp(what, "screen_gone")) {
+        screen.gone = i;
+        screen.on = screen.pump = false;
+        for (auto& row : screen.ram) for (auto& c : row) c = H->random(H);
+        return 1;
+    }
     if (!strcmp(what, "baud")) return Serials.baud;
     if (!strcmp(what, "slot")) return slot_connected(i);
     if (!strcmp(what, "swapped")) { int n = 0; for (int k = 0; k < fhss.Cnt(ANTENNA_1); k++) n += channel_watch.Swapped(0, k); return n; }

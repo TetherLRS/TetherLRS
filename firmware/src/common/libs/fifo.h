@@ -1,98 +1,78 @@
 //*******************************************************
-// Copyright (c) MLRS project
+// Copyright (c) TetherLRS project
 // GPL3
-// https://www.gnu.org/licenses/gpl-3.0.de.html
-// OlliW @ www.olliw.eu
+// https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// FIFO
-//********************************************************
+// A queue of bytes
+//*******************************************************
 #ifndef FIFO_H
 #define FIFO_H
 #pragma once
 
 
 #include <inttypes.h>
+#include <string.h>
 
-template <class T, uint16_t FIFO_SIZE>
-class tFifo
+
+// holds SIZE - 1 bytes. All zero is an empty one, so a static one needs no Init()
+template <class T, uint16_t SIZE> class tFifo
 {
   public:
-    tFifo() // constructor
-    {
-        Init();
-    }
+    static_assert(sizeof(T) == 1 && !(SIZE & (SIZE - 1)), "tFifo is for bytes, its size a power of 2");
 
-    void Init(void)
-    {
-        writepos = readpos = 0;
-        SIZEMASK = FIFO_SIZE - 1;
-    }
+    void Init(void) { in = out = 0; }
+    void Flush(void) { in = out = 0; }
+
+    uint16_t Available(void) const { return (uint16_t)(in - out) & (SIZE - 1); }
+    uint16_t Room(void) const { return SIZE - 1 - Available(); }
+    bool HasSpace(uint16_t len) const { return Room() >= len; }
+    bool IsFull(void) const { return !Room(); }
 
     bool Put(T c)
     {
-        uint16_t next = (writepos + 1) & (SIZEMASK);
-        if (next != readpos) { // fifo not full
-            buf[writepos] = c;
-            writepos = next;
-            return true;
-        }
-        return false;
+        if (IsFull()) return false;
+        buf[in] = c;
+        in = (in + 1) & (SIZE - 1);
+        return true;
     }
 
-    void PutBuf(void* const buf, uint16_t len)
+    // what there is room for
+    void PutBuf(const void* const from, uint16_t len)
     {
-        for (uint16_t i = 0; i < len; i++) Put(((T*)buf)[i]);
+        uint16_t room = Room();
+        if (len > room) len = room;
+        uint16_t first = SIZE - in; // up to the end of buf
+        if (first > len) first = len;
+        memcpy(buf + in, from, first);
+        memcpy(buf, (const uint8_t*)from + first, len - first);
+        in = (in + len) & (SIZE - 1);
     }
 
-    uint16_t Available(void)
+    T Get(void) // 0 when there is none
     {
-        int16_t d = (int16_t)writepos - (int16_t)readpos;
-        if (d < 0) return d + FIFO_SIZE; // was (SIZEMASK + 1);
-        return d;
-    }
-
-    bool HasSpace(uint16_t space)
-    {
-        return (Available() < (FIFO_SIZE - space));
-    }
-
-    bool IsFull(void)
-    {
-        return (((writepos + 1) & (SIZEMASK)) == readpos);
-    }
-
-    T Get(void)
-    {
-        if (writepos != readpos) { // fifo not empty
-            T c = buf[readpos];
-            readpos = (readpos + 1) & (SIZEMASK);
-            return c;
-        }
-        return 0;
+        if (in == out) return 0;
+        T c = buf[out];
+        out = (out + 1) & (SIZE - 1);
+        return c;
     }
 
     // what is there, up to len_max
-    uint16_t GetBuf(void* const buf_out, uint16_t len_max)
+    uint16_t GetBuf(void* const to, uint16_t len_max)
     {
         uint16_t len = Available();
         if (len > len_max) len = len_max;
-        for (uint16_t i = 0; i < len; i++) {
-            ((T*)buf_out)[i] = buf[readpos];
-            readpos = (readpos + 1) & (SIZEMASK);
-        }
+        uint16_t first = SIZE - out;
+        if (first > len) first = len;
+        memcpy(to, buf + out, first);
+        memcpy((uint8_t*)to + first, buf, len - first);
+        out = (out + len) & (SIZE - 1);
         return len;
     }
 
-    void Flush(void)
-    {
-        writepos = readpos = 0;
-    }
-
   private:
-    uint16_t writepos; // pos at which the next byte will be stored
-    uint16_t readpos; // pos at which the oldest byte is fetched
-    uint16_t SIZEMASK;
-    T buf[FIFO_SIZE];
+    uint16_t in; // where the next byte goes
+    uint16_t out; // and the oldest one is
+    T buf[SIZE];
 };
 
 

@@ -55,7 +55,7 @@ In tx-hal files:
 #define DEVICE_HAS_ESP_WIFI_BRIDGE_ESP32C3    // board has ESP32-C3 with RESET,GPIO support
 #define DEVICE_HAS_ESP_WIFI_BRIDGE_CONFIGURE  // board has ESPxx which allows configuration
 #define DEVICE_HAS_ESP_WIFI_BRIDGE_W_PASSTHRU_VIA_SERIAL  // board has ESPxx with its passthrough via Serial port
-#define DEVICE_HAS_ESP_WIFI_BRIDGE_BUTTON2_FLASH    // board has button used to enter ESP flash mode
+#define DEVICE_HAS_ESP_WIFI_BRIDGE_BUTTON_FLASH     // board has button used to enter ESP flash mode
 #define DEVICE_HAS_HC04_MODULE      // board has HC04 module
 #define DEVICE_HAS_I2C_DISPLAY          // board has a DISPLAY on I2C, and 5-way switch
 #define DEVICE_HAS_I2C_DISPLAY_ROT180   // board has a DISPLAY on I2C, rotated 180 degree, and 5-way switch
@@ -373,9 +373,6 @@ extern "C" { void delay_ms(uint16_t ms); }
   #endif
   #if (defined ESP_DTR && defined ESP_RTS) || defined ESP_DTR_RTS_USB
     #define USE_ESP_WIFI_BRIDGE_DTR_RTS
-  #endif
-  #if defined ESP_BOOTPIN
-    #define USE_ESP_WIFI_BRIDGE_BOOTPIN
   #endif
 #endif
 

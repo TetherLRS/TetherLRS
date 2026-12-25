@@ -141,6 +141,11 @@ tRxMavlink mavlink;
 #include "msp_interface_rx.h"
 tRxMsp msp;
 
+union { // one of them is on
+    tRxMavlinkMemory mavlink;
+    tRxMspMemory msp;
+} link_memory;
+
 #include "serial_out2.h"
 tRxSerialOut2 serial_out2;
 
@@ -150,11 +155,9 @@ tRxSxSerial sx_serial;
 #include "rx_cli.h"
 tRxCli rxcli;
 
-void rxcli_handle_cmd_long(fmav_message_t* const msg) { rxcli.HandleCmdLong(msg); }
+void rxcli_handle_command(const fmav_command_long_t* const cmd, uint8_t sysid, uint8_t compid) { rxcli.HandleCommand(cmd, sysid, compid); }
 void rxcli_listen(const uint8_t* const buf, uint16_t len) { rxcli.Listen(buf, len); }
 
-#include "dronecan_interface_rx.h"
-tRxDroneCan dronecan;
 
 
 //-------------------------------------------------------
@@ -198,10 +201,9 @@ void init_hw(void)
     rxclock.Init(Config.frame_rate_ms, rxclock_shift_us()); // rxclock needs Config, so call after setup_init()
 
     uartb_port.Init();
-    dronecan_port.Init();
     Serials.Init(Setup.Rx.SerialPort, Config.SerialBaudrate);
     serial_out2.Init(Setup.Rx.SerialOut2, Config.SerialBaudrate2);
-    dronecan.Init(Setup.Rx.SerialPort); // after delay_init() since it needs delay
+    dronecan.Begin(Setup.Rx.SerialPort); // after delay_init() since it needs delay
 }
 
 
@@ -298,12 +300,12 @@ RESTARTCONTROLLER
     link_init();
 
     loop_fifo.Init();
-    mavlink.Init();
+    mavlink.Init(&link_memory.mavlink);
     rxcli.Init();
-    msp.Init();
+    msp.Init(&link_memory.msp);
     sx_serial.Init();
     fan.SetPower(radios_power_dbm());
-    dronecan.Start();
+    dronecan.Listen();
 
     power_update_cnt = 0;
     resetSysTask(); // helps in avoiding too short first loop

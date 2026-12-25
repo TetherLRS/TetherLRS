@@ -6,11 +6,13 @@
 // Host test of the commands a receiver takes on its serial, in each Rx Ser Link Mode: the restart into the bootloader
 // and the settings session of the tool, and the flight controller's MSP bind and reboot. The receiver's own files
 // (src/rx/mavlink_interface_rx.h, msp_interface_rx.h, rx_cli.h) with a serial of plain byte queues.
+// And the messages which pass between the port and the link in the MAVLink and MSP modes.
 // Run with test/run_tests.sh.
 #include <cstdint>
 #include <cstdio>
 #include <deque>
 #include <string>
+#include "telemetry.h"
 #define DEVICE_IS_RECEIVER
 #define DEVICE_NAME      "TEST"
 #define USE_ANTENNA1     true
@@ -21,7 +23,6 @@
 #include "../src/modules/stm32ll-lib/src/stdstm32.c"
 #include "../src/common/common_conf.h"
 #include "../src/common/frame_types.h"
-#include "../src/common/mavlink/fmav.h"
 #include "../src/common/modes.h"
 
 static int fails = 0;
@@ -44,6 +45,7 @@ tSetup Setup;
 tGlobalConfig Config;
 #include "../src/common/link_stats.h"
 tStats stats;
+#include "../src/common/link_messages.h"
 static int bootloader_cnt;
 void BootLoaderInit(void) { bootloader_cnt++; }
 struct { int cnt; void StartBind(void) { cnt++; } } bind;
@@ -72,6 +74,7 @@ tSerialBase* serial = &port;
 tRxMavlink mavlink;
 #include "../src/rx/msp_interface_rx.h"
 tRxMsp msp;
+union { tRxMavlinkMemory mavlink; tRxMspMemory msp; } link_memory;
 #include "../src/rx/serial_out2.h"
 tRxSerialOut2 serial_out2;
 #include "../src/rx/sx_serial_interface_rx.h"
@@ -88,7 +91,7 @@ tRxSxSerial sx_serial;
 #define SETUP_OPT_DIVERSITY_CLI ""
 #include "../src/rx/rx_cli.h"
 tRxCli rxcli;
-void rxcli_handle_cmd_long(fmav_message_t* const msg) { rxcli.HandleCmdLong(msg); }
+void rxcli_handle_command(const fmav_command_long_t* const cmd, uint8_t sysid, uint8_t compid) { rxcli.HandleCommand(cmd, sysid, compid); }
 void rxcli_listen(const uint8_t* const buf, uint16_t len) { rxcli.Listen(buf, len); }
 
 
@@ -119,7 +122,8 @@ static void start(uint8_t mode)
     Setup.Rx.SerialLinkMode = mode;
     port.in.clear(); port.out.clear();
     bootloader_cnt = 0; bind.cnt = 0;
-    mavlink.Init(); rxcli.Init(); msp.Init();
+    memset((void*)&link_memory, 0xA5, sizeof(link_memory));
+    mavlink.Init(&link_memory.mavlink); rxcli.Init(); msp.Init(&link_memory.msp);
     run(false, 10);
     port.out.clear();
     link_data.clear();
@@ -139,7 +143,7 @@ static void send_version(void) { send(31010, 0, 84, 76, 82, 86, 1234321); }
 static void send_msp(uint8_t type, uint16_t function, uint32_t magic, uint16_t len)
 {
     uint8_t buf[64];
-    len = msp_generate_v2_frame_buf(buf, type, 0, function, (uint8_t*)&magic, len);
+    len = msp_message(buf, type, 0, function, &magic, len);
     port.in.insert(port.in.end(), buf, buf + len);
 }
 
@@ -161,6 +165,147 @@ static int32_t acked(uint16_t cmd)
     }
     port.out.clear();
     return res;
+}
+
+
+//-- the messages which pass
+
+static tBytes joined(const std::vector<tBytes>& all)
+{
+    tBytes s;
+    for (auto& m : all) s.insert(s.end(), m.begin(), m.end());
+    return s;
+}
+
+// what the port takes comes out for the link, and the other way round
+static void through(uint8_t mode, tBytes in, tBytes* to_link, tBytes* to_port)
+{
+    Config.frame_rate_ms = 20;
+    Config.FrameLenHalf = 182 / 2;
+    Config.SerialBaudrate = 57600;
+    start(mode);
+    is_connected = true;
+    for (size_t at = 0; at < in.size() + 2000; at += 50) {
+        now_ms++;
+        for (size_t i = at; i < at + 50 && i < in.size(); i++) port.in.push_back(in[i]);
+        for (int i = 0; i < 4; i++) { mavlink.Do(); msp.Do(); }
+        uint8_t buf[64];
+        uint16_t len = sx_serial.getbuf(buf, sizeof(buf));
+        to_link->insert(to_link->end(), buf, buf + len);
+    }
+    start(mode);
+    Setup.Rx.SendRadioStatus = RX_SEND_RADIO_STATUS_OFF;
+    for (size_t at = 0; at < in.size(); at += 37) sx_serial.putbuf(&in[at], (in.size() - at < 37) ? in.size() - at : 37);
+    to_port->assign(port.out.begin(), port.out.end());
+    is_connected = false;
+}
+
+static tBytes msp1(uint8_t type, uint8_t function, tBytes payload)
+{
+    tBytes s;
+    if (payload.size() >= 255) { // the long form
+        s = { '$', 'M', type, 255, function, (uint8_t)payload.size(), (uint8_t)(payload.size() >> 8) };
+    } else {
+        s = { '$', 'M', type, (uint8_t)payload.size(), function };
+    }
+    s.insert(s.end(), payload.begin(), payload.end());
+    uint8_t x = 0;
+    for (size_t i = 3; i < s.size(); i++) x ^= s[i];
+    s.push_back(x);
+    return s;
+}
+
+static void pass_through(void)
+{
+    tBytes a, b, in;
+
+    for (int kind : { 0, 1 }) {
+        in = telemetry(kind, 20000);
+        a.clear(); b.clear();
+        through(SERIAL_LINK_MODE_MAVLINK, in, &a, &b);
+        check(kind ? "MAVLink 1: all messages pass both ways, as they are" : "MAVLink 2: all messages pass both ways, as they are", a == in && b == in);
+    }
+
+    tBytes unknown;
+    mavlink_frame(unknown, true, 0, 1, 54321, { 1, 2, 3, 4, 5 }, 77);
+    in = joined({ from_ground(false, 200), unknown, from_ground(false, 200) });
+    a.clear(); b.clear();
+    through(SERIAL_LINK_MODE_MAVLINK, in, &a, &b);
+    check("MAVLink: a message no dialect here knows passes too", a == in && b == in);
+
+    tBytes good = from_ground(false, 300), bad = messages(from_ground(false, 60))[0];
+    bad[12] ^= 0x10;
+    in = joined({ good, bad, good });
+    a.clear(); b.clear();
+    through(SERIAL_LINK_MODE_MAVLINK, in, &a, &b);
+    check("MAVLink: a spoiled one does not, and those after it do", a == joined({ good, good }) && b == a);
+
+    for (int kind : { 2, 3 }) {
+        in = telemetry(kind, 20000);
+        a.clear(); b.clear();
+        through(SERIAL_LINK_MODE_MSP_X, in, &a, &b);
+        check(kind == 2 ? "MSP v1: all messages pass both ways, as they are" : "MSP v2: all messages pass both ways, as they are", a == in && b == in);
+    }
+
+    in = joined({ msp1('<', 101, {}), msp1('<', 105, {}), msp1('>', 105, tBytes(32, 7)), msp1('>', 116, tBytes(600, 'x')), msp1('!', 3, {}) });
+    a.clear(); b.clear();
+    through(SERIAL_LINK_MODE_MSP_X, in, &a, &b);
+    check("MSP v1: requests with nothing in them, and one of 600 bytes", a == in && b == in);
+
+    tBytes one = msp1('>', 105, tBytes(32, 7)), broken = one, noise = { '$', '$', 'M', '$', 'X', '?', 'a', '$', 'X', 'b' };
+    broken[10] ^= 1;
+    in = joined({ one, broken, one, noise, one, { '$' }, one });
+    a.clear(); b.clear();
+    through(SERIAL_LINK_MODE_MSP_X, in, &a, &b);
+    check("MSP: spoiled ones and noise do not pass, those after them do", a == joined({ one, one, one, one }) && b == a);
+
+    tBytes too_long = { '$', 'X', '>', 0, 1, 0, 0xFF, 0xFF };
+    in = joined({ too_long, one });
+    a.clear(); b.clear();
+    through(SERIAL_LINK_MODE_MSP_X, in, &a, &b);
+    check("MSP: a length no message has takes nothing with it", a == one && b == one);
+
+    // the parameters in one file: asked under a name an old ArduPilot does not know
+    tBytes ftp(254, 0), out;
+    ftp[1] = 1; ftp[2] = MAV_COMP_ID_AUTOPILOT1; ftp[6] = 4; ftp[7] = 16;
+    memcpy(&ftp[15], "@PARAM/param.pck", 16);
+    mavlink_frame(out, true, 0, 255, 110, ftp, 84);
+    for (uint32_t baud : { 57600, 921600 }) {
+        start(SERIAL_LINK_MODE_MAVLINK);
+        Config.SerialBaudrate = baud;
+        sx_serial.putbuf(out.data(), out.size());
+        std::vector<tBytes> got = messages(tBytes(port.out.begin(), port.out.end()));
+        bool same = (got.size() == 1 && got[0] == out);
+        bool other = (got.size() == 1 && got[0].size() == out.size() && got[0][10 + 15 + 1] == 'x');
+        uint16_t crc = 0xFFFF;
+        if (other) for (size_t i = 1; i < out.size() - 2; i++) crc = crc16(crc, got[0][i]);
+        if (other) crc = crc16(crc, 84);
+        other = other && got[0][out.size() - 2] == (crc & 0xFF) && got[0][out.size() - 1] == (crc >> 8);
+        check((baud == 57600) ? "the parameters as a file, to a port the link keeps up with: asked as they are" :
+                                "to one much faster: under a name it does not know", (baud == 57600) ? same : other);
+    }
+    memset(&Config, 0, sizeof(Config));
+
+    // the mode is changed while the radio runs: both modes use the same memory
+    start(SERIAL_LINK_MODE_MAVLINK);
+    is_connected = true;
+    in = telemetry(0, 400);
+    port.in.insert(port.in.end(), in.begin(), in.end());
+    for (int i = 0; i < 5; i++) { now_ms++; mavlink.Do(); msp.Do(); }
+    Setup.Rx.SerialLinkMode = SERIAL_LINK_MODE_MSP_X;
+    port.in.clear(); port.out.clear();
+    port.in.insert(port.in.end(), one.begin(), one.end());
+    for (int i = 0; i < 5; i++) { now_ms++; mavlink.Do(); msp.Do(); }
+    uint8_t buf[300];
+    uint16_t len = sx_serial.getbuf(buf, sizeof(buf));
+    bool ok = (tBytes(buf, buf + len) == one);
+    Setup.Rx.SerialLinkMode = SERIAL_LINK_MODE_MAVLINK;
+    in = from_ground(false, 100);
+    port.in.insert(port.in.end(), in.begin(), in.end());
+    for (int i = 0; i < 9; i++) { now_ms++; mavlink.Do(); msp.Do(); }
+    len = sx_serial.getbuf(buf, sizeof(buf));
+    check("another mode in between: each begins anew", ok && tBytes(buf, buf + len) == in);
+    is_connected = false;
 }
 
 
@@ -298,18 +443,19 @@ int main(void)
         { MAV_AUTOPILOT_GENERIC, 9, 0, 0, false, false }, { MAV_AUTOPILOT_PX4, 1, 16, 0, false, false },
     };
     for (auto& f : fc) {
-        fmav_message_t msg;
         fmav_status_t st = {};
         fmav_heartbeat_t hb = {};
         fmav_autopilot_version_t v = {};
         tRxAutoPilot ap = {};
         ap.Init();
         hb.autopilot = f.autopilot;
-        fmav_msg_heartbeat_encode(&msg, 1, 1, &hb, &st);
-        ap.handle_heartbeat(&msg);
+        uint8_t buf[300];
+        tMavlinkParser m;
+        m.Init();
+        auto read = [&](uint16_t len) { bool ok = false; for (uint16_t i = 0; i < len; i++) ok = m.Put(buf[i]); return ok; };
+        if (read(fmav_msg_heartbeat_encode_to_frame_buf(buf, 1, 1, &hb, &st))) ap.Heartbeat(&m);
         v.flight_sw_version = ((uint32_t)f.major << 24) | ((uint32_t)f.minor << 16) | ((uint32_t)f.patch << 8);
-        fmav_msg_autopilot_version_encode(&msg, 1, 1, &v, &st);
-        ap.handle_autopilot_version(&msg);
+        if (read(fmav_msg_autopilot_version_encode_to_frame_buf(buf, 1, 1, &v, &st))) ap.Version(&m);
         CHECK(ap.HasMFtpFlowControl() == f.mftp && ap.HasRadioLinkStats() == f.link_stats,
               "autopilot %u, version %u.%u.%u: MAVFTP with flow control %d, radio link messages %d", f.autopilot, f.major,
               f.minor, f.patch, f.mftp, f.link_stats);
@@ -317,21 +463,26 @@ int main(void)
 
     // Rx Snd RadioStat = auto: PX4 has its own way to read RADIO_STATUS
     {
-        fmav_message_t msg;
         fmav_status_t st = {};
         fmav_heartbeat_t hb = {};
         tRxAutoPilot ap = {};
+        uint8_t buf[300];
+        tMavlinkParser m;
+        m.Init();
+        auto beat = [&](uint8_t autopilot) {
+            hb.autopilot = autopilot;
+            uint16_t len = fmav_msg_heartbeat_encode_to_frame_buf(buf, 1, 1, &hb, &st);
+            for (uint16_t i = 0; i < len; i++) if (m.Put(buf[i])) ap.Heartbeat(&m);
+        };
         ap.Init();
         bool before = ap.IsPx4();
-        hb.autopilot = MAV_AUTOPILOT_PX4;
-        fmav_msg_heartbeat_encode(&msg, 1, 1, &hb, &st);
-        ap.handle_heartbeat(&msg);
+        beat(MAV_AUTOPILOT_PX4);
         bool px4 = ap.IsPx4();
-        hb.autopilot = MAV_AUTOPILOT_ARDUPILOTMEGA;
-        fmav_msg_heartbeat_encode(&msg, 1, 1, &hb, &st);
-        ap.handle_heartbeat(&msg);
+        beat(MAV_AUTOPILOT_ARDUPILOTMEGA);
         check("PX4 is told from the others by its heartbeat", !before && px4 && !ap.IsPx4());
     }
+
+    pass_through();
 
     printf("%s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;

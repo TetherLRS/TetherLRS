@@ -11,7 +11,8 @@ mLRS
     header; those TetherLRS changed carry the line "TetherLRS changes: Copyright (c) TetherLRS project". Files
     headed "Copyright (c) TetherLRS project" alone were written for TetherLRS.
     Also from the same author, under the same licence: the sx12xx-lib, stm32ll-lib, esp-lib, stm32-usb-device
-    and stm32-dronecan-lib modules, and mavlinkX, mspX, gdisp and the stdstm32 files in firmware/src/common/thirdparty.
+    and stm32-dronecan-lib modules, and mavlinkX, the 6x8 font and the stdstm32 files in
+    firmware/src/common/thirdparty.
 
 ExpressLRS
     https://github.com/ExpressLRS/ExpressLRS and https://github.com/ExpressLRS/targets, GPL-3.0.
@@ -22,6 +23,11 @@ ExpressLRS
 fastMavlink
     https://github.com/olliw42/fastmavlink, MIT licence. The MAVLink C library in firmware/src/common/mavlink is
     generated from it and from the MAVLink message definitions (https://github.com/mavlink/mavlink, MIT).
+
+libcanard
+    https://github.com/dronecan/libcanard, Copyright (c) UAVCAN Team and contributors, MIT licence, in
+    firmware/src/modules/stm32-dronecan-lib/libcanard. The receiver's CAN port asks for its node id as the library's
+    example by Pavel Kirienko does. The messages' code is generated from https://github.com/dronecan/DSDL, MIT.
 
 Monocypher
     https://monocypher.org, Copyright (c) Loup Vaillant and contributors, 2-clause BSD or CC0 (dual-licensed),

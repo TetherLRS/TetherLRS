@@ -82,6 +82,15 @@ void esp_restart(void);
 uint32_t esp_random(void);
 void esp_efuse_mac_get_default(uint8_t* mac);
 
+#ifdef DEVICE_HAS_I2C_DISPLAY // the ground radio has a display and keys
+#define HAL_I2C_MODULE_ENABLED
+#define I2C_SDA_IO           21
+#define I2C_SCL_IO           22
+#define I2C_CLOCKSPEED       400000
+static inline void fiveway_init(void) {}
+uint8_t fiveway_read(void);
+#endif
+
 #define SERIAL_8N1 0
 #define SERIAL_8N2 1
 #define SERIAL_8E1 2

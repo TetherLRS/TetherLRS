@@ -124,26 +124,28 @@ class tUartDPort : public tSerialBase
 {
 #ifdef USE_SERIAL2 // DEVICE_HAS_SERIAL2 || USE_WIRELESS_BRIDGE
   public:
-    void Init(void) override { uartd_init(); }
+    bool taken; // the wireless module is being set up: what comes are its answers, and what goes out would be a command
+
+    void Init(void) override { taken = false; uartd_init(); }
     void SetBaudRate(uint32_t baud) override { uartd_setprotocol(baud, XUART_PARITY_NO, UART_STOPBIT_1); }
     bool full(void) override { return !uartd_tx_notfull(); }
-    void putbuf(uint8_t* const buf, uint16_t len) override { uartd_putbuf(buf, len); }
+    void putbuf(uint8_t* const buf, uint16_t len) override { if (!taken) uartd_putbuf(buf, len); }
 #ifdef ESPLIB_UARTD_H
     uint16_t tx_room(void) override { return uartd_tx_room(); }
 #else
     uint16_t tx_room(void) override { return (uartd_txreadpos - uartd_txwritepos - 1) & UARTD_TXBUFSIZEMASK; }
 #endif
-    bool available(void) override { return uartd_rx_available(); }
+    bool available(void) override { return !taken && uartd_rx_available(); }
     char getc(void) override { return uartd_getc(); }
     uint16_t getbuf(uint8_t* const buf, uint16_t len_max) override
     {
-        uint16_t len = uartd_rx_bytesavailable();
+        uint16_t len = bytes_available();
         if (len > len_max) len = len_max;
         uartd_getbuf(buf, len);
         return len;
     }
-    void flush(void) override { uartd_rx_flush(); uartd_tx_flush(); }
-    uint16_t bytes_available(void) override { return uartd_rx_bytesavailable(); }
+    void flush(void) override { if (!taken) { uartd_rx_flush(); uartd_tx_flush(); } }
+    uint16_t bytes_available(void) override { return (taken) ? 0 : uartd_rx_bytesavailable(); }
     bool has_systemboot(void) override { return uartd_has_systemboot(); }
 #endif
 };
@@ -195,24 +197,10 @@ class tDebugPort : public tSerialBase
 };
 
 
-// rx: dronecan // TODO: make tRxDroneCan a child of tSerialBase
-#if defined USE_DRONECAN && defined DEVICE_IS_RECEIVER
-#include "../rx/dronecan_interface_rx_types.h"
-extern tRxDroneCan dronecan;
+// rx: the CAN bus
+#ifdef DEVICE_IS_RECEIVER
+#include "../rx/dronecan_port.h"
 #endif
-
-class tDroneCANPort : public tSerialBase
-{
-#ifdef USE_DRONECAN
-  public:
-    // no Init()
-    void putbuf(uint8_t* buf, uint16_t len) override { dronecan.putbuf(buf, len); }
-    bool available(void) override { return dronecan.available(); }
-    char getc(void) override { return dronecan.getc(); }
-    void flush(void) override { dronecan.flush(); }
-    uint16_t bytes_available(void) override { return dronecan.bytes_available(); }
-#endif
-};
 
 
 //-------------------------------------------------------
@@ -395,7 +383,6 @@ void tSerialPorts::Tick_ms(void)
 #endif // DEVICE_IS_TRANSMITTER
 #ifdef DEVICE_IS_RECEIVER
 tUartBPort uartb_port;
-tDroneCANPort dronecan_port;
 tUsbPort usb_port;
 // in contrast to the tx code, in the rx code we directly use the pointer to serial
 // works here since we only have one serial, and makes the higher level code simpler
@@ -410,12 +397,12 @@ typedef struct
 void tSerialPorts::Init(uint8_t serial_port, uint32_t baud)
 {
 #if defined USE_DRONECAN && !defined USE_SERIAL
-    serial = &dronecan_port;
+    serial = &dronecan;
 #else // USE_SERIAL or DEVICE_HAS_NO_SERIAL, uartb_port is always defined
     serial = &uartb_port;
 #endif
 #ifdef USE_DRONECAN
-    if (serial_port == RX_SERIAL_PORT_CAN || serial_port == RX_SERIAL_PORT_CANFD) serial = &dronecan_port;
+    if (serial_port == RX_SERIAL_PORT_CAN || serial_port == RX_SERIAL_PORT_CANFD) serial = &dronecan;
 #endif
 #ifdef USE_USB
     if (serial_port == RX_SERIAL_PORT_USB) serial = &usb_port;

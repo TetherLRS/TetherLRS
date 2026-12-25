@@ -1,25 +1,23 @@
 //*******************************************************
-// Copyright (c) MLRS project
+// Copyright (c) TetherLRS project
 // GPL3
-// https://www.gnu.org/licenses/gpl-3.0.de.html
-// OlliW @ www.olliw.eu
-// TetherLRS changes: Copyright (c) TetherLRS project
+// https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// Tx Tasks Handling
-//********************************************************
+// What the CLI, the display and MAVLink ask the main loop for, in the order they do
+//*******************************************************
 #ifndef TX_TASKS_H
 #define TX_TASKS_H
 #pragma once
 
 
-//-------------------------------------------------------
-// Tasks Class
-//-------------------------------------------------------
+#include <inttypes.h>
+#include <string.h>
 
-typedef enum {
+
+typedef enum : uint8_t {
     TASK_NONE = 0,
 
-    TASK_BIND_START,
+    TASK_BIND_START, // value: the slot the receiver gets, BIND_SLOT_KEEP: it keeps its own
     TASK_BIND_STOP,
     TASK_SYSTEM_BOOT,
     TASK_RESTART_CONTROLLER,
@@ -27,53 +25,66 @@ typedef enum {
     TASK_RX_PARAM_SET,
     TASK_PARAM_STORE,
     TASK_PARAM_RELOAD,
-    TASK_CHANGE_CONFIG_ID,
+    TASK_CHANGE_CONFIG_ID, // value: the new one
     TASK_GET_RX_LOG, // the page rx_log_wanted
-    TASK_SELECT_RX, // the receiver the parameters and stats are of, value = slot
+    TASK_SELECT_RX, // the receiver the parameters and stats are of, value: its slot
 
     TASK_ESPBRIDGE_FLASH,
     TASK_ESPBRIDGE_PASSTHROUGH,
     TASK_ESPBRIDGE_GET_PASSWORD, // TCP, UDP, UDPSTA
-    TASK_ESPBRIDGE_SET_PASSWORD,
+    TASK_ESPBRIDGE_SET_PASSWORD, // Str()
     TASK_ESPBRIDGE_GET_NETWORK_SSID, // UDPSTA
-    TASK_ESPBRIDGE_SET_NETWORK_SSID,
+    TASK_ESPBRIDGE_SET_NETWORK_SSID, // Str()
 
     TASK_HC04BRIDGE_PASSTHROUGH,
     TASK_HC04BRIDGE_GETPIN,
-    TASK_HC04BRIDGE_SETPIN,
+    TASK_HC04BRIDGE_SETPIN, // value: the pin
 } TX_TASK_ENUM;
 
 
 class tTxTasks
 {
   public:
-    void Init(void);
-    uint8_t Task(void);
+    void Init(void) { num = 0; }
 
-    void SetDisplayTask(uint8_t task);
-    void SetCliTask(uint8_t task);
-    void SetCliTaskConfigIdValue(uint8_t task, int32_t value);
-    void SetCliTaskHc04BridgeValue(uint8_t task, int32_t value);
-    void SetCliTaskEspBridgeStr(uint8_t task, char* str);
-    void SetEspBridgeTask(uint8_t task);
-    void SetMavlinkTask(uint8_t task);
+    void Set(uint8_t task, uint16_t value = 0)
+    {
+        if (num && queue[num - 1].task == task && queue[num - 1].value == value) return; // it is about to be done
+        if (num >= sizeof(queue) / sizeof(queue[0])) return;
+        queue[num++] = { task, value };
+    }
 
-    uint32_t GetConfigIdValue(void);
-    void SetCliTaskBindSlot(uint8_t slot);
-    uint8_t GetBindSlot(void); // once: a bind from the display or a later one keeps the receiver's slot
-    uint32_t GetHc04BridgeValue(void);
-    char* GetEspBridgeStr(void);
+    void SetStr(uint8_t task, const char* const s)
+    {
+        strncpy(str, s, sizeof(str) - 1);
+        str[sizeof(str) - 1] = '\0';
+        Set(task);
+    }
+
+    uint8_t Next(void) // TASK_NONE: there is none
+    {
+        if (!num) return TASK_NONE;
+        tItem item = queue[0];
+        num--;
+        for (uint8_t i = 0; i < num; i++) queue[i] = queue[i + 1];
+        value = item.value;
+        return item.task;
+    }
+
+    // of the one Next() gave
+    uint16_t Value(void) const { return value; }
+    char* Str(void) { return str; }
 
   private:
-    uint8_t display_task_pending;
-    uint8_t cli_task_pending;
-    uint8_t espbridge_task_pending;
-    uint8_t mavlink_task_pending;
+    typedef struct {
+        uint8_t task;
+        uint16_t value;
+    } tItem;
 
-    uint32_t config_id_value;
-    uint8_t bind_slot_value;
-    uint32_t hc04bridge_value;
-    char espbridge_str[32+1];
+    tItem queue[8];
+    uint8_t num;
+    uint16_t value;
+    char str[32 + 1];
 };
 
 

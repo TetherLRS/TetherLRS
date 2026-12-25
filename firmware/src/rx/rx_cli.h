@@ -81,15 +81,15 @@ class tRxCli
     // serial's data, as in a bind, where the tool's version and boot loader commands still count
     void Do(bool allowed, bool unread);
 
-    // from the MAVLink parser in the MAVLink modes
-    void HandleCmdLong(fmav_message_t* const msg);
+    // from the MAVLink handler in its modes
+    void HandleCommand(const fmav_command_long_t* const cmd, uint8_t sysid, uint8_t compid);
 
     // in the other modes each serial byte: from the MSP parser, which needs them too, and in transparent mode from
     // whoever reads the serial, Do() or the link
     void Listen(const uint8_t* const buf, uint16_t len);
 
   private:
-    bool is_tool_cmd(fmav_command_long_t* const cmd, char last);
+    bool is_tool_cmd(const fmav_command_long_t* const cmd, char last);
     void open(void);
     void close(void);
     void session(void);
@@ -128,9 +128,7 @@ class tRxCli
     int8_t list_idx; // next parameter of a "pl" being printed, -1 when none
     int8_t log_idx; // next line of a "log" being printed, -1 when none
 
-    fmav_status_t status; // the parser for the tool's commands in the transparent and MSP modes
-    uint8_t parse_buf[296];
-    fmav_message_t msg;
+    tMavlinkParserOf<FASTMAVLINK_MSG_COMMAND_LONG_FRAME_LEN_MAX> parser; // for the tool's commands in the transparent and MSP modes
 };
 
 
@@ -145,11 +143,11 @@ void tRxCli::Init(void)
     listen_tlast_ms = millis32();
     pos = 0;
     list_idx = log_idx = -1;
-    memset(&status, 0, sizeof(status));
+    parser.Init();
 }
 
 
-bool tRxCli::is_tool_cmd(fmav_command_long_t* const cmd, char last)
+bool tRxCli::is_tool_cmd(const fmav_command_long_t* const cmd, char last)
 {
     return (cmd->command == TLRS_RXCLI_CMD &&
             cmd->target_system == RADIO_LINK_SYSTEM_ID && cmd->target_component == MAV_COMP_ID_TELEMETRY_RADIO &&
@@ -158,20 +156,17 @@ bool tRxCli::is_tool_cmd(fmav_command_long_t* const cmd, char last)
 }
 
 
-void tRxCli::HandleCmdLong(fmav_message_t* const msg)
+void tRxCli::HandleCommand(const fmav_command_long_t* const cmd, uint8_t sysid, uint8_t compid)
 {
     if (active) return;
 
-    fmav_command_long_t cmd;
-    fmav_msg_command_long_decode(&cmd, msg);
-
     // both are answered in Do(), outside the MAVLink parser
-    if (is_tool_cmd(&cmd, 'V')) version_pending = true;
-    else if (allowed && is_tool_cmd(&cmd, 'S')) unlock_pending = true;
+    if (is_tool_cmd(cmd, 'V')) version_pending = true;
+    else if (allowed && is_tool_cmd(cmd, 'S')) unlock_pending = true;
     else return;
 
-    requester_sysid = msg->sysid;
-    requester_compid = msg->compid;
+    requester_sysid = sysid;
+    requester_compid = compid;
 }
 
 
@@ -205,26 +200,24 @@ void tRxCli::Do(bool _allowed, bool unread)
 // and only a frame that comes first after a silence is looked at: a stream costs nothing and is never taken for one
 void tRxCli::Listen(const uint8_t* const buf, uint16_t len)
 {
-    fmav_result_t result;
-
     if (active || !len) return;
 
     uint32_t tnow_ms = millis32();
     if (!allowed && tnow_ms - listen_tlast_ms >= TLRS_RXCLI_SILENCE_MS) {
         listening = true;
-        memset(&status, 0, sizeof(status));
+        parser.Init();
     }
     listen_tlast_ms = tnow_ms;
 
     for (uint16_t i = 0; i < len; i++) {
         if (!allowed && !listening) return;
-        fmav_parse_and_check_to_frame_buf(&result, parse_buf, &status, buf[i]);
-        if (status.rx_state == FASTMAVLINK_PARSE_STATE_IDLE) listening = false; // it is over, or was not one
-        if (result.res != FASTMAVLINK_PARSE_RESULT_OK) continue;
-        if (result.msgid != FASTMAVLINK_MSG_ID_COMMAND_LONG) continue;
-        fmav_frame_buf_to_msg(&msg, &result, parse_buf);
-        HandleCmdLong(&msg);
-        mavlink.HandleCmdLong(&msg);
+        bool is_one = (parser.Put(buf[i]) && parser.result.msgid == FASTMAVLINK_MSG_ID_COMMAND_LONG);
+        if (!parser.Unfinished()) listening = false; // it is over, or was not one
+        if (!is_one) continue;
+        fmav_command_long_t cmd;
+        parser.Decode(&cmd);
+        HandleCommand(&cmd, parser.result.sysid, parser.result.compid);
+        mavlink.HandleCommand(&cmd, parser.result.sysid, parser.result.compid);
     }
 }
 
@@ -250,7 +243,7 @@ void tRxCli::close(void)
     list_idx = log_idx = -1;
     pos = 0;
     sx_serial.flush(); // CLI leftovers must not reach the MAVLink or MSP parsers
-    memset(&status, 0, sizeof(status));
+    parser.Init();
 }
 
 

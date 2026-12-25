@@ -73,10 +73,18 @@
 #define SETUP_OPT_RF_BAND_CLI         "2.4 GHz,915 MHz US,868 MHz,433 MHz,430 MHz ham,866 MHz India,915 MHz + 2.4 GHz,868 MHz + 2.4 GHz" // used in cli
 #define SETUP_OPT_RF_BAND_DISP        "2.4 GHz,915 US,868 MHz,433 MHz,430 ham,866 IN,915+2.4,868+2.4" // used in display, 7 chars max
 
+#define SETUP_OPT_RADIO_SCHEME        "auto,single,dual redund,dual bonded,dual band"
+#define SETUP_OPT_RADIO_SCHEME_DISP   "auto,single,redund,bonded,bands" // used in display, 7 chars max
+
 #define SETUP_OPT_TX_SER_PORT         "serial,wbridge,serial2,com,usb"
 #define SETUP_OPT_TX_SER_PORT_DISP    "serial,wbridge,serial2,com,usb"
 #define SETUP_OPT_TX_SER_PORT2        "none,serial,wbridge,serial2"
 #define SETUP_OPT_TX_SER_PORT2_DISP   "none,serial,wbridge,serial2"
+
+#define SETUP_OPT_RX_SER_OUT2         "off,tx on rx pin,serial 1"
+#define SETUP_OPT_RX_SER_OUT2_DISP    "off,rx pin,serial1"
+#define SETUP_OPT_RX_TEST             "off,loopback"
+#define SETUP_OPT_RX_TEST_DISP        "off,loop"
 
 #define MSK_ALL                       nullptr // is converted to UINT16_MAX
 
@@ -101,7 +109,7 @@
   X( Setup.Common[0].Privacy,       LIST, "Privacy",          "PRIVACY",          0,0,0,"", "off,signed,light,strong,max", SETUP_MSK_PRIVACY )\
   X( Setup.Common[0].Region,        LIST, "Region",           "REGION",           0,0,0,"", "free,EU,custom", SETUP_MSK_REGION )\
   X( Setup.Common[0].DynPower,      LIST, "Dyn Power",        "DYN_POWER",        0,0,0,"", "off,on", MSK_ALL )\
-  X( Setup.Common[0].RadioScheme,   LIST, "Radio Scheme",     "RADIO_SCHEME",     0,0,0,"", "auto,single,dual redund,dual bonded,dual band", SETUP_MSK_RADIO_SCHEME )\
+  X( Setup.Common[0].RadioScheme,   LIST, "Radio Scheme",     "RADIO_SCHEME",     0,0,0,"", SETUP_OPT_RADIO_SCHEME, SETUP_MSK_RADIO_SCHEME )\
   X( Setup.Common[0].RxCount,       LIST, "Rx Count",         "RX_COUNT",         0,0,0,"", "1,2,3,4", MSK_ALL )\
   X( Setup.Common[0].Band2,         LIST, "RF Band 2",        "RF_BAND_2",        0,0,0,"", "off,2.4,915 US,868,433,430 ham,866 IN", SETUP_MSK_BAND2 )
 
@@ -138,9 +146,9 @@
   X( Setup.Rx.SendRadioStatus,      LIST, "Rx Snd RadioStat", "RX_SND_RADIOSTAT", 0,0,0,"", "off,ardu_1,meth_b,auto", MSK_ALL )\
   X( Setup.Rx.MavCoalesce,          LIST, "Rx Mav Coalesce",  "RX_MAV_COALESCE",  0,0,0,"", "off,auto", MSK_ALL )\
   X( Setup.Rx.Downlink,             LIST, "Rx Downlink",      "RX_DOWNLINK",      0,0,0,"", "as Tx,off", MSK_ALL )\
-  X( Setup.Rx.SerialOut2,           LIST, "Rx Ser Out2",      "RX_SER_OUT2",      0,0,0,"", "off,tx on rx pin,serial 1", SETUP_MSK_RX_SER_OUT2 )\
+  X( Setup.Rx.SerialOut2,           LIST, "Rx Ser Out2",      "RX_SER_OUT2",      0,0,0,"", SETUP_OPT_RX_SER_OUT2, SETUP_MSK_RX_SER_OUT2 )\
   X( Setup.Rx.SerialBaudrate2,      LIST, "Rx Ser Baudrate2", "RX_SER_BAUD2",     0,0,0,"", SETUP_OPT_RX_SERIAL_BAUDRATE, SETUP_MSK_RX_SER_OUT2 )\
-  X( Setup.Rx.Test,                 LIST, "Rx Test",          "RX_TEST",          0,0,0,"", "off,loopback", MSK_ALL )\
+  X( Setup.Rx.Test,                 LIST, "Rx Test",          "RX_TEST",          0,0,0,"", SETUP_OPT_RX_TEST, MSK_ALL )\
   X( Setup.Rx.Slot,                 LIST, "Rx Slot",          "RX_SLOT",          0,0,0,"", "0,1,2,3", MSK_ALL )
 
 

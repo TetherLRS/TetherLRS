@@ -1,19 +1,20 @@
 //*******************************************************
-// Copyright (c) MLRS project
+// Copyright (c) TetherLRS project
 // GPL3
-// https://www.gnu.org/licenses/gpl-3.0.de.html
-// OlliW @ www.olliw.eu
-// TetherLRS changes: Copyright (c) TetherLRS project
+// https://www.gnu.org/licenses/gpl-3.0.html
+// after mLRS's MAVLink handling, Copyright (c) OlliW, www.olliw.eu
 //*******************************************************
-// Mavlink Interface RX Side
+// Rx Ser Link Mode = mavlink, mavlinkX: between the autopilot and the link
 //*******************************************************
+// Whole messages pass in both directions. The autopilot is told how the link is, and how much it may send. The tool and
+// the autopilot can restart the receiver into its boot loader and start a bind: in every mode, see rx_cli.h.
 #ifndef MAVLINK_INTERFACE_RX_H
 #define MAVLINK_INTERFACE_RX_H
 #pragma once
 
 
 #include "../common/link_messages.h"
-#include "../common/libs/fifo.h"
+#include "flow_control.h"
 #if defined ESP8266 || defined ESP32 // it takes about 3 KB of RAM, which STM32 receivers may not have
   #define USE_MAVLINK_COALESCE
   #include "../common/mavlink_coalesce.h"
@@ -23,1113 +24,518 @@
 extern volatile uint32_t millis32(void);
 extern bool connected(void);
 extern bool serial_data_old(void);
-extern tSetup Setup;
-extern tGlobalConfig Config;
-extern tStats stats;
 extern uint16_t rx_link_data_up(void);
 extern uint16_t rx_link_data_max(void);
 extern bool link_packs(void);
 
+void rxcli_handle_command(const fmav_command_long_t* const cmd, uint8_t sysid, uint8_t compid); // rx_cli.h
 
-//-------------------------------------------------------
-// RxMavlink class
-//-------------------------------------------------------
 
-#define RADIO_LINK_SYSTEM_ID          (51 + Setup.Rx.MavlinkSystemID) // SiK uses 51, 68
-
-void rxcli_handle_cmd_long(fmav_message_t* const msg); // TetherLRS, rx_cli.h
 #define REBOOT_SHUTDOWN_MAGIC         1234321
 #if defined ESP8266 || defined ESP32
-  #define REBOOT_SHUTDOWN_MAGIC_ACK   (REBOOT_SHUTDOWN_MAGIC + 1) // to indicate ESP
+  #define REBOOT_SHUTDOWN_MAGIC_ACK   (REBOOT_SHUTDOWN_MAGIC + 1) // says so to the tool
 #else
   #define REBOOT_SHUTDOWN_MAGIC_ACK   REBOOT_SHUTDOWN_MAGIC
 #endif
 
-#define MAVLINK_BUF_SIZE              300 // needs to be larger than max MAVLink frame size = 280 bytes
+
+// the mode's own, see link_memory_owner
+struct tRxMavlinkMemory
+{
+    tMavlinkParser port; // the message coming from the autopilot
+    tMavlinkParser link; // and from the ground
+    tFifo<uint8_t,512> to_link; // MUST hold the longest message
+#ifdef USE_MAVLINK_COALESCE
+    tMavlinkCoalesce to_link_newest; // in its place with Rx Mav Coalesce
+#endif
+    fmav_message_t work; // for the short form
+    uint8_t buf[LINK_MAVLINK_LEN_MAX];
+};
 
 
-// keeps info on the attached autopilot (ArduPilot only)
-// currently used to
-// - determine autopilot sysid, to target some messages
-// - request and digest AUTOPILOT_VERSION, to determine ArduPilot version and disable mftp fakery if >= 4.6.0
+//-------------------------------------------------------
+// The autopilot
+//-------------------------------------------------------
+
 class tRxAutoPilot
 {
   public:
-    void Init(void);
-    void Do(void);
+    void Init(void) { sysid = 0; version = 0; asked_ms = heard_ms = 0; }
 
-    bool RequestAutopilotVersion(void);
-    bool HasMFtpFlowControl(void);
-    bool HasRadioLinkStats(void);
-    bool IsPx4(void) { return px4; }
+    void Heartbeat(tMavlinkParser* const m)
+    {
+        fmav_heartbeat_t hb;
+        m->Decode(&hb);
+        if (hb.autopilot != MAV_AUTOPILOT_INVALID) px4 = (hb.autopilot == MAV_AUTOPILOT_PX4);
+        if (hb.autopilot != MAV_AUTOPILOT_ARDUPILOTMEGA) return;
+        sysid = m->result.sysid;
+        heard_ms = millis32();
+    }
 
-    void handle_heartbeat(fmav_message_t* const msg);
-    void handle_autopilot_version(fmav_message_t* const msg);
+    void Version(tMavlinkParser* const m)
+    {
+        if (!sysid || m->result.sysid != sysid) return;
+        fmav_autopilot_version_t v;
+        m->Decode(&v);
+        version = v.flight_sw_version;
+    }
 
-    uint8_t sysid; // 0 indicates autopilot not detected
+    // true: its version is to be asked for
+    bool Do(uint32_t now_ms)
+    {
+        if (!sysid) return false;
+        if (now_ms - heard_ms > 2500) { Init(); return false; }
+        if (version || now_ms - asked_ms <= 250) return false;
+        asked_ms = now_ms;
+        return true;
+    }
+
+    bool IsPx4(void) const { return px4; }
+    bool HasMFtpFlowControl(void) const { return version >= 0x04060000; } // ArduPilot 4.6
+    bool HasRadioLinkStats(void) const { return version >= 0x04070000; } // 4.7
+
+    uint8_t sysid; // of an ArduPilot; 0: none is there
+
   private:
-    bool px4 = false; // the last autopilot heard was one
-    uint8_t autopilot; // from HEARTBEAT, this is the equally named field in HEARTBEAT message, a bit confusing, but it's how it is
-    uint32_t flight_sw_version; // from AUTOPILOT_VERSION, 0 indicates versions not known, >0 disables request
-    uint32_t middleware_sw_version; // from AUTOPILOT_VERSION
-    uint32_t version; // format e.g. 40600, we create it from flight_sw_version
-
-    uint32_t heartbeat_tlast_ms;
-    uint32_t autopilot_version_request_tlast_ms;
-    bool trigger_autopilot_version_request;
+    bool px4 = false; // the last one heard
+    uint32_t version; // a byte each: major, minor, patch, type; 0: not known
+    uint32_t heard_ms;
+    uint32_t asked_ms;
 };
 
+
+//-------------------------------------------------------
+// The handler
+//-------------------------------------------------------
 
 class tRxMavlink
 {
   public:
-    void Init(void);
+    void Init(tRxMavlinkMemory* const _mem);
     void Do(void);
-    void FrameLost(void);
+    void FrameLost(void) { if (mine()) mem->link.Reset(); } // bytes are missing
     void ModeChanged(void) { fmavX_config_compression(mode_is_slow(Config.Mode)); }
 
-    void putc(char c);
-    uint16_t queued(void) { return serial_in_available(); }
-    uint16_t getbuf(uint8_t* const buf, uint16_t len_max);
-    void flush(void);
+    void putbuf(const uint8_t* const buf, uint16_t len); // from the link
+    uint16_t getbuf(uint8_t* const buf, uint16_t len_max); // for it
+    uint16_t queued(void); // so much of it waits
+    void flush(void) { if (mine()) queue_flush(); }
 
-    void HandleCmdLong(fmav_message_t* const msg); // reboot to the bootloader, bind
-
-    tRxAutoPilot autopilot;
+    void HandleCommand(const fmav_command_long_t* const cmd, uint8_t sysid, uint8_t compid); // restart into the boot loader, bind
 
   private:
-    void send_msg_serial_out(void);
-    void send_radio_status(void);
+    bool mine(void) const { return link_memory_owner == this; }
+    void take(void);
 
-    void send_radio_link_stats(void);
-    void send_radio_link_information(void);
+    // for the link
+    void port_do(void);
+    void look_at(tMavlinkParser* const m);
+    bool coalesce(void);
+    bool queue_has_space(void);
+    void queue_put(uint8_t* const buf, uint16_t len, const fmav_result_t* const r);
+    uint16_t queue_len(void);
+    void queue_flush(void);
 
-    uint16_t serial_in_available(void);
-    bool handle_txbuf_ardupilot(uint32_t tnow_ms);
-    bool handle_txbuf_method_b(uint32_t tnow_ms); // for PX4, aka "brad"
+    // for the autopilot
+    bool for_autopilot(tMavlinkParser* const m);
+    void tell_txbuf(uint32_t now_ms);
+    void send_link_stats(void);
+    void send_link_information(uint32_t now_ms);
+    void ask_version(void);
 
-    // fields for link in -> parser -> serial out
-    fmav_status_t status_link_in;
-    bool link_in_plain;
-    uint8_t buf_link_in[MAVLINK_BUF_SIZE]; // buffer for link in parser
-    fmav_status_t status_serial_out; // not needed, status_link_in could be used, but clearer so
-    fmav_message_t msg_serial_out; // could be avoided by more efficient coding, is used only momentarily/locally
-    void parse_link_in_serial_out(char c);
+    void command_do(uint32_t now_ms);
 
-    // fields for serial in -> parser -> link out
-    fmav_status_t status_serial_in;
-    uint8_t buf_serial_in[MAVLINK_BUF_SIZE]; // buffer for serial in parser
-    fmav_message_t msg_link_out; // could be avoided by more efficient coding, is used only momentarily/locally
-    tFifo<char,512> fifo_link_out; // needs to be at least 82 + 280
-#ifdef USE_MAVLINK_COALESCE
-    tMavlinkCoalesce coalesce_link_out; // in place of fifo_link_out with Rx Mav Coalesce on
-    bool coalesce(void) { return Setup.Rx.MavCoalesce; }
-#else
-    bool coalesce(void) { return false; }
-#endif
-    bool coalesce_last; // the setting can change on the fly, then both queues start empty
-    bool link_out_has_space(uint16_t len);
-    void link_out_put(uint8_t* const buf, uint16_t len, fmav_message_t* const msg);
-    uint16_t link_out_available(void);
-    uint16_t link_out_get(uint8_t* const buf, uint16_t len_max);
-    void link_out_flush(void);
-    uint32_t bytes_parser_in; // bytes in the parser
-    void parse_serial_in_link_out(void);
+    tRxMavlinkMemory* mem;
+    fmav_status_t status; // of the messages made here
+    tRxAutoPilot autopilot;
+    tRxFlowControl flow;
+    bool coalesced; // the setting can change at any time, then both queues begin empty
 
-    // to inject RADIO_STATUS or RADIO_LINK_FLOW_CONTROL
-    uint32_t radio_status_tlast_ms;
-    uint32_t bytes_link_out; // bytes grabbed by link out
-    uint8_t radio_status_txbuf;
+    uint32_t stats_ms;
+    uint32_t information_ms;
+    int8_t information_power_dbm;
 
-
-    typedef enum {
-        TXBUF_STATE_NORMAL = 0,
-        TXBUF_STATE_BURST,
-        TXBUF_STATE_BURST_HIGH,
-        TXBUF_STATE_PX4_RECOVER, // for PX4, buffer draining, resume bulk download
-    } TXBUF_STATE_ENUM;
-    uint8_t txbuf_state;
-
-    // RADIO_LINK_STATS go to an autopilot that reads them, at 10 Hz while connected
-    uint32_t radio_link_stats_tlast_ms;
-    uint32_t radio_link_information_tlast_ms;
-    int8_t radio_link_information_power_dbm_last;
-
-    // to handle command PREFLIGHT_REBOOT_SHUTDOWN, START_RX_PAIR and to inject CMD_ACK response
-    bool inject_cmd_ack;
+    // a command takes effect when it came twice, with 1 and with 2 as the confirmation
     struct {
-        uint16_t command;
-        uint8_t cmd_src_sysid;
-        uint8_t cmd_src_compid;
+        uint16_t id;
+        uint8_t sysid; // who sent it
+        uint8_t compid;
         uint8_t result;
-        uint8_t state; // 0: not armed, 1: armed, 2: going to be executed
-        uint32_t texe_ms;
-    } cmd_ack;
-
-    void handle_msg(fmav_message_t* const msg); // handle messages from the fc
-    void send_cmd_ack(void);
-
-    // to handle autopilot detection
-    void send_autopilot_version_request(void);// response is AUTOPILOT_VERSION message
-
-    uint8_t _buf[MAVLINK_BUF_SIZE]; // temporary working buffer, to not burden stack
+        uint8_t state; // 1: came once, 2: is to be done
+        bool answer;
+        uint32_t tdo_ms;
+    } command;
 };
 
 
-void tRxMavlink::Init(void)
+void tRxMavlink::Init(tRxMavlinkMemory* const _mem)
 {
+    mem = _mem;
+    link_memory_owner = nullptr;
+
     fmav_init();
-
-    status_link_in = {};
-    link_in_plain = false;
-    status_serial_out = {};
-
     fmavX_init();
-    FrameLost();
     ModeChanged();
 
-    status_serial_in = {};
-    fifo_link_out.Init();
-#ifdef USE_MAVLINK_COALESCE
-    coalesce_link_out.Init();
-#endif
-    coalesce_last = coalesce();
-    bytes_parser_in = 0;
-
-    radio_status_tlast_ms = millis32() + 1000;
-    radio_status_txbuf = 0;
-    txbuf_state = TXBUF_STATE_NORMAL;
-
-    bytes_link_out = 0;
-
-    radio_link_stats_tlast_ms = 0;
-    radio_link_information_tlast_ms = 0;
-    radio_link_information_power_dbm_last = 125;
-
-    inject_cmd_ack = false;
-    cmd_ack.cmd_src_sysid = 0;
-    cmd_ack.cmd_src_compid = 0;
-    cmd_ack.state = 0;
-    cmd_ack.texe_ms = 0;
-
+    status = {};
     autopilot.Init();
+    flow.Init(millis32());
+    command = {};
+    stats_ms = information_ms = 0;
+    information_power_dbm = INT8_MAX;
+}
+
+
+void tRxMavlink::take(void)
+{
+    if (mine()) return;
+    link_memory_owner = this;
+    mem->port.Init();
+    mem->link.Init();
+#ifdef USE_MAVLINK_COALESCE
+    mem->to_link_newest.Init();
+#endif
+    coalesced = coalesce();
+    queue_flush();
 }
 
 
 void tRxMavlink::Do(void)
 {
-    uint32_t tnow_ms = millis32();
-    bool inject_radio_link_stats = false;
-    bool inject_radio_status = false;
+    uint32_t now_ms = millis32();
 
-    if (serial_data_old()) link_out_flush();
-
-    if (coalesce() != coalesce_last) {
-        coalesce_last = coalesce();
-        link_out_flush();
-    }
-
-    // before the return: rx_cli.h passes the commands on in the transparent and MSP modes
-    if (inject_cmd_ack) {
-        inject_cmd_ack = false;
-        send_cmd_ack();
-    }
-
-    if (cmd_ack.state == 2 && (tnow_ms - cmd_ack.texe_ms) > 1000) {
-        switch (cmd_ack.command) {
-        case MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN:
-            safe_start_leave();
-            BootLoaderInit(); // jump to system bootloader
-            break;
-        case MAV_CMD_START_RX_PAIR:
-            bind.StartBind(); // start binding
-            break;
-        }
-        cmd_ack.command = 0;
-        cmd_ack.state = 0;
-    }
+    command_do(now_ms);
 
     if (!SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) return;
 
-    // parse serial in -> link out
-    parse_serial_in_link_out();
+    take();
+    if (serial_data_old() || coalesce() != coalesced) {
+        coalesced = coalesce();
+        queue_flush();
+    }
 
-    if (Setup.Rx.SendRadioStatus && connected()) {
-        // we currently know that if we determine inject_radio_status here it will be executed immediately
-        bool px4 = (Setup.Rx.SendRadioStatus == RX_SEND_RADIO_STATUS_METHOD_PX4) ||
-                   (Setup.Rx.SendRadioStatus == RX_SEND_RADIO_STATUS_AUTO && autopilot.IsPx4());
-        inject_radio_status = (px4) ? handle_txbuf_method_b(tnow_ms) : handle_txbuf_ardupilot(tnow_ms);
-    } else if (Setup.Rx.SendRadioStatus && !connected()) {
-        if ((tnow_ms - radio_status_tlast_ms) >= 1000) {
-            radio_status_tlast_ms = tnow_ms;
-            inject_radio_status = true;
-            radio_status_txbuf = 50; // ArduPilot: 50-90, PX4: 35-50  -> no change
+    port_do();
+    tell_txbuf(now_ms);
+    if (autopilot.Do(now_ms)) ask_version();
+    if (connected() && autopilot.HasRadioLinkStats() && now_ms - stats_ms >= 100) {
+        stats_ms = now_ms;
+        send_link_stats();
+        send_link_information(now_ms);
+    }
+}
+
+
+//-- from the autopilot to the link
+
+// one message at a time, the main loop has other things to do
+void tRxMavlink::port_do(void)
+{
+    if (!queue_has_space()) return;
+
+    tMavlinkParser* m = &mem->port;
+    while (serial->available()) {
+        if (!m->Put(serial->getc())) continue;
+        if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X && !link_packs() && m->Known()) {
+            queue_put(mem->buf, m->Shorten(mem->buf, &mem->work), &m->result);
+        } else {
+            queue_put(m->buf, m->Len(), &m->result);
         }
-    } else {
-        radio_status_tlast_ms = tnow_ms;
-    }
-
-    autopilot.Do();
-
-    // TODO: either the buffer must be guaranteed to be large, or we need to check filling
-
-    if (connected() && autopilot.HasRadioLinkStats() && (tnow_ms - radio_link_stats_tlast_ms) >= 100) {
-        inject_radio_link_stats = true;
-    }
-
-    if (inject_radio_link_stats) { // check available size!?
-        inject_radio_link_stats = false;
-        send_radio_link_stats();
-        send_radio_link_information();
-    }
-
-    if (inject_radio_status) { // check available size!?
-        inject_radio_status = false;
-        send_radio_status();
-    }
-
-    if (autopilot.RequestAutopilotVersion()) {
-        send_autopilot_version_request();
+        look_at(m);
+        return;
     }
 }
 
 
-void tRxMavlink::FrameLost(void)
+void tRxMavlink::look_at(tMavlinkParser* const m)
 {
-    // reset parser link in -> serial out
-    fmav_parse_reset(&status_link_in);
-}
+    bool is_autopilot = (Setup.Rx.SendRadioStatus != RX_SEND_RADIO_STATUS_OFF && m->result.compid == MAV_COMP_ID_AUTOPILOT1);
 
-
-typedef enum {
-    MAVFTP_OPCODE_OpenFileRO = 4,
-} MAVFTP_OPCODE_ENUM;
-
-
-void tRxMavlink::parse_serial_in_link_out(void)
-{
-fmav_result_t result;
-
-    // parse serial in -> link out
-    if (link_out_has_space(290)) { // we have space for a full MAVLink message, so can safely parse
-        while (serial->available()) {
-            char c = serial->getc();
-            bytes_parser_in++; // memorize it is still in processing
-            fmav_parse_and_check_to_frame_buf(&result, buf_serial_in, &status_serial_in, c);
-            if (result.res == FASTMAVLINK_PARSE_RESULT_OK) {
-
-                // TODO: this could be be done more efficiently by not going via msg_link_out
-                // but by directly going buf_serial_in -> _buf
-
-                fmav_frame_buf_to_msg(&msg_link_out, &result, buf_serial_in); // requires RESULT_OK
-
-                uint16_t len;
-                if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X && !link_packs()) {
-                    len = fmavX_msg_to_frame_bufX(_buf, &msg_link_out); // X frame now in _buf
-                } else {
-                    len = fmav_msg_to_frame_buf(_buf, &msg_link_out);
-                }
-
-                link_out_put(_buf, len, &msg_link_out);
-                bytes_parser_in = 0;
-
-                handle_msg(&msg_link_out);
-
-                break; // give the loop a chance before handling a further message
-            }
-        }
+    switch (m->result.msgid) {
+    case FASTMAVLINK_MSG_ID_HEARTBEAT:
+        if (is_autopilot) autopilot.Heartbeat(m);
+        break;
+    case FASTMAVLINK_MSG_ID_AUTOPILOT_VERSION:
+        if (is_autopilot) autopilot.Version(m);
+        break;
+    case FASTMAVLINK_MSG_ID_COMMAND_LONG: {
+        fmav_command_long_t cmd;
+        m->Decode(&cmd);
+        HandleCommand(&cmd, m->result.sysid, m->result.compid);
+        rxcli_handle_command(&cmd, m->result.sysid, m->result.compid);
+        break; }
     }
-}
-
-
-void tRxMavlink::parse_link_in_serial_out(char c)
-{
-fmav_result_t result;
-
-    // parse link in -> serial out
-    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X) {
-        link_parse_mavlink_to_frame_buf(&result, buf_link_in, &status_link_in, &link_in_plain, c);
-    } else {
-        fmav_parse_and_check_to_frame_buf(&result, buf_link_in, &status_link_in, c);
-    }
-    if (result.res == FASTMAVLINK_PARSE_RESULT_OK) {
-        fmav_frame_buf_to_msg(&msg_serial_out, &result, buf_link_in); // requires RESULT_OK
-
-        // if it's a mavftp call to @PARAM/param.pck we fake the url
-        // this will make ArduPilot to response with a NACK:FileNotFound
-        // which will make MissionPlanner (any GCS?) to fallback to normal parameter upload
-        if (msg_serial_out.msgid == FASTMAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL) {
-            // mftp is ok where the serial is not much faster than the link, or where it is flow controlled
-            bool force_param_list = (Config.SerialBaudrate > 30 * FRAME_BYTES_S(Config.FrameLenHalf, Config.frame_rate_ms)) && !autopilot.HasMFtpFlowControl();
-            if (force_param_list) {
-                uint8_t target_component = msg_serial_out.payload[2];
-                uint8_t opcode = msg_serial_out.payload[6];
-                char* url = (char*)(msg_serial_out.payload + 15);
-                if (((target_component == MAV_COMP_ID_AUTOPILOT1) || (target_component == MAV_COMP_ID_ALL)) &&
-                    (opcode == MAVFTP_OPCODE_OpenFileRO)) {
-                    if (!strncmp(url, "@PARAM/param.pck", 16)) {
-                        url[1] = url[7] = url[13] = 'x'; // now fake it to "@xARAM/xaram.xck"
-                        fmav_msg_recalculate_crc(&msg_serial_out); // we need to recalculate CRC, requires RESULT_OK
-                    }
-                }
-            }
-        }
-
-#ifdef USE_DRONECAN
-        // Two issues, which have been resolved but are present in some versions of
-        // MissionPlanner and ArduPilot.
-        // MissionPlanner: Always sends out MAV_CMD_CAN_FORWARD commands after initial connection, but shouldn't.
-        // ArduPilot: Jams the CAN bus when it starts sending CAN_FRAME MAVLink messages as
-        // response to MAV_CMD_CAN_FORWARD commands, when MAVLink is over DroneCAN. The effect
-        // is that all DroneCAN communication stops, which is catastrophic.
-        // The workaround which prevents this efficiently is to NOT pass on the MAV_CMD_CAN_FORWARD command to the fc.
-        // Since one cannot guarantee that a user does not use a combination with problematic MP or AP versions,
-        // the workaround is kept.
-        if (msg_serial_out.msgid == FASTMAVLINK_MSG_ID_COMMAND_LONG && dronecan.ser_over_can_enabled) {
-            uint16_t cmd = fmav_msg_command_long_get_field_command(&msg_serial_out);
-            if (cmd == MAV_CMD_CAN_FORWARD) {
-                return; // don't send to fc
-            }
-        }
-#endif
-
-        send_msg_serial_out();
-    }
-}
-
-
-void tRxMavlink::send_msg_serial_out(void)
-{
-    uint16_t len = fmav_msg_to_frame_buf(_buf, &msg_serial_out);
-
-    serial->putmsg(_buf, len);
-}
-
-
-void tRxMavlink::putc(char c)
-{
-    parse_link_in_serial_out(c);
 }
 
 
 uint16_t tRxMavlink::getbuf(uint8_t* const buf, uint16_t len_max)
 {
-    uint16_t len = link_out_get(buf, len_max);
-    bytes_link_out += len;
+    take();
+    uint16_t len = 0;
+#ifdef USE_MAVLINK_COALESCE
+    if (coalesced) {
+        while (len < len_max && mem->to_link_newest.Available()) buf[len++] = mem->to_link_newest.Get();
+    } else
+#endif
+    len = mem->to_link.GetBuf(buf, len_max);
+    flow.Sent(len);
     return len;
 }
 
 
-void tRxMavlink::flush(void)
+uint16_t tRxMavlink::queued(void)
 {
-    link_out_flush();
-    serial->flush();
+    take();
+    return queue_len() + serial->bytes_available() + mem->port.Unfinished();
 }
 
 
-//-- link out queue: plain fifo, or with Rx Mav Coalesce the queue which drops stale state messages
-
-bool tRxMavlink::link_out_has_space(uint16_t len)
+bool tRxMavlink::coalesce(void)
 {
 #ifdef USE_MAVLINK_COALESCE
-    if (coalesce()) return coalesce_link_out.HasSpace(len);
+    return Setup.Rx.MavCoalesce;
+#else
+    return false;
 #endif
-    return fifo_link_out.HasSpace(len);
 }
 
 
-void tRxMavlink::link_out_put(uint8_t* const buf, uint16_t len, fmav_message_t* const msg)
+bool tRxMavlink::queue_has_space(void)
 {
 #ifdef USE_MAVLINK_COALESCE
-    if (coalesce()) { coalesce_link_out.Put(buf, len, msg->msgid, msg->sysid, msg->compid); return; }
+    if (coalesced) return mem->to_link_newest.HasSpace(LINK_MAVLINK_LEN_MAX);
 #endif
-    fifo_link_out.PutBuf(buf, len);
+    return mem->to_link.HasSpace(LINK_MAVLINK_LEN_MAX);
 }
 
 
-uint16_t tRxMavlink::link_out_available(void)
+void tRxMavlink::queue_put(uint8_t* const buf, uint16_t len, const fmav_result_t* const r)
 {
 #ifdef USE_MAVLINK_COALESCE
-    if (coalesce()) return coalesce_link_out.Available();
+    if (coalesced) { mem->to_link_newest.Put(buf, len, r->msgid, r->sysid, r->compid); return; }
 #endif
-    return fifo_link_out.Available();
+    mem->to_link.PutBuf(buf, len);
 }
 
 
-uint16_t tRxMavlink::link_out_get(uint8_t* const buf, uint16_t len_max)
+uint16_t tRxMavlink::queue_len(void)
 {
 #ifdef USE_MAVLINK_COALESCE
-    if (coalesce()) {
-        uint16_t len = 0;
-        while (len < len_max && coalesce_link_out.Available()) buf[len++] = coalesce_link_out.Get();
-        return len;
+    if (coalesced) return mem->to_link_newest.Available();
+#endif
+    return mem->to_link.Available();
+}
+
+
+void tRxMavlink::queue_flush(void)
+{
+#ifdef USE_MAVLINK_COALESCE
+    mem->to_link_newest.Flush();
+#endif
+    mem->to_link.Flush();
+}
+
+
+//-- from the link to the autopilot
+
+void tRxMavlink::putbuf(const uint8_t* const buf, uint16_t len)
+{
+    take();
+    tMavlinkParser* m = &mem->link;
+    for (uint16_t i = 0; i < len; i++) {
+        if (m->PutPlainOrShort(buf[i]) && for_autopilot(m)) serial->putmsg(m->buf, m->Len());
     }
-#endif
-    return fifo_link_out.GetBuf(buf, len_max);
 }
 
 
-void tRxMavlink::link_out_flush(void)
+// false: not to be passed on
+bool tRxMavlink::for_autopilot(tMavlinkParser* const m)
 {
-#ifdef USE_MAVLINK_COALESCE
-    coalesce_link_out.Flush();
-#endif
-    fifo_link_out.Flush();
-}
-
-
-//-------------------------------------------------------
-// Handle txbuf
-//-------------------------------------------------------
-// txbuf tells ArduPilot how full our buffer is, it slows its stream rates on it
-
-uint16_t tRxMavlink::serial_in_available(void)
-{
-    // count all bytes still in processing
-    return link_out_available() + serial->bytes_available() + bytes_parser_in;
-}
-
-
-bool tRxMavlink::handle_txbuf_ardupilot(uint32_t tnow_ms)
-{
-    // work out state
-    bool inject_radio_status = false;
-    uint8_t txbuf_state_last = txbuf_state; // to track changes in txbuf_state
-
-    if ((tnow_ms - radio_status_tlast_ms) >= 1000) {
-        //txbuf_state = TXBUF_STATE_NORMAL; // ??? or should we enter this case only if in normal?? does it matter ??
-        radio_status_tlast_ms = tnow_ms;
-        inject_radio_status = true;
-    } else
-    if ((tnow_ms - radio_status_tlast_ms) >= 100) { // limit to 10 Hz
-        switch (txbuf_state) {
-        case TXBUF_STATE_NORMAL:
-            if (serial_in_available() > 1024) { // ups, suddenly lots of traffic
-                txbuf_state = TXBUF_STATE_BURST;
-                radio_status_tlast_ms = tnow_ms;
-                inject_radio_status = true;
-            }
-            break;
-        case TXBUF_STATE_BURST:
-            if (serial_in_available() > 1024) { // it hasn't depleted, so raise alarm high
-                txbuf_state = TXBUF_STATE_BURST_HIGH;
-                radio_status_tlast_ms = tnow_ms;
-                inject_radio_status = true;
-            } else
-            if (serial_in_available() < 384) { // quite empty, so we can go back and try normal
-                txbuf_state = TXBUF_STATE_NORMAL;
-                radio_status_tlast_ms = tnow_ms;
-                inject_radio_status = true;
-            }
-            break;
-        case TXBUF_STATE_BURST_HIGH:
-            if (serial_in_available() < 1024) { // it has depleted, we can go back and try burst
-                txbuf_state = TXBUF_STATE_BURST;
-            }
-            radio_status_tlast_ms = tnow_ms;
-            inject_radio_status = true;
-            break;
+    // The parameters as one file by MAVFTP come in one go, which fills any buffer where the serial is much faster than the
+    // link and the autopilot heeds no txbuf. For a name it does not know it says so, and the ground station takes the
+    // parameters one by one
+    if (m->result.msgid == FASTMAVLINK_MSG_ID_FILE_TRANSFER_PROTOCOL && !autopilot.HasMFtpFlowControl() &&
+        Config.SerialBaudrate > 30 * FRAME_BYTES_S(Config.FrameLenHalf, Config.frame_rate_ms)) {
+        const uint8_t OPEN_FILE_RO = 4;
+        uint8_t* p = m->Payload(); // network, system, component, then the file transfer's: seq(2) session opcode ... data at 12
+        const char* const name = "@PARAM/param.pck";
+        if (m->PayloadLen() >= 15 + strlen(name) && (p[2] == MAV_COMP_ID_AUTOPILOT1 || p[2] == MAV_COMP_ID_ALL) &&
+            p[6] == OPEN_FILE_RO && !memcmp(p + 15, name, strlen(name))) {
+            p[15 + 1] = 'x';
+            m->NewCrc();
         }
     }
 
-    if (!inject_radio_status) return false;
-
-    // now calculate txbuf
-    uint8_t txbuf = 100;
-
-    // method C, with improvements
-    // assumes 1 sec delta time
-    int32_t frame_cnt_filtered = stats.FreshFrames();
-    static int32_t frame_cnt = 0;
-    static int32_t hysteresis = 10;
-    if ((frame_cnt_filtered - frame_cnt) < -hysteresis || (frame_cnt_filtered - frame_cnt) > hysteresis) {
-        frame_cnt = frame_cnt_filtered;
-        hysteresis = 10;
-    } else if (hysteresis > 0) {
-        hysteresis--;
-    }
-    if (frame_cnt < 500) frame_cnt = 500;
-    uint32_t rate_max = (frame_cnt * rx_link_data_up()) / Config.frame_rate_ms; // theoretical rate, bytes per sec
-    uint32_t rate_percentage = (bytes_link_out * 100) / rate_max;
-    // https://github.com/ArduPilot/ardupilot/blob/fa6441544639bd5dc84c3e6e3d2f7bfd2aecf96d/libraries/GCS_MAVLink/GCS_Common.cpp#L782-L801
-    // aim at 75%..85% rate usage in steady state
-    if (rate_percentage > 95) {
-        txbuf = 0;                        // ArduPilot:  0-19  -> +60 ms,    PX4:  0-24  -> *0.8
-    } else if (rate_percentage > 85) {
-        txbuf = 30;                       // ArduPilot: 20-49  -> +20 ms,    PX4: 25-34  -> *0.975
-    } else if (rate_percentage < 60) {
-        txbuf = 100;                      // ArduPilot: 96-100 -> -40 ms,    PX4: 51-100 -> *1.025
-    } else if (rate_percentage < 75) {
-        txbuf = 91;                       // ArduPilot: 91-95  -> -20 ms,    PX4: 51-100 -> *1.025
-    } else {
-        txbuf = 50;                       // ArduPilot: 50-90  -> no change, PX4: 35-50  -> no change
-    }
-
-    if (txbuf_state == TXBUF_STATE_BURST_HIGH) {
-        txbuf = 0; // try to slow down as much as possible
-    } else
-    if (txbuf_state == TXBUF_STATE_BURST) {
-        txbuf = 50; // cut out PARAMS but don't change stream rate
-    } else
-    if ((txbuf_state == TXBUF_STATE_NORMAL) && (txbuf_state_last > TXBUF_STATE_NORMAL)) { // has changed back to NORMAL
-        txbuf = 51; // allow PARAMS but don't change stream rate
-    }
-    txbuf_state_last = txbuf_state;
-
-    if ((txbuf_state == TXBUF_STATE_NORMAL) && (txbuf == 100)) {
-        radio_status_tlast_ms -= 666; // do again in 1/3 sec
-        bytes_link_out = (bytes_link_out * 2)/3; // approximate by 2/3 of what was received in the last 1 sec
-    } else {
-        bytes_link_out = 0; // reset, to restart rate measurement
-    }
-
-    radio_status_txbuf = txbuf;
-    return true;
-}
-
-
-// this method should be selected for PX4 and currently may be a useful alternative for Ardupilot
-bool tRxMavlink::handle_txbuf_method_b(uint32_t tnow_ms)
-{
-    // work out state
-    bool inject_radio_status = false;
-
-    if ((tnow_ms - radio_status_tlast_ms) >= 1000) {
-        radio_status_tlast_ms = tnow_ms;
-        inject_radio_status = true;
-    } else
-    switch (txbuf_state) {
-        case TXBUF_STATE_NORMAL:
-            if (serial_in_available() > 800) { // oops, buffer filling
-                txbuf_state = TXBUF_STATE_BURST;
-                radio_status_tlast_ms = tnow_ms;
-                inject_radio_status = true;
-            }
-            break;
-        case TXBUF_STATE_BURST:
-            if (serial_in_available() > 1400) { // still growing, so raise alarm high
-                txbuf_state = TXBUF_STATE_BURST_HIGH;
-                radio_status_tlast_ms = tnow_ms;
-                inject_radio_status = true;
-            } else
-            if (serial_in_available() < rx_link_data_up() * 2) { // less than 2 radio messages remain, back to normal
-                txbuf_state = TXBUF_STATE_PX4_RECOVER;
-                radio_status_tlast_ms = tnow_ms;
-                inject_radio_status = true;
-            }
-            break;
-        case TXBUF_STATE_BURST_HIGH:
-            if ((tnow_ms - radio_status_tlast_ms) >= 100) { // limit to 10 Hz
-                if (serial_in_available() < 1400) { // it has stopped growing, we can go back and try burst
-                    txbuf_state = TXBUF_STATE_BURST;
-                }
-                radio_status_tlast_ms = tnow_ms;
-                inject_radio_status = true;
-            }
-            break;
-        case TXBUF_STATE_PX4_RECOVER: // transient state so we don't need txbuf_state_last
-            txbuf_state = TXBUF_STATE_NORMAL;
-            break;
-    }
-
-    if (!inject_radio_status) return false;
-
-    // now calculate txbuf
-    uint8_t txbuf = 100;
-
-    // method C, with improvements
-    // assumes 1 sec delta time
-    uint32_t rate_max = ((uint32_t)1000 * rx_link_data_up()) / Config.frame_rate_ms; // theoretical rate, bytes per sec
-    uint32_t rate_percentage = (bytes_link_out * 100) / rate_max;
-
-    // https://github.com/ArduPilot/ardupilot/blob/fa6441544639bd5dc84c3e6e3d2f7bfd2aecf96d/libraries/GCS_MAVLink/GCS_Common.cpp#L782-L801
-    // https://github.com/PX4/PX4-Autopilot/blob/fe80e7aa468a50bec6b035d0e8e4e37e516c84ff/src/modules/mavlink/mavlink_main.cpp#L1436-L1463
-    // https://github.com/PX4/PX4-Autopilot/blob/fe80e7aa468a50bec6b035d0e8e4e37e516c84ff/src/modules/mavlink/mavlink_main.h#L690
-    // PX4 is less bursty for normal streams, we might be able to sustain higher rates of 80%..90%
-    switch (txbuf_state) {
-        case TXBUF_STATE_NORMAL:
-            if (rate_percentage > 95) {
-                txbuf = 0;                        // ArduPilot:  0-19  -> +60 ms,    PX4:  0-24  -> *0.8
-            } else if (rate_percentage > 85) {
-                txbuf = 30;                       // ArduPilot: 20-49  -> +20 ms,    PX4: 25-34  -> *0.975
-            } else if (rate_percentage < 60) {
-                txbuf = 100;                      // ArduPilot: 96-100 -> -40 ms,    PX4: 51-100 -> *1.025
-            } else if (rate_percentage < 75) {
-                txbuf = 91;                       // ArduPilot: 91-95  -> -20 ms,    PX4: 51-100 -> *1.025
-            } else {
-                txbuf = 50;                       // ArduPilot: 50-90  -> no change, PX4: 35-50  -> no change
-            }
-            break;
-
-        case TXBUF_STATE_BURST:
-            txbuf = 33; // just enough to stop parameter flow
-            break;
-
-        case TXBUF_STATE_BURST_HIGH:
-            txbuf = 0; // slow down as much as possible
-            break;
-
-        case TXBUF_STATE_PX4_RECOVER:
-            txbuf = 93; // restart data flow
-            break;
-    }
-
-    // increase rate faster after transient traffic since PX4 currently has no fast recovery. Could also try 100 ms
-    if ((txbuf_state == TXBUF_STATE_NORMAL) && (txbuf == 100)) {
-        radio_status_tlast_ms -= 800; // do again in 200 ms
-        bytes_link_out = (bytes_link_out * 4)/5; // rolling average
-    } else {
-        bytes_link_out = 0; // reset, to restart rate measurement
-    }
-
-    radio_status_txbuf = txbuf;
-    return true;
-}
-
-
-//-------------------------------------------------------
-// Generate Messages
-//-------------------------------------------------------
-// send to the fc (serial out)
-
-void tRxMavlink::send_radio_status(void)
-{
-uint8_t rssi, remrssi, txbuf, noise;
-
-    rssi = rssi_i8_to_ap(stats.GetLastRssi());
-    remrssi = rssi_i8_to_ap(stats.received_rssi);
-
-    // we don't have a reasonable noise measurement, but can use this field to report on the snr
-    // the snr can be positive and negative however, so we artificially set snr = 10 to zero
-    int16_t snr = -stats.GetLastSnr() + 10;
-    noise = (snr < 0) ? 0 : (snr > 127) ? 127 : snr;
-
-    txbuf = radio_status_txbuf;
-
-    fmav_msg_radio_status_pack(
-        &msg_serial_out,
-        RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO, // SiK uses 51, 68
-        rssi, remrssi, txbuf, noise, UINT8_MAX, 0, 0,
-        //uint8_t rssi, uint8_t remrssi, uint8_t txbuf, uint8_t noise, uint8_t remnoise, uint16_t rxerrors, uint16_t fixed,
-        &status_serial_out);
-
-    send_msg_serial_out();
-}
-
-
-#define MLRS_TUNNEL_PAYLOAD_TYPE_RADIO_LINK_STATS         208
-#define MLRS_TUNNEL_PAYLOAD_TYPE_RADIO_LINK_INFORMATION   209
-
-
-void tRxMavlink::send_radio_link_stats(void)
-{
-uint16_t flags;
-uint8_t rx_rssi1, rx_rssi2;
-int8_t rx_snr1, rx_snr2;
-uint8_t tx_rssi1, tx_rssi2;
-
-    uint32_t tnow_ms = millis32();
-    if ((tnow_ms - radio_link_stats_tlast_ms) < 19) return; // don't send too fast
-    radio_link_stats_tlast_ms = tnow_ms;
-
-    // Rssi are in negative dBm. Values 0..253 corresponds to 0..-253 dBm. 254 = no link connection, 255 = unknown
-    flags = MLRS_RADIO_LINK_STATS_FLAGS_RSSI_DBM;
-
-    if (USE_ANTENNA1 && USE_ANTENNA2) {
-        rx_rssi1 = rssi_i8_to_mavradio(stats.last_rssi1, connected());
-        rx_snr1 = stats.last_snr1;
-        rx_rssi2 = rssi_i8_to_mavradio(stats.last_rssi2, connected());
-        rx_snr2 = stats.last_snr2;
-    } else if (USE_ANTENNA2) {
-        rx_rssi1 = UINT8_MAX; // invalid
-        rx_snr1 = INT8_MAX; // invalid
-        rx_rssi2 = rssi_i8_to_mavradio(stats.last_rssi2, connected());
-        rx_snr2 = stats.last_snr2;
-    } else {
-        rx_rssi1 = rssi_i8_to_mavradio(stats.last_rssi1, connected());
-        rx_snr1 = stats.last_snr1;
-        rx_rssi2 = UINT8_MAX; // invalid
-        rx_snr2 = INT8_MAX; // invalid
-    }
-
-    tx_rssi1 = rssi_i8_to_mavradio(stats.received_rssi, connected());
-    tx_rssi2 = UINT8_MAX; // we don't know it
-
-    // antenna
-    if (stats.last_antenna == ANTENNA_2) { // rx_receive_antenna
-        flags |= MLRS_RADIO_LINK_STATS_FLAGS_RX_RECEIVE_ANTENNA2;
-    }
-    if (stats.last_transmit_antenna == ANTENNA_2) { // rx_transmit_antenna
-        flags |= MLRS_RADIO_LINK_STATS_FLAGS_RX_TRANSMIT_ANTENNA2;
-    } else {
-        flags |= MLRS_RADIO_LINK_STATS_FLAGS_RX_TRANSMIT_ANTENNA1;
-    }
-
-    if (stats.received_antenna == ANTENNA_2) { // tx_receive_antenna
-        flags |= MLRS_RADIO_LINK_STATS_FLAGS_TX_RECEIVE_ANTENNA2;
-    }
-    if (stats.received_transmit_antenna == ANTENNA_2) { // tx_transmit_antenna
-        flags |= MLRS_RADIO_LINK_STATS_FLAGS_TX_TRANSMIT_ANTENNA2;
-    } else {
-        flags |= MLRS_RADIO_LINK_STATS_FLAGS_TX_TRANSMIT_ANTENNA1;
-    }
-
-    // frequencies
-    float freq1 = 1000.0f * fhss.CurrKHz(ANTENNA_1);
-    float freq2 = 1000.0f * fhss.CurrKHz(ANTENNA_2);
-
-#if defined DEVICE_HAS_DUAL_SX126x_SX128x || defined DEVICE_HAS_DUAL_SX126x_SX126x // dual band device
-    // Note: We must assume that for both the tx module and receiver the same antenna is used for the same band,
-    // such that A1 corresponds to band 1, and A2 to band 2.
-    if (Config.IsDualBand) {
-        // nothing to do, should be all ok
-    } else if (TRANSMIT_USE_ANTENNA2) { // fhss2
-        // the antenna is forced to A2, A1 cannot happen
-        tx_rssi1 = UINT8_MAX;
-        tx_rssi2 = rssi_i8_to_mavradio(stats.received_rssi, connected());
-        freq1 = 0.0f;
-    } else { // fhss1
-        freq2 = 0.0f;
+#ifdef USE_DRONECAN
+    // Some versions of MissionPlanner send this unasked, and some of ArduPilot then flood the CAN bus they are heard on
+    if (m->result.msgid == FASTMAVLINK_MSG_ID_COMMAND_LONG && dronecan.serial_on) {
+        fmav_command_long_t cmd;
+        m->Decode(&cmd);
+        if (cmd.command == MAV_CMD_CAN_FORWARD) return false;
     }
 #endif
 
-    fmav_mlrs_radio_link_stats_t payload;
-    payload.target_system = autopilot.sysid; // targets, we send to our autopilot sysid only, if not known it is zero // 0, 0,
-    payload.target_component = 0;
-    payload.flags = flags;
-    // rx stats
-    payload.rx_LQ_rc = stats.GetLQ_link();
-    payload.rx_LQ_ser = stats.GetLQ_serial();
-    payload.rx_rssi1 = rx_rssi1;
-    payload.rx_snr1 = rx_snr1;
-    // tx stats
-    payload.tx_LQ_ser = (connected()) ? stats.received_LQ_serial : 0;
-    payload.tx_rssi1 = tx_rssi1;
-    payload.tx_snr1 = INT8_MAX; // we don't know it
-    // rx stats 2
-    payload.rx_rssi2 = rx_rssi2;
-    payload.rx_snr2 = rx_snr2;
-    // tx stats 2
-    payload.tx_rssi2 = tx_rssi2;
-    payload.tx_snr2 = INT8_MAX; // we don't know it
-    // frequencies in Hz
-    payload.frequency1 = freq1;
-    payload.frequency2 = freq2;
-
-    if (autopilot.HasRadioLinkStats()) {
-        fmav_msg_mlrs_radio_link_stats_encode(
-            &msg_serial_out,
-            RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
-            &payload,
-            &status_serial_out);
-    } else {
-        uint8_t tunnel_payload[FASTMAVLINK_MSG_TUNNEL_FIELD_PAYLOAD_LEN];
-        memset(tunnel_payload, 0, FASTMAVLINK_MSG_TUNNEL_FIELD_PAYLOAD_LEN);
-        memcpy(tunnel_payload, &payload, sizeof(payload));
-
-        fmav_msg_tunnel_pack(
-            &msg_serial_out,
-            RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
-            autopilot.sysid, 0, // targets, we send to our autopilot sysid only, if not known it is zero // 0, 0,
-            MLRS_TUNNEL_PAYLOAD_TYPE_RADIO_LINK_STATS, sizeof(payload), tunnel_payload,
-            //uint8_t target_system, uint8_t target_component,
-            //uint16_t payload_type, uint8_t payload_length, const uint8_t* payload,
-            &status_serial_out);
-    }
-
-    send_msg_serial_out();
+    return true;
 }
 
 
-void tRxMavlink::send_radio_link_information(void)
-{
-uint16_t tx_ser_data_rate, rx_ser_data_rate;
+//-- the receiver's own messages for the autopilot
 
-    uint32_t tnow_ms = millis32();
-    int8_t power_dbm = radios_power_dbm();
-    if ((tnow_ms - radio_link_information_tlast_ms < 2500) &&
-        (power_dbm == radio_link_information_power_dbm_last)) return; // not yet time nor a need to send
-    radio_link_information_tlast_ms = tnow_ms;
-    radio_link_information_power_dbm_last = power_dbm;
-
-    // what each direction carries at most, with nothing to send in the other one
-    tx_ser_data_rate = rx_link_data_max() * Config.frame_rate_hz;
-    rx_ser_data_rate = rx_link_data_max() * Config.frame_rate_hz;
-
-    fmav_mlrs_radio_link_information_t payload;
-    payload.target_system = autopilot.sysid; // targets, we send to our autopilot sysid only, if not known it is zero // 0, 0,
-    payload.target_component = 0;
-    payload.type = MLRS_RADIO_LINK_TYPE_MLRS,
-    payload.mode = Config.Mode;
-    payload.tx_power = INT8_MAX; // we don't know it
-    payload.rx_power = power_dbm;
-    payload.tx_frame_rate = Config.frame_rate_hz;
-    payload.rx_frame_rate = Config.frame_rate_hz;
-
-    mode_str_to_strbuf(payload.mode_str, Config.Mode, sizeof(payload.mode_str));
-    frequency_band_str_to_strbuf(payload.band_str, Config.FrequencyBand, sizeof(payload.band_str));
-
-    payload.tx_ser_data_rate = tx_ser_data_rate;
-    payload.rx_ser_data_rate = rx_ser_data_rate;
-    payload.tx_receive_sensitivity = -link_sensitivity_dbm();
-    payload.rx_receive_sensitivity = -link_sensitivity_dbm(); // is equal for Tx and Rx
-
-    if (autopilot.HasRadioLinkStats()) {
-        fmav_msg_mlrs_radio_link_information_encode(
-            &msg_serial_out,
-            RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
-            &payload,
-            &status_serial_out);
-    } else {
-        uint8_t tunnel_payload[FASTMAVLINK_MSG_TUNNEL_FIELD_PAYLOAD_LEN];
-        memset(tunnel_payload, 0, FASTMAVLINK_MSG_TUNNEL_FIELD_PAYLOAD_LEN);
-        memcpy(tunnel_payload, &payload, sizeof(payload));
-
-        fmav_msg_tunnel_pack(
-            &msg_serial_out,
-            RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
-            autopilot.sysid, 0, // targets, we send to our autopilot sysid only, if not known it is zero // 0, 0,
-            MLRS_TUNNEL_PAYLOAD_TYPE_RADIO_LINK_INFORMATION, sizeof(payload), tunnel_payload,
-            //uint8_t target_system, uint8_t target_component,
-            //uint16_t payload_type, uint8_t payload_length, const uint8_t* payload,
-            &status_serial_out);
-    }
-
-    send_msg_serial_out();
-}
-
-
-void tRxMavlink::send_cmd_ack(void)
-{
-    fmav_msg_command_ack_pack(
-        &msg_serial_out,
-        RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
-        cmd_ack.command,
-        cmd_ack.result,
-        cmd_ack.state, // progress
-        REBOOT_SHUTDOWN_MAGIC_ACK, // result_param2, set it to magic value
-        cmd_ack.cmd_src_sysid,
-        cmd_ack.cmd_src_compid,
-        //uint16_t command, uint8_t result, uint8_t progress, int32_t result_param2,
-        //uint8_t target_system, uint8_t target_component,
-        &status_serial_out);
-
-    send_msg_serial_out();
-}
-
-
-void tRxMavlink::send_autopilot_version_request(void)
-{
-    fmav_msg_command_long_pack(
-        &msg_serial_out,
-        RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
-        autopilot.sysid, MAV_COMP_ID_AUTOPILOT1,
-        MAV_CMD_REQUEST_AUTOPILOT_CAPABILITIES, // command
-        0,
-        1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, // float param1 - param7
-        //uint8_t target_system, uint8_t target_component,
-        //uint16_t command, uint8_t confirmation,
-        //float param1, float param2, float param3, float param4, float param5, float param6, float param7,
-        &status_serial_out);
-
-    send_msg_serial_out();
-}
-
-
-//-------------------------------------------------------
-// Handle Messages
-//-------------------------------------------------------
-// from the fc (serial in, link out)
-
-void tRxMavlink::handle_msg(fmav_message_t* const msg)
-{
-    switch (msg->msgid) {
-    case FASTMAVLINK_MSG_ID_HEARTBEAT: {
-        if (Setup.Rx.SendRadioStatus == RX_SEND_RADIO_STATUS_OFF) break; // we don't do this
-        if (msg->compid != MAV_COMP_ID_AUTOPILOT1) break; // not from an autopilot, it uses compid = MAV_COMP_ID_AUTOPILOT1
-        autopilot.handle_heartbeat(msg);
-        break; }
-
-    case FASTMAVLINK_MSG_ID_AUTOPILOT_VERSION: {
-        if (Setup.Rx.SendRadioStatus == RX_SEND_RADIO_STATUS_OFF) break; // we don't do this
-        if (msg->compid != MAV_COMP_ID_AUTOPILOT1) break; // not from an autopilot, it uses compid = MAV_COMP_ID_AUTOPILOT1
-        autopilot.handle_autopilot_version(msg);
-        break; }
-
-    case FASTMAVLINK_MSG_ID_COMMAND_LONG:
-        HandleCmdLong(msg);
-        rxcli_handle_cmd_long(msg); // TetherLRS: the unlock of the settings session, looked at only with no Tx heard
-        break;
-    }
-}
-
-
-void tRxMavlink::HandleCmdLong(fmav_message_t* const msg)
-{
-fmav_command_long_t payload;
-
-    fmav_msg_command_long_decode(&payload, msg);
-
-    // note: we do not generally respond to each command with an ack!
-    // So, if we don't handle it we just silently ignore.
-
-    // check if it is for us, only allow targeted commands
-    if (payload.target_system != RADIO_LINK_SYSTEM_ID) return;
-    if (payload.target_component != MAV_COMP_ID_TELEMETRY_RADIO) return;
-
-    // do we want to handle this command?
-    if (payload.command != MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN &&
-        payload.command != MAV_CMD_START_RX_PAIR) return;
-
-    // now handle it
-
-    if (payload.command != cmd_ack.command) { // a new sequence is started, so reset
-        cmd_ack.state = 0;
-    }
-
-    inject_cmd_ack = true;
-    cmd_ack.command = payload.command;
-    cmd_ack.cmd_src_sysid = msg->sysid;
-    cmd_ack.cmd_src_compid = msg->compid;
-    cmd_ack.result = MAV_RESULT_DENIED;
-
-    bool cmd_valid = false;
-    switch (payload.command) {
-        case MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN:
-            if (!serial->has_systemboot()) break; // can't do uart flashing on this serial
-            cmd_valid = (payload.param3 == REBOOT_SHUTDOWN_ACTION_REBOOT_TO_BOOTLOADER &&
-                         payload.param4 == MAV_COMP_ID_TELEMETRY_RADIO &&
-                         // we ignore param6 (REBOOT_SHUTDOWN_CONDITIONS)
-                         payload.param7 == (float)REBOOT_SHUTDOWN_MAGIC);
-            cmd_ack.result = MAV_RESULT_ACCEPTED;
-            break;
-        case MAV_CMD_START_RX_PAIR:
-            cmd_valid = (payload.param7 == (float)REBOOT_SHUTDOWN_MAGIC); // we ignore param1 (RC_TYPE), param2 (RC_SUB_TYPE)
-            cmd_ack.result = MAV_RESULT_ACCEPTED;
-            break;
-    }
-
-    if (cmd_valid && payload.confirmation == 1) {
-        cmd_ack.state = 1;
-    } else if (cmd_valid && payload.confirmation == 2 && cmd_ack.state) {
-        cmd_ack.state = 2;
-        cmd_ack.texe_ms = millis32();
-    } else {
-        cmd_ack.state = 0;
-    }
-}
-
-
-//-------------------------------------------------------
-// AutoPilot class implementation
-//-------------------------------------------------------
-// handle_msg() is never called if MAVLINKX is not enabled
-// so doesn't make any sense then
-
-void tRxAutoPilot::Init(void)
-{
-    sysid = 0; // 0 indicates autopilot not detected
-    autopilot = UINT8_MAX;
-    flight_sw_version = 0; // 0 indicates versions not known, enables requesting AUTOPILOT_VERSION
-
-    middleware_sw_version = 0; // 0 is native ArduPilot
-    version = 0;
-    heartbeat_tlast_ms = 0;
-    autopilot_version_request_tlast_ms = 0;
-    trigger_autopilot_version_request = false;
-}
-
-
-void tRxAutoPilot::Do(void)
+void tRxMavlink::tell_txbuf(uint32_t now_ms)
 {
     if (Setup.Rx.SendRadioStatus == RX_SEND_RADIO_STATUS_OFF) return;
 
-    if (!sysid) return; // from here on assume we have seen the autopilot's heartbeat
-
-    uint32_t tnow_ms = millis32(); // we need to get fresh time, since a HEARTBEAT might be received in the main Do loop
-
-    if ((tnow_ms - heartbeat_tlast_ms) > 2500) { // we lost connection to our fc
-        Init();
-        return;
+    uint8_t txbuf;
+    if (connected()) {
+        bool px4 = (Setup.Rx.SendRadioStatus == RX_SEND_RADIO_STATUS_METHOD_PX4) ||
+                   (Setup.Rx.SendRadioStatus == RX_SEND_RADIO_STATUS_AUTO && autopilot.IsPx4());
+        if (!flow.Do(now_ms, (px4) ? &flow_px4 : &flow_ardupilot, queued(),
+                     rx_link_data_up(), Config.frame_rate_ms, stats.FreshFrames(), &txbuf)) return;
+    } else {
+        if (!flow.Idle(now_ms, &txbuf)) return;
     }
 
-    // we want to request for AUTOPILOT_VERSION when
-    // sysid > 0 (which means we see a fc) and
-    // flight_sw_version == 0 (which means we don't know the version)
-    // the actual sending is done by the parent class
-    if (!flight_sw_version) {
-        if ((tnow_ms - autopilot_version_request_tlast_ms) > 250) {
-            autopilot_version_request_tlast_ms = tnow_ms;
-            trigger_autopilot_version_request = true;
+    uint8_t buf[FASTMAVLINK_MSG_RADIO_STATUS_FRAME_LEN_MAX];
+    serial->putmsg(buf, link_radio_status(buf, txbuf, &status));
+}
+
+
+void tRxMavlink::send_link_stats(void)
+{
+    const bool one = (USE_ANTENNA1 || !USE_ANTENNA2);
+    const bool two = (USE_ANTENNA2);
+
+    fmav_mlrs_radio_link_stats_t p = {};
+    p.target_system = autopilot.sysid;
+    p.flags = MLRS_RADIO_LINK_STATS_FLAGS_RSSI_DBM;
+    if (stats.last_antenna == ANTENNA_2) p.flags |= MLRS_RADIO_LINK_STATS_FLAGS_RX_RECEIVE_ANTENNA2;
+    p.flags |= (stats.last_transmit_antenna == ANTENNA_2) ? MLRS_RADIO_LINK_STATS_FLAGS_RX_TRANSMIT_ANTENNA2 : MLRS_RADIO_LINK_STATS_FLAGS_RX_TRANSMIT_ANTENNA1;
+    if (stats.received_antenna == ANTENNA_2) p.flags |= MLRS_RADIO_LINK_STATS_FLAGS_TX_RECEIVE_ANTENNA2;
+    p.flags |= (stats.received_transmit_antenna == ANTENNA_2) ? MLRS_RADIO_LINK_STATS_FLAGS_TX_TRANSMIT_ANTENNA2 : MLRS_RADIO_LINK_STATS_FLAGS_TX_TRANSMIT_ANTENNA1;
+
+    // UINT8_MAX, INT8_MAX: there is none, or it is not known
+    p.rx_LQ_rc = stats.GetLQ_link();
+    p.rx_LQ_ser = stats.GetLQ_serial();
+    p.rx_rssi1 = (one) ? rssi_i8_to_mavradio(stats.last_rssi1, connected()) : UINT8_MAX;
+    p.rx_snr1 = (one) ? stats.last_snr1 : INT8_MAX;
+    p.rx_rssi2 = (two) ? rssi_i8_to_mavradio(stats.last_rssi2, connected()) : UINT8_MAX;
+    p.rx_snr2 = (two) ? stats.last_snr2 : INT8_MAX;
+    p.tx_LQ_ser = (connected()) ? stats.received_LQ_serial : 0;
+    p.tx_rssi1 = rssi_i8_to_mavradio(stats.received_rssi, connected());
+    p.tx_snr1 = INT8_MAX;
+    p.tx_rssi2 = UINT8_MAX;
+    p.tx_snr2 = INT8_MAX;
+    p.frequency1 = 1000.0f * fhss.CurrKHz(ANTENNA_1);
+    p.frequency2 = 1000.0f * fhss.CurrKHz(ANTENNA_2);
+
+#if defined DEVICE_HAS_DUAL_SX126x_SX128x || defined DEVICE_HAS_DUAL_SX126x_SX126x
+    // a radio for each band: the same antenna for the same band at both ends
+    if (!Config.IsDualBand) {
+        if (TRANSMIT_USE_ANTENNA2) {
+            p.tx_rssi2 = p.tx_rssi1;
+            p.tx_rssi1 = UINT8_MAX;
+            p.frequency1 = 0.0f;
+        } else {
+            p.frequency2 = 0.0f;
         }
     }
+#endif
+
+    uint8_t buf[FASTMAVLINK_MSG_MLRS_RADIO_LINK_STATS_FRAME_LEN_MAX];
+    serial->putmsg(buf, fmav_msg_mlrs_radio_link_stats_encode_to_frame_buf(
+        buf, RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO, &p, &status));
 }
 
 
-bool tRxAutoPilot::RequestAutopilotVersion(void)
+// now and then, and when the power changes
+void tRxMavlink::send_link_information(uint32_t now_ms)
 {
-    if (trigger_autopilot_version_request) {
-        trigger_autopilot_version_request = false;
-        return true;
+    int8_t power_dbm = radios_power_dbm();
+    if (now_ms - information_ms < 2500 && power_dbm == information_power_dbm) return;
+    information_ms = now_ms;
+    information_power_dbm = power_dbm;
+
+    fmav_mlrs_radio_link_information_t p = {};
+    p.target_system = autopilot.sysid;
+    p.type = MLRS_RADIO_LINK_TYPE_MLRS;
+    p.mode = Config.Mode;
+    p.tx_power = INT8_MAX; // not known
+    p.rx_power = power_dbm;
+    p.tx_frame_rate = p.rx_frame_rate = Config.frame_rate_hz;
+    mode_str_to_strbuf(p.mode_str, Config.Mode, sizeof(p.mode_str));
+    frequency_band_str_to_strbuf(p.band_str, Config.FrequencyBand, sizeof(p.band_str));
+    p.tx_ser_data_rate = p.rx_ser_data_rate = rx_link_data_max() * Config.frame_rate_hz; // with nothing in the other direction
+    p.tx_receive_sensitivity = p.rx_receive_sensitivity = -link_sensitivity_dbm();
+
+    uint8_t buf[FASTMAVLINK_MSG_MLRS_RADIO_LINK_INFORMATION_FRAME_LEN_MAX];
+    serial->putmsg(buf, fmav_msg_mlrs_radio_link_information_encode_to_frame_buf(
+        buf, RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO, &p, &status));
+}
+
+
+void tRxMavlink::ask_version(void)
+{
+    uint8_t buf[FASTMAVLINK_MSG_COMMAND_LONG_FRAME_LEN_MAX];
+    serial->putmsg(buf, fmav_msg_command_long_pack_to_frame_buf(
+        buf, RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
+        autopilot.sysid, MAV_COMP_ID_AUTOPILOT1, MAV_CMD_REQUEST_AUTOPILOT_CAPABILITIES, 0,
+        1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &status));
+}
+
+
+//-------------------------------------------------------
+// Commands to the receiver
+//-------------------------------------------------------
+
+void tRxMavlink::HandleCommand(const fmav_command_long_t* const cmd, uint8_t sysid, uint8_t compid)
+{
+    if (cmd->target_system != RADIO_LINK_SYSTEM_ID || cmd->target_component != MAV_COMP_ID_TELEMETRY_RADIO) return;
+
+    bool valid = (cmd->param7 == (float)REBOOT_SHUTDOWN_MAGIC);
+    uint8_t result = MAV_RESULT_ACCEPTED;
+    switch (cmd->command) {
+    case MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN:
+        valid = valid && cmd->param3 == REBOOT_SHUTDOWN_ACTION_REBOOT_TO_BOOTLOADER && cmd->param4 == MAV_COMP_ID_TELEMETRY_RADIO;
+        if (!serial->has_systemboot()) { valid = false; result = MAV_RESULT_DENIED; }
+        break;
+    case MAV_CMD_START_RX_PAIR:
+        break;
+    default:
+        return; // others are no concern of the receiver's, they get no answer
     }
-    return false;
-}
 
-
-bool tRxAutoPilot::HasMFtpFlowControl(void)
-{
-    if (autopilot != MAV_AUTOPILOT_ARDUPILOTMEGA) return false; // we don't know for this autopilot
-
-    return (version >= 40600);
-}
-
-
-bool tRxAutoPilot::HasRadioLinkStats(void)
-{
-    if (autopilot != MAV_AUTOPILOT_ARDUPILOTMEGA) return false; // we don't know for this autopilot
-
-    return (version >= 40700); // ArduPilot 4.7 has these messages
-}
-
-
-// handle HEARTBEAT from the fc (serial in, link out)
-void tRxAutoPilot::handle_heartbeat(fmav_message_t* const msg)
-{
-    fmav_heartbeat_t payload;
-    fmav_msg_heartbeat_decode(&payload, msg);
-
-    if (payload.autopilot != MAV_AUTOPILOT_INVALID) px4 = (payload.autopilot == MAV_AUTOPILOT_PX4); // a camera or gimbal says invalid
-
-    // only ArduPilot has what this class looks for: MAVFTP with flow control, the radio link messages
-    if (payload.autopilot == MAV_AUTOPILOT_ARDUPILOTMEGA) {
-        sysid = msg->sysid;
-        heartbeat_tlast_ms = millis32();
-        autopilot = payload.autopilot;
+    bool came = (command.id == cmd->command && command.state);
+    command.id = cmd->command;
+    command.sysid = sysid;
+    command.compid = compid;
+    command.result = result;
+    command.state = 0;
+    command.answer = true;
+    if (valid && cmd->confirmation == 1) command.state = 1;
+    if (valid && cmd->confirmation == 2 && came) {
+        command.state = 2;
+        command.tdo_ms = millis32();
     }
 }
 
 
-// handle AUTOPILOT_VERSION from the fc (serial in, link out)
-void tRxAutoPilot::handle_autopilot_version(fmav_message_t* const msg)
+void tRxMavlink::command_do(uint32_t now_ms)
 {
-    if (!sysid) return; // we don't have seen an autopilot
+    if (command.answer) {
+        command.answer = false;
+        uint8_t buf[FASTMAVLINK_MSG_COMMAND_ACK_FRAME_LEN_MAX];
+        serial->putmsg(buf, fmav_msg_command_ack_pack_to_frame_buf(
+            buf, RADIO_LINK_SYSTEM_ID, MAV_COMP_ID_TELEMETRY_RADIO,
+            command.id, command.result, command.state, REBOOT_SHUTDOWN_MAGIC_ACK, command.sysid, command.compid, &status));
+    }
 
-    if (msg->sysid != sysid) return; // not our autopilot
-
-    fmav_autopilot_version_t payload;
-    fmav_msg_autopilot_version_decode(&payload, msg);
-
-    flight_sw_version = payload.flight_sw_version; // should be >0, disables request
-
-    uint32_t maj = (flight_sw_version & 0xFF000000) >> 24;
-    uint32_t min = (flight_sw_version & 0x00FF0000) >> 16;
-    uint32_t pat = (flight_sw_version & 0x0000FF00) >> 8;
-    version = maj * 10000 + min * 100 + pat;
-
-    // is 0 for native ArduPilot, BetaPilot sets it to a value > 0
-    // https://github.com/ArduPilot/ardupilot/blob/master/libraries/GCS_MAVLink/GCS_Common.cpp#L2907-L2967
-    middleware_sw_version = payload.middleware_sw_version;
-
+    if (command.state != 2 || now_ms - command.tdo_ms <= 1000) return; // the answer leaves first
+    command.state = 0;
+    if (command.id == MAV_CMD_START_RX_PAIR) {
+        bind.StartBind();
+    } else {
+        safe_start_leave();
+        BootLoaderInit();
+    }
 }
 
 

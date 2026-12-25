@@ -651,8 +651,6 @@ def files(configs, left_out):
         if c['hw'].get('led_rgb') is not None:
             ini += ['lib_deps =', '  makuna/NeoPixelBus@^2.8.3']
         ini += ['build_src_filter =', f'  ${{{fam["common"]}.build_src_filter}}', f'  +<modules/sx12xx-lib/src/{RADIO[c["radio"]]["src"]}>']
-        if shows:
-            ini.append('  +<common/thirdparty/gdisp.c>')
         ini += ['build_flags =', f'  ${{{fam["common"]}.build_flags}}', f'  -D {define}'] + (['  -D TLRS_RX_AS_TX'] if kind == 'tx' else []) + ['']
         for p in c['products']:
             mapping['products'][p] = [c['env'], c['plat']]
