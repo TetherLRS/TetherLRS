@@ -21,9 +21,9 @@ one() { # test, flags, output directory
 export -f one
 [ $# -gt 0 ] || set -- test_*.cpp
 for t; do
-    needs=$(sed -n 's|^// needs: *||p' "$t")
+    needs=$(sed -n 's|^// needs: *||p' "$t" | tr -d '\r')
     if [ -n "$needs" ] && [ ! -e "$needs" ]; then echo "$t: left out, it needs $needs" >&2; continue; fi
-    flags=$(sed -n 's|^// build: *||p' "$t")
+    flags=$(sed -n 's|^// build: *||p' "$t" | tr -d '\r')
     printf '%s\n' "$flags" | while IFS= read -r f; do printf '%s\0%s\0' "$t" "$f"; done
 done | xargs -0 -n2 -P $(( ($(nproc) + 1) / 2 )) bash -c 'one "$2" "$3" "$1"' _ "$OUT"
 status=$?
