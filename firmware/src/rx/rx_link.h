@@ -180,8 +180,11 @@ uint16_t rx_payload_waiting(void)
 // The Tx's commands
 //-------------------------------------------------------
 
+#define LINK_TAG_SETUP  0xFF // of the payload with the setup, beside the update's states
+
 uint8_t link_task;
 uint8_t link_log_page; // of the event log, for the Tx
+bool link_setup_told; // the Tx has this receiver's setup since it started: it may have missed that, and know an older one
 bool link_hello; // the Tx has to name this receiver's random before its keys count: tell it
 bool doParamsStore;
 
@@ -191,6 +194,12 @@ void link_task_init(void)
     link_task = LINK_TASK_NONE;
     link_hello = false;
     doParamsStore = false;
+}
+
+
+void link_task_over(void) // the Tx has its answer, or wants none
+{
+    link_task = (link_setup_told) ? LINK_TASK_NONE : LINK_TASK_RX_SEND_RX_SETUPDATA;
 }
 
 
@@ -391,7 +400,7 @@ bool prepare_frame(uint8_t antenna)
             sender.Load(lanes, data_max, rx_read_payload);
         } else
         if (link_task == LINK_TASK_RX_SEND_RX_SETUPDATA) {
-            sender.LoadCmd(lanes, pack_rxcmdframe_rxsetupdata(sender.Data(LINK_LANE_A)));
+            sender.LoadCmd(lanes, pack_rxcmdframe_rxsetupdata(sender.Data(LINK_LANE_A)), LINK_TAG_SETUP);
         } else
         if (link_task == LINK_TASK_RX_SEND_LOG) {
             tRxCmdFrameRxLog log;
@@ -542,7 +551,13 @@ void receive_frame(tFrame* const frame, uint8_t lane)
         sender.Skip(ack);
     }
     sender.Answer(lane, sender.arq[lane].Has(ack));
-    if (lane == LINK_LANE_A) sender.SkipIdle(ack);
+    if (lane == LINK_LANE_A) {
+        if (sender.arq[LINK_LANE_A].acked && sender.Tag(LINK_LANE_A) == LINK_TAG_SETUP) {
+            link_setup_told = true;
+            if (link_task == LINK_TASK_RX_SEND_RX_SETUPDATA) link_task = LINK_TASK_NONE; // also while the Tx has commands for others
+        }
+        sender.SkipIdle(ack);
+    }
 
     stream.Heard(0, frame->tx.kind == FRAME_KIND_DATA && frame->data_len, frame->tx.packed);
 
@@ -566,7 +581,7 @@ void receive_frame(tFrame* const frame, uint8_t lane)
     }
 
     // no command: the Tx has its answer, on lane A, lane B carries data beside lane A's commands
-    if (lane == LINK_LANE_A) link_task = LINK_TASK_NONE;
+    if (lane == LINK_LANE_A) link_task_over();
 
     if (!connected()) return;
     if (is_new) {

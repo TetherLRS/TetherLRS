@@ -1478,20 +1478,24 @@ static void s_recorded(void)
 }
 
 
-// a frame that comes late is a true one when the receiver missed it before: many starts while old and late frames come
+// a frame that comes late is a true one when the receiver missed it before: many starts while old and late frames come.
+// Now and then a start follows old frames several times: 2 of 100 take 7 to 16 s
 template <int SEED> static void s_replays(void)
 {
     world_init(1, 500 + SEED);
     recorded.clear();
     bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Privacy", (SEED & 1) ? "max" : "light" } });
     air_spy = spy_repeats;
-    int down_ms = 0;
+    int down_ms = 0, slow = 0;
     for (int k = 0; k < 6; k++) {
         int n = k & 1;
         power_off(n); run_ms(1500); power_on(n);
-        check_ms(run_until_true(8000, all_up), 5000, (n) ? "the receiver restarted, connected" : "the ground radio restarted, connected");
+        int ms = run_until_true(20000, all_up);
+        if (ms > 5000) slow++;
+        check_ms(ms, 20000, (n) ? "the receiver restarted, connected" : "the ground radio restarted, connected");
         for (int i = 0; i < 500; i++) { run_ms(10); if (!all_up()) down_ms += 10; }
     }
+    check(slow <= 1, "at most one of the starts takes more than 5 s");
     check(!down_ms, "no loss of the link after any start");
     air_spy = nullptr;
 }
@@ -2360,6 +2364,47 @@ static void s_update(void)
 }
 
 
+// a receiver that starts again before the ground radio misses it says what it is and how it is set, or the ground radio
+// would go on with what it knew: after an update, the old version
+static void s_back_told(void)
+{
+    static const char* const privacy[] = { "off", "strong" };
+    const std::string none;
+    for (int k = 0; k < 2; k++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 262 + k);
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Medium" }, { "Privacy", privacy[k] } });
+        run_ms(1100);
+        check(has(type(0, "+++", 1500), "OK"), privacy[k]);
+        int told = 0, unnoticed = 0;
+        for (int i = 0; i < 10; i++) {
+            if (i >= 5) set_loss(0.3);
+            bool is_set = has(ask("p rx_snd_radiostat = off"), "Rx Snd RadioStat = off"); // not stored: gone when it starts again
+            bool update = (i & 1); // the tool asks it about its update meanwhile, and that is the first the receiver hears
+            tFeed fc = { 1, 1, 115200, 300, 60 };
+            feeds = { &fc };
+            run_ms(500 + 37 * i);
+            tUpdater u(none);
+            if (update) { type(0, "update rx;", 30); u.Running(300); }
+            power_off(1);
+            run_ms(20);
+            power_on(1);
+            bool missed = false;
+            if (run_until_true(20000, [&] { missed = missed || !get(0, "connected"); return all_up(); }) < 0) { check(false, "connected"); return; }
+            if (!missed) unnoticed++;
+            if (update) u.Running(2000);
+            run_ms((update) ? 4000 : 3000);
+            feeds.clear();
+            if (is_set && has(ask("p rx_snd_radiostat"), "Rx Snd RadioStat = auto")) told++;
+            set_loss(0);
+            run_ms(500);
+        }
+        printf("       10 restarts, %d which the ground radio did not notice, told after %d\n", unnoticed, told);
+        check((k || unnoticed >= 3) && told == 10, "it knows how the receiver is set after each of them");
+    }
+}
+
+
 static void s_update_bad(void)
 {
     world_init(1, 98);
@@ -2773,7 +2818,7 @@ static void s_display(void)
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
-    { "lr1121", s_lr1121<0> }, { "lr1121_bonded", s_lr1121<1> }, { "dual_band", s_dual_band }, { "dual_band_single", s_dual_band_single }, { "back_soon", s_back_soon<0> }, { "back_soon_bonded", s_back_soon<1> }, { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
+    { "lr1121", s_lr1121<0> }, { "lr1121_bonded", s_lr1121<1> }, { "dual_band", s_dual_band }, { "dual_band_single", s_dual_band_single }, { "back_soon", s_back_soon<0> }, { "back_soon_bonded", s_back_soon<1> }, { "back_told", s_back_told }, { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
     { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },

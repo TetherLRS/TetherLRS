@@ -121,7 +121,8 @@ mode it goes until it arrives or the link is lost, as in every mode when it is c
 one another it is given up after 9 times. MAVLink and MSP get old, so theirs, not compressed, are given up after 2 to 4.
 
 A frame with no data has no number and is not sent again. An end that starts again counts from 0; where the other one did
-not notice, it leaves out the number that this end would take for the last one.
+not notice, it leaves out the number that this end would take for the last one. A receiver that starts again also sends its
+version and settings until they have arrived: the ground radio would go on with the old ones.
 
 ## Compression
 
