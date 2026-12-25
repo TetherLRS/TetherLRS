@@ -132,7 +132,7 @@ struct tLink
         air += u.len;
         if (t_answer + u.len > conf.sum) overlaps++;
         if (!lost(loss_up)) {
-            share_tx.Heard(u.empty && u.queued, u.queued * FRAME_QUEUED_UNIT);
+            share_tx.Heard(u.empty && u.queued, u.queued * FRAME_QUEUED_UNIT, !u.empty);
             tx.out.Answer(0, tx.out.arq[0].Has(u.ack));
             Take(tx, u);
         } else {
@@ -216,6 +216,29 @@ int main(void)
         }
         snprintf(s, sizeof(s), "down data beside a full uplink arrives within %d cycles, and with losses always", worst);
         check(s, worst <= 2);
+    }
+
+    // a small message of the receiver now and then, the ground's data fills the rest: it goes in the cycle it comes in. When
+    // the receiver has had nothing for long, the ground has it all
+    {
+        srand(4);
+        tLink l;
+        l.Init(LORA);
+        int late = 0, n = 0;
+        auto cycle = [&] { l.tx.Make((l.tx.queue.size() < 1000) ? 500 : 0, 0); l.Cycle(0, 0); };
+        for (int i = 0; i < 20; i++) cycle();
+        for (int rep = 0; rep < 200; rep++) {
+            for (int i = 0; i < 2 + rand() % 40; i++) cycle();
+            int got = l.tx.got;
+            l.rx.Make(30, 0);
+            cycle();
+            if (rep) { n++; if (l.tx.got < got + 30) late++; }
+        }
+        for (int i = 0; i < 2 * SHARE_SMALL_CYCLES; i++) cycle();
+        int got = l.rx.got;
+        for (int i = 0; i < 100; i++) cycle();
+        snprintf(s, sizeof(s), "up data now and then beside a full downlink: %d of %d messages a cycle late, then %d bytes a cycle down", late, n, (l.rx.got - got) / 100);
+        check(s, !late && !l.overlaps && !l.talked_over && (l.rx.got - got) / 100 >= 163);
     }
 
     // one end stops hearing for a while: no overlap, and all of it arrives after

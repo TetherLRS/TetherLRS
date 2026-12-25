@@ -24,6 +24,7 @@ typedef struct {
     uint8_t ack_b; // bonded radios, one frame on both: the ack for lane B
     bool single;
     bool blocked; // it has a payload that did not fit
+    bool data; // it brought some
     bool hold; // its serial port is full
     uint8_t queued; // what it has to send, bytes
     uint8_t missed; // a bit per radio of its: nothing came on that channel this cycle

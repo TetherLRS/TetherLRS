@@ -108,7 +108,9 @@ compressed, or in a frame without any that the sender could read it.
 
 A cycle has room for 182 bytes, 220 to 254 in the fastest modes, the two frames together. What the Tx does not use is the receiver's, since
 its answer follows at once. Every answer says how much the receiver has left, and the Tx's next frame leaves room for it.
-With data on both sides each gets half; with data on one side only, that side gets nearly all of it. `common/share.h` has
+With data on both sides each gets half; with data on one side only, that side gets nearly all of it. While the receiver has
+data now and then, 32 bytes stay free for it even when it has said that nothing is left: a short answer goes out at once and
+not a cycle later. `common/share.h` has
 the rules for when frames are lost: the receiver must never talk over a frame that is still on its way.
 
 The cycle is not shared, and each end has its half, with several receivers, bonded radios, dual band, *Long 7x*, and in

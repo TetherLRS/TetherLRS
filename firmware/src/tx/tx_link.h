@@ -298,6 +298,7 @@ void receive_frame(uint8_t slot, tFrame* const frame)
     rs->ack = frame->rx.ack;
     rs->queued = frame->rx.queued * FRAME_QUEUED_UNIT;
     rs->blocked = (frame->rx.kind == FRAME_KIND_EMPTY && frame->rx.queued);
+    rs->data = (frame->rx.kind == FRAME_KIND_DATA);
     if (Config.Bonded) {
         uint8_t link_header = frame_link_header(frame);
         bool single = (link_header & LINK_HDR_BOND_SINGLE) != 0;
@@ -408,7 +409,7 @@ void answers_update(void)
 
     bool any_heard = false;
     for (uint8_t s = 0; s < link_frames(); s++) if (rxslot[s].heard) any_heard = true;
-    if (any_heard) share.Heard(rs->blocked, rs->queued); else share.Missed();
+    if (any_heard) share.Heard(rs->blocked, rs->queued, rs->data); else share.Missed();
 
     if (!connected()) {
         sender.Drop();
