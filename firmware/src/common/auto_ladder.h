@@ -52,6 +52,21 @@ uint16_t band_mhz(uint8_t band)
 }
 
 
+// false: two radios' bands have no edges of their own
+bool band_edges(uint8_t band, uint32_t* const min_khz, uint32_t* const max_khz)
+{
+    switch (band) {
+    case SETUP_FREQUENCY_BAND_2P4_GHZ: *min_khz = 2400000; *max_khz = 2483500; return true;
+    case SETUP_FREQUENCY_BAND_915_MHZ_FCC: *min_khz = 902000; *max_khz = 928000; return true;
+    case SETUP_FREQUENCY_BAND_868_MHZ: *min_khz = 863000; *max_khz = 870000; return true;
+    case SETUP_FREQUENCY_BAND_866_MHZ_IN: *min_khz = 865000; *max_khz = 867000; return true;
+    case SETUP_FREQUENCY_BAND_433_MHZ: *min_khz = 433050; *max_khz = 434790; return true;
+    case SETUP_FREQUENCY_BAND_70_CM_HAM: *min_khz = 430000; *max_khz = 440000; return true;
+    }
+    return false;
+}
+
+
 // what a band loses over a lower one on the same path, free space: 20 log10(f / f_low)
 int8_t band_offset_db(uint8_t band, uint8_t band_low)
 {

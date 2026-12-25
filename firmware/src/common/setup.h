@@ -205,6 +205,13 @@ void setup_sanitize_common(uint8_t config_id)
     common->FrequencyBand = (SETUP_FREQUENCY_BAND_ENUM)setup_option(common->FrequencyBand, SETUP_FREQUENCY_BAND_NUM, HW_BAND_DEFAULT, bands);
     SetupMetaData.FrequencyBand_allowed_mask = bands;
 
+    uint32_t min_khz, max_khz;
+    if (common->Region == REGION_CUSTOM && band_edges(common->FrequencyBand, &min_khz, &max_khz) &&
+        (common->CustomFreqKHz < min_khz || common->CustomFreqKHz > max_khz)) { // the plan is another band's: all of this one
+        common->CustomFreqKHz = (min_khz + max_khz) / 2;
+        common->CustomSpanKHz = (max_khz - min_khz < UINT16_MAX) ? max_khz - min_khz : UINT16_MAX;
+    }
+
     //-- mode: instead of one it cannot run the one auto starts from, which both ends pick alike
 
     uint16_t modes = mode_mask_for_setup(common);

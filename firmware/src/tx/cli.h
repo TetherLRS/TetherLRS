@@ -123,7 +123,6 @@ class tTxCli : public tCliBase
 #endif
 
     bool slot_wrong(void); // says it too
-    bool plan_edges(uint32_t* const fmin, uint32_t* const fmax);
     void print_plan(const tCommonSetup* const c);
 
     //-- what is printed bit by bit
@@ -477,21 +476,6 @@ void tTxCli::link_key(void)
 }
 
 
-// the edges of a band, for a custom plan to stay inside; false: a dual band pair has none
-bool tTxCli::plan_edges(uint32_t* const fmin, uint32_t* const fmax)
-{
-    switch (Setup.Common[Config.ConfigId].FrequencyBand) {
-    case SETUP_FREQUENCY_BAND_2P4_GHZ: *fmin = 2400000; *fmax = 2483500; return true;
-    case SETUP_FREQUENCY_BAND_915_MHZ_FCC: *fmin = 902000; *fmax = 928000; return true;
-    case SETUP_FREQUENCY_BAND_868_MHZ: *fmin = 863000; *fmax = 870000; return true;
-    case SETUP_FREQUENCY_BAND_866_MHZ_IN: *fmin = 865000; *fmax = 867000; return true;
-    case SETUP_FREQUENCY_BAND_433_MHZ: *fmin = 433050; *fmax = 434790; return true;
-    case SETUP_FREQUENCY_BAND_70_CM_HAM: *fmin = 430000; *fmax = 440000; return true;
-    default: return false;
-    }
-}
-
-
 // customplan, customplan = <centre kHz>/<span kHz>/<lbt 0 or 1>/<max dBm>
 void tTxCli::custom_plan(void)
 {
@@ -509,12 +493,12 @@ void tTxCli::custom_plan(void)
     if (n != 4) { putsn("err: customplan = <centre kHz>/<span kHz>/<lbt 0 or 1>/<max dBm>"); return; }
 
     uint32_t fmin, fmax;
-    if (!plan_edges(&fmin, &fmax)) { putsn("err: a dual band pair has no custom plan"); return; }
+    if (!band_edges(c->FrequencyBand, &fmin, &fmax)) { putsn("err: a dual band pair has no custom plan"); return; }
     if (v[0] < fmin || v[0] > fmax) {
         say("err: the centre is outside the band, %u to %u kHz\n", fmin, fmax);
         return;
     }
-    if (v[1] < 25 || v[1] > fmax - fmin) { putsn("err: the span is 25 kHz up to the band's width"); return; }
+    if (v[1] < 25 || v[1] > fmax - fmin || v[1] > UINT16_MAX) { putsn("err: the span is 25 kHz up to the band's width, 65535 at most"); return; }
     if (v[2] > 1) { putsn("err: lbt is 0 or 1"); return; }
     if (v[3] > 33) { putsn("err: the power cap is 0 to 33 dBm"); return; }
 
