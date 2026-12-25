@@ -110,7 +110,7 @@ class tStreamRound
         if (!wanted || (at | 3) >= len || !((msg->words >> (at / 4)) & 1)) { add(&crc_out, c); return 1; }
         value = (value >> 8) | ((uint32_t)c << 24);
         if ((at & 3) < 3) return 0;
-        if ((value & 0x7F800000) != 0x7F800000) value = (value + 0x400) & ~0x7FFUL; // not a NaN
+        if ((value & 0x7FFFFFFF) < 0x7F7FFC00) value = (value + 0x400) & ~0x7FFUL; // not a NaN, nor what would become infinite
         for (uint8_t i = 0; i < 4; i++) { out[i] = value >> (8 * i); add(&crc_out, out[i]); }
         return 4;
     }
