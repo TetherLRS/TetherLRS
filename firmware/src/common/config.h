@@ -308,7 +308,9 @@ void configure_connect(void)
     // a listening receiver stays on a channel for two rounds of the Tx: with a privacy level each has another order
     uint8_t num = (Config.Fhss.Num > Config.Fhss2.Num) ? Config.Fhss.Num : Config.Fhss2.Num;
     Config.connect_listen_hop_cnt = 2 * num;
-    Config.connect_sync_cnt_max = (num / 2 > CONNECT_SYNC_CNT) ? num / 2 : CONNECT_SYNC_CNT;
+    // the first time half the channels have to work; a key proves the other end sooner
+    bool keyed = Setup.Common[Config.ConfigId].Privacy;
+    Config.connect_sync_cnt_max = (!keyed && num / 2 > CONNECT_SYNC_CNT) ? num / 2 : CONNECT_SYNC_CNT;
 }
 
 

@@ -67,7 +67,7 @@ static tStartup startup(tCrypto& tx, uint8_t slot, uint64_t hello)
 }
 
 static uint32_t told; // the cycle the last STARTUP told
-static uint8_t take(tCrypto& rx, tStartup s, uint8_t slot, bool linked = false) { return rx.OpenStartup(s.buf, slot, linked, &told); }
+static uint8_t take(tCrypto& rx, tStartup s, uint8_t slot, bool linked = false, bool mine = true) { return rx.OpenStartup(s.buf, slot, mine, linked, &told); }
 
 
 // what someone who recorded the air can do with it
@@ -227,7 +227,14 @@ int main(void)
         uint32_t other[4] = { 5, 6, 7, 8 };
         s = startup(tx, 1, rx2.Hello(other));
         check("a STARTUP for slot 1 is refused at slot 2 and slot 0", take(rx2, s, 2) == CRYPTO_STARTUP_REFUSED && take(rx2, s, 0) == CRYPTO_STARTUP_REFUSED && !rx2.SessionKeys());
+        told = 0;
+        check("  as another's it proves the Tx and tells the cycle, without keys", take(rx2, s, 1, false, false) == CRYPTO_STARTUP_ASK && told == cycle && !rx2.SessionKeys());
         check("  and taken there", take(rx2, s, 1) == CRYPTO_STARTUP_NEW_KEYS);
+        s = startup(tx, 1, 0);
+        check("  another's from the Tx a receiver has the keys of", take(rx, s, 1, true, false) == CRYPTO_STARTUP_OTHERS);
+        told = 0;
+        check("  once, not again from a recording, which tells nothing", take(rx, s, 1, true, false) == CRYPTO_STARTUP_REFUSED);
+        check("  nor when it says another slot", take(rx, startup(tx, 1, 0), 2, true, false) == CRYPTO_STARTUP_REFUSED);
         f = sealed(rx2, "up from slot 1");
         check("slot 1 has its own key", !opens(tx, 0, f, "up from slot 1") && opens(tx, 1, f, "up from slot 1"));
         f = sealed(tx, "down to all");

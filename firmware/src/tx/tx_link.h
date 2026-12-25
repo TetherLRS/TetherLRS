@@ -160,6 +160,7 @@ bool prepare_startup(tFrame* const frame, bool one_way)
     crypto.SealStartup(data + 1, link_task_slot, (one_way) ? CRYPTO_HELLO_ONE_WAY : rxslot[link_task_slot].hello,
                        fhss.Time_ms(), Config.StartupRandom);
     link_task_sent = true;
+    rxslot[link_task_slot].asks = false;
     return frame_close(frame, LINK_LANE_A, 1 + CRYPTO_STARTUP_LEN);
 }
 

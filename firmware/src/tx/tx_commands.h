@@ -63,6 +63,7 @@ bool link_task_set(uint8_t task, uint8_t slot = 0xFF) // 0xFF: the selected rece
         // fall through
     case LINK_TASK_TX_GET_RX_SETUPDATA:
     case LINK_TASK_TX_GET_RX_SETUPDATA_WRELOAD:
+        rxslot[slot].setup_known = false; // both or none: what is not there has to be asked for
         if (slot == rx_selected) SetupMetaData.rx_available = false;
         break;
     case LINK_TASK_TX_STORE_RX_PARAMS: // store rx parameters
@@ -139,9 +140,10 @@ void link_task_from_queue(void)
 }
 
 
-// called each cycle with no task running: which receiver gets a setup request. A connected one that has not answered
-// since it connected comes first, and the request stays until it answers. One that is not connected gets a STARTUP
-// with its key: every cycle while no receiver at all is connected, else one cycle in eight so the data keeps flowing.
+// called each cycle with no task running: which receiver gets a setup request. One that asks for its key comes first,
+// then a connected one that has not answered since it connected, and the request stays until it answers. One that is not
+// connected gets a STARTUP with its key: every cycle while no receiver at all is connected, else one cycle in eight so
+// the data keeps flowing.
 void link_task_pick(void)
 {
     if (link_task != LINK_TASK_NONE || bind.IsInBind()) return;
@@ -153,6 +155,9 @@ void link_task_pick(void)
         return;
     }
 
+    for (uint8_t s = 0; s < Config.RxCount; s++) {
+        if (rxslot[s].asks) { link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, s); return; }
+    }
     for (uint8_t s = 0; s < Config.RxCount; s++) {
         if (slot_connected(s) && !rxslot[s].setup_known) { link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, s); return; }
     }
@@ -216,10 +221,10 @@ bool receive_hello(tFrame* const frame, uint8_t slot)
     memcpy(&hello, data + 1, 8);
     crypto.HelloMac(mac, hello, fhss.Time_ms(), slot);
     if (memcmp(data + 1 + 8, mac, CRYPTO_HELLO_MAC_LEN)) return false;
+    rxslot[slot].asks = true;
     if (hello == rxslot[slot].hello) return true;
     rxslot[slot].hello = hello;
     rxslot[slot].key_fresh = false;
-    if (link_task_free()) link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, slot); // at once, not when its turn comes
     return true;
 }
 

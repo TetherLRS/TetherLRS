@@ -30,6 +30,7 @@ typedef struct {
     int8_t received_rssi; // what it reports of the Tx's frames: Dyn Power serves the weakest
     uint8_t received_LQ_serial;
     uint64_t hello; // the random it wants to see in the next STARTUP
+    bool asks; // for that STARTUP, which has not gone out yet
     // its connection
     uint8_t connect_state;
     uint16_t connect_tmo_cnt;

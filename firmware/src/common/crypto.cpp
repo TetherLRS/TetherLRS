@@ -202,8 +202,9 @@ uint8_t source[8 + 4 + 1];
 }
 
 
-// only Rx: called upon receive of a FRAME_CMD_GET_RX_SETUPDATA_STARTUP
-uint8_t tCrypto::OpenStartup(uint8_t* const buf48, uint8_t slot, bool linked, uint32_t* const cycle)
+// only Rx: called upon receive of a FRAME_CMD_GET_RX_SETUPDATA_STARTUP. Another receiver's brings no keys, but it proves
+// the Tx and tells where it is
+uint8_t tCrypto::OpenStartup(uint8_t* const buf48, uint8_t slot, bool mine, bool linked, uint32_t* const cycle)
 {
 uint8_t nonce[12];
 uint8_t mac[16];
@@ -215,15 +216,15 @@ uint64_t hello;
 
     memcpy(cycle, buf48 + 24, 4);
     crypto_chacha20_ietf((uint8_t*)randoms, buf48, 16, _static_key, nonce, 1);
-    if (_key_rx_set[0] && _key_tx_set && randoms[0] == _receive_random[0] && randoms[1] == _transmit_random) {
+    if (_key_rx_set[0] && _key_tx_set && randoms[0] == _receive_random[0] && (!mine || randoms[1] == _transmit_random)) {
         if (!_opened[0].after(0, *cycle) || !_opened[0].after(1, *cycle)) return CRYPTO_STARTUP_REFUSED; // recorded
         for (uint8_t lane = 0; lane < 2; lane++) _opened[0].set(lane, *cycle);
-        return CRYPTO_STARTUP_SAME; // a repeat
+        return (mine) ? CRYPTO_STARTUP_SAME : CRYPTO_STARTUP_OTHERS;
     }
 
     memcpy(&hello, buf48 + 16, 8);
     bool fresh = (hello == CRYPTO_HELLO_ONE_WAY) ? !linked : (_hello && hello == _hello);
-    if (!fresh) return CRYPTO_STARTUP_ASK;
+    if (!mine || !fresh) return CRYPTO_STARTUP_ASK;
 
     _hello = 0; // used up
     SetReceiveKey(0, randoms[0]);

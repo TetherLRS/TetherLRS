@@ -255,22 +255,26 @@ void receive_command(tFrame* const frame)
 bool link_well(void) { return connected() && cycles_unheard < LINK_WELL_CYCLES; }
 
 
-// the Tx's STARTUP with the session's keys, and the cycle's number: false when it is not from the Tx or for another
-// receiver, and when a link may not live on it
+// a STARTUP with the session's keys, this receiver's or another's, and the cycle's number: false when it is not from the
+// Tx, and when a link may not live on it
 bool receive_startup(tFrame* const frame, uint32_t* const cycle)
 {
     uint8_t* data = frame_data(frame);
     if (data[0] != FRAME_CMD_GET_RX_SETUPDATA_STARTUP || frame->data_len != 1 + CRYPTO_STARTUP_LEN) return false;
 
     uint32_t time_ms = 0;
-    uint8_t res = crypto.OpenStartup(data + 1, (Config.LinkHeader) ? Config.RxSlot : 0, connected(), &time_ms);
-    *cycle = fhss.CycleAt(time_ms);
+    uint8_t slot = (Config.LinkHeader) ? (frame_link_header(frame) >> LINK_HDR_TX_SLOT_SHIFT) & LINK_HDR_SLOT_MASK : 0;
+    uint8_t res = crypto.OpenStartup(data + 1, slot, frame_for_me(frame), connected(), &time_ms);
+    if (res != CRYPTO_STARTUP_REFUSED) *cycle = fhss.CycleAt(time_ms);
     switch (res) {
     case CRYPTO_STARTUP_ASK:
         if (link_well()) return false;
         link_hello = true;
         if (connected()) return false;
         rx_keys = RX_KEYS_ASKED;
+        return true;
+    case CRYPTO_STARTUP_OTHERS:
+        rx_keys = RX_KEYS_GOOD;
         return true;
     case CRYPTO_STARTUP_SAME:
     case CRYPTO_STARTUP_NEW_KEYS:
@@ -596,7 +600,7 @@ bool take_frame(tFrame* const frame, uint8_t antenna, uint8_t lane)
         receive_frame(frame, lane);
         return true;
     case FRAME_OPEN_PLAIN:
-        if (!receive_startup(frame, &cycle)) break;
+        if (!receive_startup(frame, &cycle)) { event_log.FrameLocked(); return false; }
         frame_sets_cycle(frame, antenna, cycle);
         sender.NoAnswer(lane);
         return true;
@@ -608,7 +612,7 @@ bool take_frame(tFrame* const frame, uint8_t antenna, uint8_t lane)
         frame_sets_cycle(frame, antenna, cycle);
         return true;
     }
-    if (Config.RxCount == 1 || frame->status.kind != FRAME_KIND_PLAIN) event_log.FrameLocked(); // else it can be another receiver's
+    event_log.FrameLocked();
     return false;
 }
 

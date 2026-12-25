@@ -57,8 +57,9 @@ Key handling:
 #define CRYPTO_SLOT_NUM  4 // receivers a Tx holds a receive key for; the same on both roles, this header is one TU's view
 
 typedef enum {
-    CRYPTO_STARTUP_REFUSED = 0, // its MAC did not hold: not from the Tx, or for another slot
+    CRYPTO_STARTUP_REFUSED = 0, // its MAC did not hold, or it was recorded: not from the Tx
     CRYPTO_STARTUP_ASK, // it does not name this receiver's random: an old one, or the Tx does not know it yet
+    CRYPTO_STARTUP_OTHERS, // another receiver's, from the Tx whose keys this one has
     CRYPTO_STARTUP_SAME, // the keys held already
     CRYPTO_STARTUP_NEW_KEYS,
 } CRYPTO_STARTUP_ENUM;
@@ -83,7 +84,8 @@ class tCrypto
     void SetTransmitKey(uint64_t random); // the key of the frames this side sends
     void SetReceiveKey(uint8_t slot, uint64_t random); // the key of the frames received from that slot, the Rx uses slot 0
     void SealStartup(uint8_t* const buf48, uint8_t slot, uint64_t hello, uint32_t cycle, uint64_t startup_random); // Tx only
-    uint8_t OpenStartup(uint8_t* const buf48, uint8_t slot, bool linked, uint32_t* const cycle); // Rx only, CRYPTO_STARTUP_ENUM
+    // Rx only, CRYPTO_STARTUP_ENUM; slot: whom it is for, mine: that is this receiver. cycle: told unless refused
+    uint8_t OpenStartup(uint8_t* const buf48, uint8_t slot, bool mine, bool linked, uint32_t* const cycle);
     uint64_t Hello(const uint32_t noise[4]); // Rx only: the random its next STARTUP has to name; noise for a new one
     void HelloMac(uint8_t mac[CRYPTO_HELLO_MAC_LEN], uint64_t hello, uint32_t cycle, uint8_t slot);
 
