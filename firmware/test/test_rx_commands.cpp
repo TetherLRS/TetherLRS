@@ -74,7 +74,7 @@ tSerialBase* serial = &port;
 tRxMavlink mavlink;
 #include "../src/rx/msp_interface_rx.h"
 tRxMsp msp;
-union { tRxMavlinkMemory mavlink; tRxMspMemory msp; } link_memory;
+union { tRxMavlinkMemory mavlink; tRxMspMemory msp; tSetup rxcli; } link_memory;
 #include "../src/rx/serial_out2.h"
 tRxSerialOut2 serial_out2;
 #include "../src/rx/sx_serial_interface_rx.h"
@@ -117,7 +117,7 @@ static void start(uint8_t mode)
     port.in.clear(); port.out.clear();
     bootloader_cnt = 0; bind.cnt = 0;
     memset((void*)&link_memory, 0xA5, sizeof(link_memory));
-    mavlink.Init(&link_memory.mavlink); rxcli.Init(); msp.Init(&link_memory.msp);
+    mavlink.Init(&link_memory.mavlink); rxcli.Init(&link_memory.rxcli); msp.Init(&link_memory.msp);
     run(false, 10);
     port.out.clear();
     link_data.clear();

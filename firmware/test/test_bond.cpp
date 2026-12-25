@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#define LINK_LANE_NUM 2
 #include "bond.h"
 
 static int fails = 0;

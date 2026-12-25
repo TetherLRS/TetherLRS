@@ -147,6 +147,7 @@ tRxMsp msp;
 union { // one of them is on
     tRxMavlinkMemory mavlink;
     tRxMspMemory msp;
+    tSetup rxcli;
 } link_memory;
 
 #include "serial_out2.h"
@@ -311,7 +312,7 @@ RESTARTCONTROLLER
 
     loop_fifo.Init();
     mavlink.Init(&link_memory.mavlink);
-    rxcli.Init();
+    rxcli.Init(&link_memory.rxcli);
     msp.Init(&link_memory.msp);
     sx_serial.Init();
     fan.SetPower(radios_power_dbm());

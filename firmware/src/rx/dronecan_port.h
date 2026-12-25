@@ -41,7 +41,7 @@ extern tGlobalConfig Config;
 
 
 #define DRONECAN_POOL_SIZE     4096 // 32 blocks of 128 bytes
-#define DRONECAN_BUF_SIZE      512 // the largest message made here
+#define DRONECAN_BUF_SIZE      UAVCAN_PROTOCOL_GETNODEINFO_RESPONSE_MAX_SIZE // the largest message made here
 #define DRONECAN_TUNNEL_MAX    120 // bytes in one message
 #define DRONECAN_TUNNEL_MS     500 // an empty one says that this end is still there
 

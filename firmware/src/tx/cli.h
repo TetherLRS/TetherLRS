@@ -73,8 +73,8 @@ class tTxCli : public tCliBase
     typedef struct {
         const char* name;
         TAKES_ENUM takes;
+        TX_TASK_ENUM task; // beside the other byte: 4 less a line
         void (tTxCli::*run)(void); // nullptr: just the task
-        TX_TASK_ENUM task;
         const char* usage; // for the help: what comes after the name
         const char* help; // nullptr: not there
     } tCommand;
@@ -188,51 +188,51 @@ class tTxCli : public tCliBase
 // in the order of the help
 
 const tTxCli::tCommand tTxCli::commands[] = {
-    { "help",        TAKES_NOTHING,       &tTxCli::help,          TASK_NONE, "", "this page, also h or ?" },
-    { "h",           TAKES_NOTHING,       &tTxCli::help,          TASK_NONE, "", nullptr },
-    { "?",           TAKES_NOTHING,       &tTxCli::help,          TASK_NONE, "", nullptr },
-    { "v",           TAKES_NOTHING,       &tTxCli::version,       TASK_NONE, "", "device and version, the receiver's too" },
-    { "pl",          TAKES_ANY,           &tTxCli::param_list,    TASK_NONE, " [c, tx or rx]", "the parameters: all, the common ones, the Tx's, the Rx's" },
-    { "p",           TAKES_ANY,           &tTxCli::param,         TASK_NONE, " name [= value]", "a parameter and what it can be, or set it" },
-    { "pstore",      TAKES_NOTHING,       &tTxCli::store,         TASK_NONE, "", "store the parameters" },
-    { "reload",      TAKES_NOTHING,       &tTxCli::reload,        TASK_NONE, "", "back to the stored parameters" },
-    { "setconfigid", TAKES_NUMBER,        &tTxCli::set_config_id, TASK_NONE, " = 0..9", "another set of parameters" },
-    { "bind",        TAKES_NUMBER_OR_NOT, &tTxCli::bind_start,    TASK_NONE, " [= slot]", "start binding, the receiver gets that reply slot" },
-    { "setrx",       TAKES_NUMBER,        &tTxCli::rx_select,     TASK_NONE, " = slot", "the receiver the parameters and stats are of (Rx Count > 1)" },
-    { "rxlist",      TAKES_NOTHING,       &tTxCli::rx_list,       TASK_NONE, "", "the receivers: slot, state, name, version, LQ, RSSI" },
-    { "linkkey",     TAKES_ANY,           &tTxCli::link_key,      TASK_NONE, " [= hex]", "show, set (64 hex digits) or clear (none) the link key" },
-    { "customplan",  TAKES_ANY,           &tTxCli::custom_plan,   TASK_NONE, " [= kHz/span/lbt/dBm]", "the plan of Region = custom" },
-    { "stats",       TAKES_NOTHING,       &tTxCli::stats_start,   TASK_NONE, "", "how the link is, twice a second" },
-    { "log",         TAKES_NOTHING,       &tTxCli::log,           TASK_NONE, "", "what happened to this radio" },
-    { "log rx",      TAKES_NOTHING,       &tTxCli::log_rx,        TASK_NONE, "", "what happened to the receiver" },
-    { "history",     TAKES_NUMBER_OR_NOT, &tTxCli::history,       TASK_NONE, " [number]", "the last times the link was up, or that one second by second (CSV)" },
-    { "timing",      TAKES_NOTHING,       &tTxCli::timing,        TASK_NONE, "", "how long the steps of a cycle took at most, since it was last asked" },
-    { "listfreqs",   TAKES_NOTHING,       &tTxCli::frequencies,   TASK_NONE, "", "the frequencies the link hops over" },
-    { "scan",        TAKES_NOTHING,       &tTxCli::scan_start,    TASK_NONE, "", "how loud it is on each channel, the link stops meanwhile" },
-    { "update rx",   TAKES_NOTHING,       &tTxCli::update_rx,     TASK_NONE, "", "for the app: a new firmware for the receiver, over the link" },
+    { "help",        TAKES_NOTHING,       TASK_NONE, &tTxCli::help,         "", "this page, also h or ?" },
+    { "h",           TAKES_NOTHING,       TASK_NONE, &tTxCli::help,         "", nullptr },
+    { "?",           TAKES_NOTHING,       TASK_NONE, &tTxCli::help,         "", nullptr },
+    { "v",           TAKES_NOTHING,       TASK_NONE, &tTxCli::version,      "", "device and version, the receiver's too" },
+    { "pl",          TAKES_ANY,           TASK_NONE, &tTxCli::param_list,   " [c, tx or rx]", "the parameters: all, the common ones, the Tx's, the Rx's" },
+    { "p",           TAKES_ANY,           TASK_NONE, &tTxCli::param,        " name [= value]", "a parameter and what it can be, or set it" },
+    { "pstore",      TAKES_NOTHING,       TASK_NONE, &tTxCli::store,        "", "store the parameters" },
+    { "reload",      TAKES_NOTHING,       TASK_NONE, &tTxCli::reload,       "", "back to the stored parameters" },
+    { "setconfigid", TAKES_NUMBER,        TASK_NONE, &tTxCli::set_config_id, " = 0..9", "another set of parameters" },
+    { "bind",        TAKES_NUMBER_OR_NOT, TASK_NONE, &tTxCli::bind_start,   " [= slot]", "start binding, the receiver gets that reply slot" },
+    { "setrx",       TAKES_NUMBER,        TASK_NONE, &tTxCli::rx_select,    " = slot", "the receiver the parameters and stats are of (Rx Count > 1)" },
+    { "rxlist",      TAKES_NOTHING,       TASK_NONE, &tTxCli::rx_list,      "", "the receivers: slot, state, name, version, LQ, RSSI" },
+    { "linkkey",     TAKES_ANY,           TASK_NONE, &tTxCli::link_key,     " [= hex]", "show, set (64 hex digits) or clear (none) the link key" },
+    { "customplan",  TAKES_ANY,           TASK_NONE, &tTxCli::custom_plan,  " [= kHz/span/lbt/dBm]", "the plan of Region = custom" },
+    { "stats",       TAKES_NOTHING,       TASK_NONE, &tTxCli::stats_start,  "", "how the link is, twice a second" },
+    { "log",         TAKES_NOTHING,       TASK_NONE, &tTxCli::log,          "", "what happened to this radio" },
+    { "log rx",      TAKES_NOTHING,       TASK_NONE, &tTxCli::log_rx,       "", "what happened to the receiver" },
+    { "history",     TAKES_NUMBER_OR_NOT, TASK_NONE, &tTxCli::history,      " [number]", "the last times the link was up, or that one second by second (CSV)" },
+    { "timing",      TAKES_NOTHING,       TASK_NONE, &tTxCli::timing,       "", "how long the steps of a cycle took at most, since it was last asked" },
+    { "listfreqs",   TAKES_NOTHING,       TASK_NONE, &tTxCli::frequencies,  "", "the frequencies the link hops over" },
+    { "scan",        TAKES_NOTHING,       TASK_NONE, &tTxCli::scan_start,   "", "how loud it is on each channel, the link stops meanwhile" },
+    { "update rx",   TAKES_NOTHING,       TASK_NONE, &tTxCli::update_rx,    "", "for the app: a new firmware for the receiver, over the link" },
 #ifdef USE_SERIAL_ESCAPE
-    { "exit",        TAKES_NOTHING,       &tTxCli::escape_exit,   TASK_NONE, "", "back to data on the serial port, also ato" },
-    { "ato",         TAKES_NOTHING,       &tTxCli::escape_exit,   TASK_NONE, "", nullptr },
-    { "ati5",        TAKES_NOTHING,       nullptr,                TASK_NONE, ", ATSn=v...", "SiK's AT commands, RT... for the receiver" }, // sik_at()
+    { "exit",        TAKES_NOTHING,       TASK_NONE, &tTxCli::escape_exit,  "", "back to data on the serial port, also ato" },
+    { "ato",         TAKES_NOTHING,       TASK_NONE, &tTxCli::escape_exit,  "", nullptr },
+    { "ati5",        TAKES_NOTHING,       TASK_NONE, nullptr,               ", ATSn=v...", "SiK's AT commands, RT... for the receiver" }, // sik_at()
 #endif
 #if !defined ESP32 || defined CONFIG_IDF_TARGET_ESP32C3 || defined CONFIG_IDF_TARGET_ESP32S3 // the others cannot in software
-    { "systemboot",  TAKES_NOTHING,       nullptr,                TASK_SYSTEM_BOOT, "", "restart into the boot loader" },
+    { "systemboot",  TAKES_NOTHING,       TASK_SYSTEM_BOOT, nullptr, "", "restart into the boot loader" },
 #endif
 #ifdef USE_ESP_WIFI_BRIDGE // the first two end with a new power up
-    { "esppt",       TAKES_NOTHING,       nullptr,                TASK_ESPBRIDGE_PASSTHROUGH, "", "talk to the wireless module" },
-    { "espboot",     TAKES_NOTHING,       nullptr,                TASK_ESPBRIDGE_FLASH, "", "restart the wireless module to flash it" },
+    { "esppt",       TAKES_NOTHING,       TASK_ESPBRIDGE_PASSTHROUGH, nullptr, "", "talk to the wireless module" },
+    { "espboot",     TAKES_NOTHING,       TASK_ESPBRIDGE_FLASH, nullptr, "", "restart the wireless module to flash it" },
 #endif
 #ifdef USE_ESP_WIFI_BRIDGE_CONFIGURE
-    { "espname",         TAKES_NOTHING, &tTxCli::esp_name,     TASK_NONE, "", "the wireless module's name" },
-    { "esp get pswd",    TAKES_NOTHING, nullptr,               TASK_ESPBRIDGE_GET_PASSWORD, "", "its password (TCP, UDP, UDP STA)" },
-    { "esp set pswd",    TAKES_TEXT,    &tTxCli::esp_password, TASK_NONE, " = text", "8 to 24 characters, nothing clears it" },
-    { "esp get netssid", TAKES_NOTHING, nullptr,               TASK_ESPBRIDGE_GET_NETWORK_SSID, "", "the network it joins (UDP STA)" },
-    { "esp set netssid", TAKES_TEXT,    &tTxCli::esp_network,  TASK_NONE, " = text", "24 characters at most" },
+    { "espname",         TAKES_NOTHING, TASK_NONE, &tTxCli::esp_name,    "", "the wireless module's name" },
+    { "esp get pswd",    TAKES_NOTHING, TASK_ESPBRIDGE_GET_PASSWORD, nullptr, "", "its password (TCP, UDP, UDP STA)" },
+    { "esp set pswd",    TAKES_TEXT,    TASK_NONE, &tTxCli::esp_password, " = text", "8 to 24 characters, nothing clears it" },
+    { "esp get netssid", TAKES_NOTHING, TASK_ESPBRIDGE_GET_NETWORK_SSID, nullptr, "", "the network it joins (UDP STA)" },
+    { "esp set netssid", TAKES_TEXT,    TASK_NONE, &tTxCli::esp_network, " = text", "24 characters at most" },
 #endif
 #ifdef USE_HC04_MODULE
-    { "hc04 pt",     TAKES_NOTHING, nullptr,           TASK_HC04BRIDGE_PASSTHROUGH, "", "talk to the HC04, until a new power up" },
-    { "hc04 getpin", TAKES_NOTHING, nullptr,           TASK_HC04BRIDGE_GETPIN, "", "its PIN" },
-    { "hc04 setpin", TAKES_NUMBER,  &tTxCli::hc04_pin, TASK_NONE, " = 1000..9999", "set it" },
+    { "hc04 pt",     TAKES_NOTHING, TASK_HC04BRIDGE_PASSTHROUGH, nullptr, "", "talk to the HC04, until a new power up" },
+    { "hc04 getpin", TAKES_NOTHING, TASK_HC04BRIDGE_GETPIN, nullptr, "", "its PIN" },
+    { "hc04 setpin", TAKES_NUMBER,  TASK_NONE, &tTxCli::hc04_pin, " = 1000..9999", "set it" },
 #endif
 };
 
@@ -336,9 +336,9 @@ tTxCli::PRINT_ENUM tTxCli::print_help(void)
 
     const tCommand* const c = &commands[index++];
     if (!c->help) return PRINT_MORE;
-    puts("  "); puts(c->name); puts(c->usage);
+    say("  %s%s", c->name, c->usage);
     for (uint8_t n = strlen(c->name) + strlen(c->usage); n < 22; n++) putc(' ');
-    puts(" -> "); putsn(c->help);
+    say(" -> %s\n", c->help);
     return PRINT_MORE;
 }
 
@@ -364,9 +364,7 @@ void tTxCli::layout_warning(void)
 void tTxCli::version(void)
 {
     layout_warning();
-    puts("  Tx: " DEVICE_NAME ", " VERSIONONLYSTR);
-    if (txinfo.Wireless()[0]) { puts(", "); puts(txinfo.Wireless()); }
-    putsn("");
+    say("  Tx: " DEVICE_NAME ", " VERSIONONLYSTR "%s%s\n", (txinfo.Wireless()[0]) ? ", " : "", txinfo.Wireless());
 
     puts("  Rx: ");
     if (!connected()) {
@@ -376,7 +374,7 @@ void tTxCli::version(void)
     } else {
         char s[32];
         version_to_str(s, SetupMetaData.rx_firmware_version);
-        puts(SetupMetaData.rx_device_name); puts(", "); putsn(s);
+        say("%s, %s\n", SetupMetaData.rx_device_name, s);
     }
 }
 
@@ -386,7 +384,7 @@ void tTxCli::version(void)
 void tTxCli::config_id(void)
 {
     layout_warning();
-    puts("ConfigId:"); putsn(utoBCD_s(Config.ConfigId));
+    say("ConfigId:%u\n", Config.ConfigId);
 }
 
 
@@ -459,7 +457,7 @@ void tTxCli::set_config_id(void)
     config_id();
     if (number == Config.ConfigId) { putsn("  no change required"); return; }
     tasks.Set(TASK_CHANGE_CONFIG_ID, number);
-    puts("  change ConfigId to "); putsn(utoBCD_s(number));
+    say("  change ConfigId to %u\n", number);
 }
 
 
@@ -513,7 +511,7 @@ void tTxCli::custom_plan(void)
     uint32_t fmin, fmax;
     if (!plan_edges(&fmin, &fmax)) { putsn("err: a dual band pair has no custom plan"); return; }
     if (v[0] < fmin || v[0] > fmax) {
-        puts("err: the centre is outside the band, "); puts(utoBCD_s(fmin)); puts(" to "); puts(utoBCD_s(fmax)); putsn(" kHz");
+        say("err: the centre is outside the band, %u to %u kHz\n", fmin, fmax);
         return;
     }
     if (v[1] < 25 || v[1] > fmax - fmin) { putsn("err: the span is 25 kHz up to the band's width"); return; }
@@ -531,9 +529,8 @@ void tTxCli::custom_plan(void)
 
 void tTxCli::print_plan(const tCommonSetup* const c)
 {
-    puts("  custom plan: "); puts(utoBCD_s(c->CustomFreqKHz)); puts(" kHz centre, "); puts(utoBCD_s(c->CustomSpanKHz)); puts(" kHz span, ");
-    puts((c->CustomLbt) ? "LBT on, " : "no LBT, "); puts(utoBCD_s(c->CustomPowerMaxDbm)); puts(" dBm (");
-    puts(utoBCD_s(cvt_power(c->CustomPowerMaxDbm))); putsn(" mW) max");
+    say("  custom plan: %u kHz centre, %u kHz span, %s, %u dBm (%u mW) max\n", c->CustomFreqKHz, c->CustomSpanKHz,
+        (c->CustomLbt) ? "LBT on" : "no LBT", c->CustomPowerMaxDbm, cvt_power(c->CustomPowerMaxDbm));
 
     uint16_t modes = mode_mask_for_band(c->FrequencyBand, REGION_CUSTOM, c->CustomSpanKHz);
     uint8_t mode = (c->Mode < MODE_AUTO) ? c->Mode : Config.Mode; // auto: the one in use
@@ -544,7 +541,7 @@ void tTxCli::print_plan(const tCommonSetup* const c)
     if (n > FHSS_MAX_NUM) n = FHSS_MAX_NUM;
     char s[PARAM_OPTION_LEN];
     params.Option(s, PARAM_OF(Common[0].Mode), mode);
-    puts("  "); puts(utoBCD_s(n)); puts(" channel(s) of "); puts(utoBCD_s(bw)); puts(" kHz at "); putsn(s);
+    say("  %u channel(s) of %u kHz at %s\n", n, bw, s);
 
     if (bw > c->CustomSpanKHz) putsn("  warn: no speed of this radio is as narrow as the plan");
 #ifndef USE_REGION_EU
@@ -570,7 +567,7 @@ void tTxCli::bind_start(void)
         putsn("  Tx entered bind mode");
     } else if (!slot_wrong()) {
         tasks.Set(TASK_BIND_START, number);
-        puts("  Tx entered bind mode, the receiver gets slot "); putsn(utoBCD_s(number));
+        say("  Tx entered bind mode, the receiver gets slot %u\n", number);
     }
 }
 
@@ -579,7 +576,7 @@ void tTxCli::rx_select(void)
 {
     if (slot_wrong()) return;
     tasks.Set(TASK_SELECT_RX, number);
-    puts("  receiver "); puts(utoBCD_s(number)); putsn(" selected, its parameters follow once it answers");
+    say("  receiver %u selected, its parameters follow once it answers\n", number);
 }
 
 
@@ -592,10 +589,10 @@ void tTxCli::rx_list(void)
         uint8_t lq;
         int8_t rssi;
         bool up = tx_rx_slot_info(slot, name, &version, &lq, &rssi);
-        puts((slot == tx_rx_selected()) ? "  *" : "   "); puts(utoBCD_s(slot)); puts(": ");
+        say("  %c%u: ", (slot == tx_rx_selected()) ? '*' : ' ', slot);
         if (!up) { putsn("not connected"); continue; }
-        if (name[0]) { version_to_str(s, version); puts(name); puts(", "); puts(s); } else { puts("setup pending"); }
-        puts(", LQ "); puts(u8toBCD_s(lq)); puts(" %, RSSI "); puts(s8toBCD_s(rssi)); putsn(" dBm");
+        if (name[0]) { version_to_str(s, version); say("%s, %s", name, s); } else { puts("setup pending"); }
+        say(", LQ %03u %%, RSSI % 04d dBm\n", lq, rssi);
     }
 }
 
@@ -627,28 +624,24 @@ tTxCli::PRINT_ENUM tTxCli::print_stats(void)
     if (tnow_ms - tlast_ms < CLI_STATS_MS || com->tx_room() < CLI_STATS_ROOM) return PRINT_LATER;
     tlast_ms = tnow_ms;
 
-    puts(u8toBCD_s(stats.GetLQ_serial())); putc('('); puts(u8toBCD_s(stats.valid_frames_received.GetLQ())); puts("),");
-    puts(u8toBCD_s(stats.received_LQ_serial)); puts(", ");
-    puts(s8toBCD_s(stats.last_rssi1)); putc('/'); puts(s8toBCD_s(stats.last_rssi2)); putc(','); puts(s8toBCD_s(stats.received_rssi)); puts(", ");
-    puts(s8toBCD_s(stats.last_snr1)); putc('/'); puts(s8toBCD_s(stats.last_snr2)); puts("; ");
-    puts(u16toBCD_s(stats.bytes_transmitted.GetBytesPerSec())); puts(", "); puts(u16toBCD_s(stats.bytes_received.GetBytesPerSec())); putc(';');
+    say("%03u(%03u),%03u, ", stats.GetLQ_serial(), stats.valid_frames_received.GetLQ(), stats.received_LQ_serial);
+    say("% 04d/% 04d,% 04d, ", stats.last_rssi1, stats.last_rssi2, stats.received_rssi);
+    say("% 04d/% 04d; ", stats.last_snr1, stats.last_snr2);
+    say("%05u, %05u;", stats.bytes_transmitted.GetBytesPerSec(), stats.bytes_received.GetBytesPerSec());
     if (Config.Region == REGION_EU) { // the Tx's frames the region held back: channel busy, time limits
-        puts(" cca "); puts(u32toBCD_s(regulatory.cca_busy_cnt)); puts(", lim "); puts(u32toBCD_s(regulatory.blocked_cnt)); putc(';');
+        say(" cca %010u, lim %010u;", regulatory.cca_busy_cnt, regulatory.blocked_cnt);
     }
-    puts(" pwr "); puts(s8toBCD_s(rfpower.Current_dbm())); // now, below the setting with Dyn Power
     char s[PARAM_OPTION_LEN] = "-"; // the receiver's as its Rx Power has it, - when it does not tell
     if (stats.received_power_code) params.Option(s, PARAM_OF(Rx.Power), stats.received_power_code - 1);
-    puts("; rxp "); puts(s);
-    puts("; sch "); puts(utoBCD_s(Config.RadioScheme)); putc(';'); // what the pair runs
+    // the power now, below the setting with Dyn Power, and the scheme the pair runs
+    say(" pwr % 04d; rxp %s; sch %u;", rfpower.Current_dbm(), s, Config.RadioScheme);
     if (Config.ModeAuto) { // the mode in use, and with RF Band 2 the band
-        puts(" mode "); puts(u8toBCD_s(tx_mode_current())); putc(';');
-        if (Config.Band2 < SETUP_FREQUENCY_BAND_NUM) { puts(" band "); puts(utoBCD_s(Config.FrequencyBand)); putc(';'); }
+        say(" mode %03u;", tx_mode_current());
+        if (Config.Band2 < SETUP_FREQUENCY_BAND_NUM) say(" band %u;", Config.FrequencyBand);
     }
-    if (Config.Lanes) { // 2: a lane out of each radio, 1: one frame on both while a channel is poor
-        puts(" lanes "); puts(utoBCD_s(tx_bond_lanes())); putc(';');
-    }
+    if (Config.Lanes) say(" lanes %u;", tx_bond_lanes()); // 2: a lane out of each radio, 1: one frame on both while a channel is poor
     if (USE_ANTENNA1 && USE_ANTENNA2) { // valid frames on each antenna, a channel's health
-        puts(" ant "); puts(u8toBCD_s(tx_antenna_lq(ANTENNA_1))); putc('/'); puts(u8toBCD_s(tx_antenna_lq(ANTENNA_2))); putc(';');
+        say(" ant %03u/%03u;", tx_antenna_lq(ANTENNA_1), tx_antenna_lq(ANTENNA_2));
     }
     if (Config.RxCount > 1) { // slot:LQ/RSSI, * the selected one, - not connected
         puts(" mp");
@@ -658,8 +651,8 @@ tTxCli::PRINT_ENUM tTxCli::print_stats(void)
             uint8_t lq;
             int8_t rssi;
             bool up = tx_rx_slot_info(slot, name, &version, &lq, &rssi);
-            putc(' '); puts(utoBCD_s(slot)); putc((slot == tx_rx_selected()) ? '*' : ':');
-            if (up) { puts(u8toBCD_s(lq)); putc('/'); puts(s8toBCD_s(rssi)); } else { putc('-'); }
+            say(" %u%c", slot, (slot == tx_rx_selected()) ? '*' : ':');
+            if (up) say("%03u/% 04d", lq, rssi); else putc('-');
         }
         putc(';');
     }
@@ -671,12 +664,11 @@ tTxCli::PRINT_ENUM tTxCli::print_stats(void)
 void tTxCli::timing(void)
 {
     const tCycleTimes* const t = &cycle_times;
-    puts("  cycle:            "); puts(utoBCD_s(Config.frame_rate_ms * 1000)); putsn(" us");
-    puts("  frame made in:    "); puts(utoBCD_s(t->made_us)); puts(" us, goes after "); putsn(utoBCD_s(CYCLE_PREPARE_US));
+    say("  cycle:            %u us\n", Config.frame_rate_ms * 1000);
+    say("  frame made in:    %u us, goes after %u\n", t->made_us, CYCLE_PREPARE_US);
     if (t->answers) {
-        puts("  answer begins:    "); puts(utoBCD_s(t->turn_min_us)); puts(" to "); puts(utoBCD_s(t->turn_max_us)); putsn(" us after its end");
-        puts("  answer read in:   "); puts(utoBCD_s(t->read_us)); putsn(" us");
-        puts("  left after it:    "); puts(utoBCD_s(t->left_us)); putsn(" us, at least");
+        say("  answer begins:    %u to %u us after its end\n", t->turn_min_us, t->turn_max_us);
+        say("  answer read in:   %u us\n  left after it:    %u us, at least\n", t->read_us, t->left_us);
     } else {
         putsn("  no answer");
     }
@@ -692,11 +684,10 @@ tTxCli::PRINT_ENUM tTxCli::print_frequencies(void)
 
     uint8_t antenna = (index < num1) ? ANTENNA_1 : ANTENNA_2;
     uint8_t i = (index < num1) ? index : index - num1;
-    if (!i) { puts((antenna == ANTENNA_1) ? "fhss1 (" : "fhss2 ("); puts(u8toBCD_s(fhss.Cnt(antenna))); putsn(")"); }
-    puts(u8toBCD_s(i)); puts("  ch: "); puts(u8toBCD_s(fhss.Channel(antenna, i)));
-    puts("  f: "); puts(utoBCD_s(fhss.KHz(antenna, i)));
-    puts(" kHz  "); puts(u8toBCD_s(channel_watch.Quality(fhss.List(antenna), fhss.Channel(antenna, i))));
-    putsn((channel_watch.Swapped(fhss.List(antenna), i)) ? " %, in place of a disturbed one" : " %");
+    uint8_t ch = fhss.Channel(antenna, i);
+    if (!i) say("fhss%u (%03u)\n", (antenna == ANTENNA_1) ? 1 : 2, fhss.Cnt(antenna));
+    say("%03u  ch: %03u  f: %u kHz  %03u %%%s\n", i, ch, fhss.KHz(antenna, i), channel_watch.Quality(fhss.List(antenna), ch),
+        (channel_watch.Swapped(fhss.List(antenna), i)) ? ", in place of a disturbed one" : "");
     index++;
     return PRINT_MORE;
 }
@@ -719,8 +710,8 @@ tTxCli::PRINT_ENUM tTxCli::print_scan(void)
     if (!scan.Running()) { putsn("  scan stopped, the link starts again"); return PRINT_DONE; }
     if (!scan.PassDone()) return PRINT_LATER;
 
-    if (!index) { puts("scan "); puts(utoBCD_s(scan.KHz(0))); putc('+'); puts(utoBCD_s(scan.KHz(1) - scan.KHz(0))); putc(':'); }
-    putc(' '); puts(utoBCD_s(-(int16_t)scan.Level_dbm(index)));
+    if (!index) say("scan %u+%u:", scan.KHz(0), scan.KHz(1) - scan.KHz(0));
+    say(" %u", -scan.Level_dbm(index));
     if (++index < scan.Num()) return PRINT_MORE;
     putsn("");
     index = 0;
@@ -803,8 +794,7 @@ void tTxCli::history_print_sum(void)
     if (!history_sum.session) return;
     char s[EVENT_TEXT_LEN + 30];
     history_sum.Text(s);
-    puts(s);
-    putsn((history_sum.session == link_history.Now()) ? ", now" : "");
+    say("%s%s\n", s, (history_sum.session == link_history.Now()) ? ", now" : "");
 }
 
 
@@ -819,7 +809,7 @@ tTxCli::PRINT_ENUM tTxCli::print_history(void)
         } else if (!history_sum.session) {
             putsn("err: no such session");
         } else {
-            puts("  end, "); puts(utoBCD_s(history_lines)); putsn(" lines");
+            say("  end, %u lines\n", history_lines);
         }
         return PRINT_DONE;
     }
@@ -843,8 +833,7 @@ bool tTxCli::history_sector_read(void) // the next records of the sector; false:
             } else {
                 char s[32];
                 version_to_str(s, head.version);
-                puts("  session "); puts(utoBCD_s(head.session)); puts(", " DEVICE_NAME ", "); putsn(s);
-                putsn(HISTORY_COLUMNS);
+                say("  session %u, " DEVICE_NAME ", %s\n" HISTORY_COLUMNS "\n", head.session, s);
             }
             history_sum.Start(head.session);
             if (history_wanted) return true; // that was a lot for the port
@@ -883,7 +872,7 @@ bool tTxCli::history_sector_read(void) // the next records of the sector; false:
 #ifdef USE_ESP_WIFI_BRIDGE_CONFIGURE
 void tTxCli::esp_name(void)
 {
-    puts("  "); putsn((txinfo.Wireless()[0]) ? txinfo.Wireless() : "unknown (restart tx module)");
+    say("  %s\n", (txinfo.Wireless()[0]) ? txinfo.Wireless() : "unknown (restart tx module)");
 }
 
 
@@ -891,7 +880,7 @@ void tTxCli::esp_password(void)
 {
     uint8_t n = strlen(text);
     if (n && (n < 8 || n > 24)) { putsn("err: invalid string (min 8 chars, max 24 chars, or empty to clear)"); return; }
-    puts("  esp pswd: "); putsn((n) ? text : "empty value -> clears pswd");
+    say("  esp pswd: %s\n", (n) ? text : "empty value -> clears pswd");
     tasks.SetStr(TASK_ESPBRIDGE_SET_PASSWORD, text);
 }
 
@@ -899,7 +888,7 @@ void tTxCli::esp_password(void)
 void tTxCli::esp_network(void)
 {
     if (strlen(text) > 24) { putsn("err: invalid string (max 24 chars, or empty to clear)"); return; }
-    puts("  esp netssid: "); putsn((*text) ? text : "empty value -> clears ssid");
+    say("  esp netssid: %s\n", (*text) ? text : "empty value -> clears ssid");
     tasks.SetStr(TASK_ESPBRIDGE_SET_NETWORK_SSID, text);
 }
 #endif
@@ -909,7 +898,7 @@ void tTxCli::esp_network(void)
 void tTxCli::hc04_pin(void)
 {
     if (number < 1000 || number > 9999) { putsn("err: invalid pin number"); return; }
-    puts("  hc04 pin: "); putsn(utoBCD_s(number));
+    say("  hc04 pin: %u\n", number);
     tasks.Set(TASK_HC04BRIDGE_SETPIN, number);
 }
 #endif
@@ -956,7 +945,10 @@ bool tTxCli::sik_get(uint8_t n, bool remote, uint32_t* const v)
     case SIK_S_SERIAL_SPEED: *v = ((remote) ? baudrate_of(Setup.Rx.SerialBaudrate) : Serials.baud) / 1000; break;
     case SIK_S_AIR_SPEED: *v = sik_air_speed_from_rate(sik_mode_rate(common->Mode)); break;
     case SIK_S_NETID: *v = sik_netid_from_bindphrase(common->BindPhrase); break;
-    case SIK_S_TXPOWER: *v = (remote) ? SetupMetaData.rx_actual_power_dbm : rfpower_list[Setup.Tx[Config.ConfigId].Power].dbm; break;
+    case SIK_S_TXPOWER: {
+        int8_t dbm = (remote) ? SetupMetaData.rx_actual_power_dbm : rfpower_list[Setup.Tx[Config.ConfigId].Power].dbm;
+        *v = (dbm > 0) ? dbm : 0; // SiK has none below
+        break; }
     case SIK_S_MAVLINK: *v = Setup.Rx.SerialLinkMode; break;
     case SIK_S_MIN_FREQ: *v = sik_freq_khz(false); break;
     case SIK_S_MAX_FREQ: *v = sik_freq_khz(true); break;
@@ -1045,7 +1037,7 @@ void tTxCli::sik_at(const tSikAtCmd* const c)
 void tTxCli::sik_info(uint8_t n, bool remote)
 {
     switch (n) {
-    case 0: puts("SiK 2.2 on TetherLRS "); putsn((remote) ? SetupMetaData.rx_device_name : DEVICE_NAME); break;
+    case 0: say("SiK 2.2 on TetherLRS %s\n", (remote) ? SetupMetaData.rx_device_name : DEVICE_NAME); break;
     case 1: putsn("TetherLRS " VERSIONONLYSTR); break;
     case 2: putsn("0"); break; // no SiK board id
     case 3: // SiK's board frequency codes
@@ -1061,7 +1053,7 @@ void tTxCli::sik_info(uint8_t n, bool remote)
         for (uint8_t i = 0; i < SIK_S_NUM; i++) {
             uint32_t v;
             if (!sik_get(i, remote, &v)) continue;
-            putc('S'); puts(utoBCD_s(i)); putc(':'); puts(sik_s_names[i]); putc('='); putsn(utoBCD_s(v));
+            say("S%u:%s=%u\n", i, sik_s_names[i], v);
         }
         break;
     default: putsn("ERROR");

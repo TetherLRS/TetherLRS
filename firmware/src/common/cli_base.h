@@ -11,6 +11,7 @@
 #pragma once
 
 
+#include <stdarg.h>
 #include "params.h"
 
 
@@ -116,7 +117,7 @@ class tCliBase
     {
         static const char* const skips[] = { " /--", " /e1", " /e6", " /e11", " /e13" }; // of WiFi's channels
 
-        puts("  "); puts(param_table[idx].name); puts(" = ");
+        say("  %s = ", param_table[idx].name);
         uint8_t choices = params.Choices(idx);
         if (!choices) { putsn("- (unavailable)"); return; }
 
@@ -126,7 +127,7 @@ class tCliBase
         if (param_table[idx].kind == PARAM_PHRASE) {
             if (*params.Value(PARAM_OF(Common[0].FrequencyBand)) == SETUP_FREQUENCY_BAND_2P4_GHZ) puts(skips[except_from_bindphrase(s)]);
         } else {
-            puts(" ["); puts(utoBCD_s(*params.Value(idx))); putc(']');
+            say(" [%u]", *params.Value(idx));
             if (choices == 1) puts("(unchangeable)");
         }
         putsn("");
@@ -140,13 +141,46 @@ class tCliBase
         uint16_t allowed = params.Allowed(idx);
         for (uint8_t i = 0; params.Option(s, idx, i); i++) {
             if (!(allowed & (1 << i))) continue;
-            puts("  "); puts(utoBCD_s(i)); puts(" = "); putsn(s);
+            say("  %u = %s\n", i, s);
         }
     }
 
     void putc(char c) { com->putc(c); }
     void puts(const char* const s) { com->puts(s); }
     void putsn(const char* const s) { com->puts(s); com->puts(CLI_LINEND); }
+
+    // as printf(), a '\n' ends the line: %s, %c, %% and %u, %03u with zeros in front, % 04d with its sign or a blank too
+    void say(const char* f, ...)
+    {
+        va_list args;
+        va_start(args, f);
+        while (*f) {
+            const char* const text = f;
+            while (*f && *f != '%' && *f != '\n') f++;
+            com->putbuf((uint8_t*)text, f - text);
+            if (!*f) break;
+            if (*f++ == '\n') { puts(CLI_LINEND); continue; }
+
+            bool sign = (*f == ' ');
+            if (sign) f++;
+            uint8_t digits = 0;
+            while (*f >= '0' && *f <= '9') digits = 10 * digits + *f++ - '0';
+            char what = *f++;
+            if (what == '%') { putc(what); continue; }
+            if (what == 's') { puts(va_arg(args, const char*)); continue; }
+            uint32_t v = va_arg(args, uint32_t);
+            if (what == 'c') { putc(v); continue; }
+
+            char s[11]; // from its end: 10 digits and a sign
+            uint8_t i = sizeof(s);
+            bool minus = (sign && (int32_t)v < 0);
+            if (minus) v = -v;
+            do { s[--i] = '0' + v % 10; v /= 10; } while (v || sizeof(s) - i + sign < digits);
+            if (sign) s[--i] = (minus) ? '-' : ' ';
+            com->putbuf((uint8_t*)&s[i], sizeof(s) - i);
+        }
+        va_end(args);
+    }
 };
 
 
