@@ -40,6 +40,7 @@ typedef enum {
     EVENT_RADIO_HUNG, // value: how often
     EVENT_CHANNELS, // value: so many disturbed channels were given up for others
     EVENT_UPDATE, // a firmware that came over the link, value: EVENT_UPDATE_ENUM
+    EVENT_SERIAL_NO_DMA, // an STM32 whose serial port goes on with interrupts, see stm32-uart.h
 } EVENT_ENUM;
 
 typedef enum {
@@ -317,6 +318,7 @@ void event_text(char* s, const tEvent* const e)
     case EVENT_STORED: event_put(s, "settings stored, started over with them"); break;
     case EVENT_BIND: event_put(s, "bind"); break;
     case EVENT_SCAN: event_put(s, "channel scan, the link stopped for it"); break;
+    case EVENT_SERIAL_NO_DMA: event_put(s, "the serial port goes on without DMA, please report it with the name of the board"); break;
     case EVENT_UPDATE:
         s = event_put(s, "update over the link: ");
         event_put(s, (e->value == EVENT_UPDATE_GOOD) ? "the new firmware is in use" : "the new firmware had no link, back to the one before");

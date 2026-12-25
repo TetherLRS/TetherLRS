@@ -102,6 +102,7 @@
 #include "../modules/stm32ll-lib/src/stdstm32-i2c.h"
 #endif
 #include "../common/hal/timer.h"
+#include "../common/hal/stm32-uart.h"
 
 #endif //#if defined ESP8266 || defined ESP32
 

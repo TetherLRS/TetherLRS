@@ -35,6 +35,8 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `common/stream_link.h`, `common/stream_coder.h`, `common/stream_model.h` | compression: beside the link, the coder, its guess of the next byte |
 | `common/link_messages.h`, `common/msp.h` | the messages of the MAVLink and MSP modes, whole and checked |
 | `rx/flow_control.h` | how much the autopilot may send |
+| `common/serial_ports.h` | the serial ports behind one interface, and which has the data and which the command line |
+| `common/hal/stm32-uart.h` | an STM32's data ports, whose bytes the DMA carries |
 | `common/port_hold.h` | a serial port slower than the link |
 | `common/crypto.h` | the keys and the sealing of a frame |
 | `common/modes.h` | the modes: their cycle, and their radio setting and sensitivity on each band |
