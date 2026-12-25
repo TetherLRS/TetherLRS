@@ -82,8 +82,7 @@ struct tNetPlan
 };
 
 
-// a board without it has none of its code
-bool net_on(void) { return HW_RELAY && Config.Net; }
+bool net_on(void) { return Config.Net; }
 
 
 // of a frame's signal, 1 .. 63: a dB each from -120 dBm on

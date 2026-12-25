@@ -402,7 +402,6 @@ typedef struct
     uint16_t Privacy_allowed_mask;
     uint16_t Region_allowed_mask;
     uint16_t RadioScheme_allowed_mask;
-    uint16_t RxNet_allowed_mask;
     uint16_t Band2_allowed_mask; // RF Band 2: bit 0 off, bit b+1 band b
 
     char Tx_Power_optstr[POWER_OPTSTR_LEN + 1];

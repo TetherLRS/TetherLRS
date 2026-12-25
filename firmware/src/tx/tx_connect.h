@@ -67,7 +67,7 @@ void link_init(void)
         slot_init(s);
         rarq[s].Init();
     }
-    if (HW_RELAY) net.Init();
+    net.Init();
 
     stats.Init(Config.frame_rate_hz, Config.frame_rate_ms);
     antennas_init();

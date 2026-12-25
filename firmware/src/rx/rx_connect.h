@@ -87,7 +87,7 @@ void link_init(void)
     stats.Init(Config.frame_rate_hz, Config.frame_rate_ms);
     antennas_init();
     frame_layout_init();
-    if (HW_RELAY) net.Init();
+    net.Init();
     share.Init(frame_share_conf());
     sender.Init();
     sender.SetCut(!net_on()); // the whole of it may be on its way over another receiver

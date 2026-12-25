@@ -48,7 +48,6 @@ In tx-hal files:
 #define DEVICE_HAS_COM_ON_SERIAL    // board has a UART or USB which is shared between Serial and Com, implies HAS_SERIAL_OR_COM
 #define DEVICE_HAS_SERIAL_ESCAPE    // board shares one UART between Serial and Com, switched at runtime with SiK's +++
 #define DEVICE_HAS_NO_DEBUG         // board has no Debug port
-#define DEVICE_HAS_NO_RELAY         // a Tx whose flash has no room for Relay
 #define DEVICE_HAS_DEBUG_SWUART     // implement Debug as software UART
 #define DEVICE_HAS_SERIAL2          // board has a Serial2 port
 #define DEVICE_HAS_ESP_WIFI_BRIDGE_ESP32      // board has ESP32 with RESET,GPIO support
