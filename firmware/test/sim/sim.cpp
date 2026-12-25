@@ -1661,7 +1661,7 @@ static void s_old_keys(void) // the link is jammed, and the receiver gets a STAR
         play_everywhere(recorded[7]);
         run_ms(500);
         set_path(90);
-        check_ms(run_until_true(10000, all_up), 3000, "one old STARTUP, then the jammer goes: connected");
+        check_ms(run_until_true(10000, all_up), 2000, "one old STARTUP, then the jammer goes: connected");
         int down_ms = 0;
         for (int i = 0; i < 500; i++) { run_ms(10); if (!all_up()) down_ms += 10; }
         check(!down_ms, "and it lasts");
@@ -1672,7 +1672,7 @@ static void s_old_keys(void) // the link is jammed, and the receiver gets a STAR
         set_path(90);
         int ms = -1;
         for (int i = 0; i < 50 && ms < 0; i++) { play_everywhere(recorded[i % recorded.size()]); int r = run_until_true(200, all_up); if (r >= 0) ms = 200 * i + r; }
-        check_ms(ms, 5000, "one every 200 ms on all channels: connected");
+        check_ms(ms, 2000, "one every 200 ms on all channels: connected");
         data_both_ways(300, 300, 5, "data");
     }
 }

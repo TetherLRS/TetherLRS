@@ -124,7 +124,8 @@ void own_clock_back(void)
     uint32_t next_ms = fhss.Next_ms() + own_clock.ahead_ms;
     uint32_t cycle = fhss.CycleAt(next_ms);
     int32_t later_us = 1000 * (int32_t)(fhss.TimeOf(cycle) - next_ms) + own_clock.back_us;
-    if (later_us >= period_us) { cycle--; later_us -= period_us; }
+    while (later_us >= period_us) { cycle--; later_us -= period_us; }
+    while (later_us < -(int32_t)rxclock_shift_us()) { cycle++; later_us += period_us; }
     rxclock.Change(Config.frame_rate_ms, rxclock_shift_us(), later_us);
     fhss.SetCycle(cycle - 1);
     own_clock.kept = own_clock_due = false;
