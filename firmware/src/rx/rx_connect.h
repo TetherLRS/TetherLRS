@@ -21,8 +21,8 @@ uint16_t connect_tmo_cnt; // counts down in sys ticks
 uint8_t connect_sync_cnt;
 uint16_t connect_listen_cnt;
 uint8_t connect_along_turns; // so many times more it goes along with the Tx it lost
-bool connected_once;
-
+uint8_t connect_vain_cnt; // cycles in step with a Tx whose keys do not come
+bool own_clock_due;
 
 
 bool connected(void) { return (connect_state == CONNECT_STATE_CONNECTED); }
@@ -70,6 +70,11 @@ void link_init(void)
     connect_sync_cnt = 0;
     connect_listen_cnt = 0;
     connect_along_turns = 0;
+    connect_vain_cnt = 0;
+    own_clock.kept = own_clock_due = false;
+    listen_alone = false;
+    vain_times = 0;
+    vain_cycles = 0;
     connected_once = false;
     link_time_known = false;
     tick_1hz_cycles = 0;
@@ -102,13 +107,34 @@ void link_init(void)
 }
 
 
+void cycles_go_on(void) // the loop stood still, the clock did not
+{
+    uint16_t missed = rxclock.TakeMissed() + ((doPostReceive) ? 1 : 0);
+    doPostReceive = false;
+    while (missed--) fhss.HopToNext();
+}
+
+
+// The Tx whose STARTUP this end went along with did not answer. Once this cycle's time is over the clock is again where
+// it would be without it
+void own_clock_back(void)
+{
+    cycles_go_on();
+    int32_t period_us = 1000 * Config.frame_rate_ms;
+    uint32_t next_ms = fhss.Next_ms() + own_clock.ahead_ms;
+    uint32_t cycle = fhss.CycleAt(next_ms);
+    int32_t later_us = 1000 * (int32_t)(fhss.TimeOf(cycle) - next_ms) + own_clock.back_us;
+    if (later_us >= period_us) { cycle--; later_us -= period_us; }
+    rxclock.Change(Config.frame_rate_ms, rxclock_shift_us(), later_us);
+    fhss.SetCycle(cycle - 1);
+    own_clock.kept = own_clock_due = false;
+}
+
+
 // Mode = auto: the link goes on in another mode, once this cycle's time is over; its first cycle comes when the clock has it
 void link_change(void)
 {
-    uint16_t missed = cycles_missed + ((doPostReceive) ? 1 : 0); // the loop stood still, the clock went on
-    cycles_missed = 0;
-    doPostReceive = false;
-    while (missed--) fhss.HopToNext();
+    cycles_go_on();
 
     bool bonded = Config.Bonded;
     uint8_t half = Config.FrameLenHalf;
@@ -160,9 +186,8 @@ bool cycle_receive(void)
 // a loop that stood still, or could not get its answer out, did not hop; the Tx did. True: it stood still
 bool hops_catch_up(void)
 {
-    uint16_t missed = cycles_missed;
+    uint16_t missed = rxclock.TakeMissed();
     uint16_t cycles = missed + ((hopped) ? 0 : 1);
-    cycles_missed = 0;
     hopped = false;
     while (cycles--) fhss.HopToNext();
     return (missed > 0);
@@ -196,6 +221,26 @@ void connect_heard(void)
 }
 
 
+// an old STARTUP sent again and again must not keep this end from the Tx: sooner where it had a link, as it goes back there
+bool connect_in_vain(void)
+{
+    if (connect_state != CONNECT_STATE_SYNC || rx_keys == RX_KEYS_GOOD || bind.IsInBind()) {
+        connect_vain_cnt = 0;
+        return false;
+    }
+    uint8_t cycles = (own_clock.kept) ? 12 : 40;
+    if (frame_layout.has_cycle) cycles *= 4; // the STARTUPs go round
+    if (rx_silent) cycles = UINT8_MAX - 1; // and are rare
+    if (++connect_vain_cnt <= cycles) return false;
+    if (rx_keys == RX_KEYS_ASKED) { // once may be bad luck
+        if (asked_session != vain_session) vain_times = 0;
+        vain_session = asked_session;
+        if (++vain_times >= 2) { vain_times = 0; vain_cycles = 4 * CONNECT_LISTEN_HOP_CNT; }
+    }
+    return true;
+}
+
+
 #define CONNECT_ALONG_TURNS  30 // about a minute at Normal
 
 // LISTEN: where to listen now
@@ -206,6 +251,7 @@ void listen_update(void)
     uint16_t turn = (!fhss.Waiting()) ? CONNECT_LISTEN_HOP_CNT / 2 : (connect_along_turns) ? CONNECT_LISTEN_HOP_CNT * 3 / 4 : CONNECT_LISTEN_HOP_CNT;
     if (++connect_listen_cnt >= turn) {
         connect_listen_cnt = 0;
+        listen_alone = false;
         link_state = LINK_STATE_RECEIVE;
         if (fhss.Waiting() && connect_along_turns) {
             connect_along_turns--;
@@ -229,8 +275,9 @@ void connect_update(bool received)
     }
 
     if (!received && cycles_unheard < UINT8_MAX) cycles_unheard++;
+    if (vain_cycles) vain_cycles--;
 
-    if (connect_state != CONNECT_STATE_LISTEN && connect_tmo_cnt) {
+    if (connect_state != CONNECT_STATE_LISTEN && connect_tmo_cnt && !connect_in_vain()) {
         link_state = LINK_STATE_TRANSMIT; // also when nothing came: the Tx may still hear this end
         return;
     }
@@ -238,8 +285,10 @@ void connect_update(bool received)
     if (connect_state != CONNECT_STATE_LISTEN) { // the link is gone
         if (connected() && !bind.IsInBind()) event_log.LinkLost(stats.GetLastRssi());
         connect_listen_cnt = 0;
+        connect_vain_cnt = 0;
         if (connected()) connect_along_turns = CONNECT_ALONG_TURNS;
-        if (connect_along_turns) fhss.GoAlong(); else fhss.Wait();
+        own_clock_due = listen_alone = own_clock.kept;
+        if (connect_along_turns || own_clock.kept) fhss.GoAlong(); else fhss.Wait();
         connect_state = CONNECT_STATE_LISTEN;
         rx_keys = RX_KEYS_UNPROVEN;
         link_state = LINK_STATE_RECEIVE;

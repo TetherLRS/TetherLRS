@@ -96,12 +96,13 @@ int main(void)
 
     rx.Init(&c, &c2, key); tx.Init(&c, &c2, key);
     tx.SetCycle(0x55667788);
-    std::set<uint32_t> waited;
+    std::set<uint32_t> waited, meeting;
     int most = 0;
-    for (int n = 0; n < rx.Cnt(ANTENNA_1); n++) {
+    for (int n = 0; n < 2 * rx.Cnt(ANTENNA_1); n++) {
         rx.Wait();
         uint32_t khz = rx.CurrKHz(ANTENNA_1);
         waited.insert(khz);
+        if (!(n & 1)) meeting.insert(khz);
         rx.HopToNext();
         if (rx.CurrKHz(ANTENNA_1) != khz) found = false; // the count goes on, the radio stays
         int cycles = 0;
@@ -112,6 +113,15 @@ int main(void)
     snprintf(s, sizeof(s), "waiting on one channel the Tx comes by within two rounds (%d cycles at most here), and only its cycle fits", most);
     check(s, found && most < 2 * rx.Cnt(ANTENNA_1));
     check("  the next wait is on another channel, all of them in turn", (int)waited.size() == rx.Cnt(ANTENNA_1));
+    int meets = 0;
+    for (int n = 0; n < 100 * tx.Cnt(ANTENNA_1); n++) {
+        bool m = tx.MeetsNext();
+        tx.HopToNext();
+        if (m != (meeting.count(tx.CurrKHz(ANTENNA_1)) > 0)) found = false;
+        meets += m;
+    }
+    snprintf(s, sizeof(s), "  every other one on one of two, where the Tx knows it: %d times in 100 rounds", meets);
+    check(s, found && meeting.size() == 2 && meets == 200);
     rx.Follow(tx.Cycle());
     check("  and once heard it goes with it", !rx.Waiting() && rx.CurrKHz(ANTENNA_1) == tx.CurrKHz(ANTENNA_1));
     rx.Wait(); rx.HopToNext(); tx.HopToNext(); rx.GoAlong();

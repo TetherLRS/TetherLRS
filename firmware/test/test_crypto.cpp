@@ -36,6 +36,7 @@ static const char* level_name[] = { "off", "signed", "light", "strong", "max" };
 
 // a frame as frames.h has it: 5 bytes status the MAC covers, the MAC, the data
 #define HEADER_LEN 5
+#define FRAME_HELLO 39
 struct tAir { uint8_t buf[HEADER_LEN + CRYPTO_MAC_MAX_LEN + 164]; uint8_t len; uint32_t cycle; bool ok; };
 
 static tAir sealed_in(uint32_t c, tCrypto& from, const char* text, uint8_t lane = 0)
@@ -57,17 +58,28 @@ static bool opens(tCrypto& to, uint8_t slot, tAir f, const char* text, uint8_t l
     return f.len == strlen(text) && memcmp(f.buf + HEADER_LEN + to.MacLen(), text, f.len) == 0;
 }
 
-struct tStartup { uint8_t buf[CRYPTO_STARTUP_LEN]; };
+// a STARTUP as frames.h has it: the status, the link header with the slot, the data and its MAC
+struct tStartup { uint8_t header[HEADER_LEN + 1]; uint8_t buf[CRYPTO_STARTUP_LEN]; uint8_t mac[CRYPTO_PLAIN_MAC_LEN]; };
 
 static tStartup startup(tCrypto& tx, uint8_t slot, uint64_t hello)
 {
     tStartup s;
+    memset(s.header, 0x5A, sizeof(s.header));
+    s.header[HEADER_LEN] = slot;
     tx.SealStartup(s.buf, slot, hello, ++cycle, STARTUP_RANDOM);
+    tx.PlainMac(s.mac, cycle, s.header, sizeof(s.header), s.buf, sizeof(s.buf));
     return s;
 }
 
 static uint32_t told; // the cycle the last STARTUP told
-static uint8_t take(tCrypto& rx, tStartup s, uint8_t slot, bool linked = false, bool mine = true) { return rx.OpenStartup(s.buf, slot, mine, linked, &told); }
+static uint8_t take(tCrypto& rx, tStartup s, uint8_t slot) // slot: the receiver's own
+{
+    uint32_t c = rx.StartupCycle(s.buf);
+    if (!rx.PlainOk(s.mac, c, s.header, sizeof(s.header), s.buf, sizeof(s.buf))) return CRYPTO_STARTUP_REFUSED;
+    uint8_t res = rx.OpenStartup(s.buf, s.header[HEADER_LEN] == slot);
+    if (res != CRYPTO_STARTUP_REFUSED) told = c;
+    return res;
+}
 
 
 // what someone who recorded the air can do with it
@@ -109,16 +121,29 @@ static void recordings(uint8_t level)
     up.cycle = ++cycle;
     tAir up2 = sealed_in(cycle, rx, "the same text");
     check("  and its own frames do not repeat a key stream", memcmp(up.buf + HEADER_LEN, up2.buf + HEADER_LEN, up.len + rx.MacLen()) != 0);
-    check("the recorded STARTUP does not bring back the old key of a running link", take(rx, first, 0, true) == CRYPTO_STARTUP_ASK);
+    check("the recorded STARTUP does not bring back the old key of a running link", take(rx, first, 0) == CRYPTO_STARTUP_ASK);
     check("  which goes on", opens(tx, 0, sealed(rx, "still here"), "still here") && opens(rx, 0, sealed(tx, "me too"), "me too"));
 
-    // one way: the Tx cannot hear the random
-    tStartup one_way = startup(tx, 0, CRYPTO_HELLO_ONE_WAY);
+    // one way: the Tx cannot hear the random, its sessions are counted
     tCrypto rx1;
     rx1.Init(tCrypto::RX, phrase, bind_key, no_key, level);
-    check("one way: a STARTUP without the random is taken without a link", take(rx1, one_way, 0, false) == CRYPTO_STARTUP_NEW_KEYS);
+    rx1.one_way_count = 6;
+    tStartup seven = startup(tx, 0, tx.OneWayHello(7));
+    down = sealed(tx, "of the 7th");
+    check("one way: a STARTUP of a newer session is taken without the random", take(rx1, seven, 0) == CRYPTO_STARTUP_NEW_KEYS && rx1.one_way_count == 7);
+    check("  its frames are read", opens(rx1, 0, down, "of the 7th"));
+    check("  and there is no key to answer with", !rx1.SessionKeys() && !sealed(rx1, "up").ok);
+    check("  the next STARTUP changes nothing", take(rx1, startup(tx, 0, tx.OneWayHello(7)), 0) == CRYPTO_STARTUP_SAME);
+    check("  a recorded one is refused", take(rx1, seven, 0) == CRYPTO_STARTUP_REFUSED);
     tx.SetTransmitKey(0x7777000011112222ULL);
-    check("  and with one it is not", take(rx1, startup(tx, 0, CRYPTO_HELLO_ONE_WAY), 0, true) == CRYPTO_STARTUP_ASK);
+    check("  another Tx with the same number too", take(rx1, startup(tx, 0, tx.OneWayHello(7)), 0) == CRYPTO_STARTUP_REFUSED);
+    check("  a newer session is taken at once", take(rx1, startup(tx, 0, tx.OneWayHello(8)), 0) == CRYPTO_STARTUP_NEW_KEYS && rx1.one_way_count == 8);
+    rx1.Restart();
+    check("  the receiver starts again: not an older one", take(rx1, seven, 0) == CRYPTO_STARTUP_REFUSED);
+    check("  for another receiver it says where the Tx is, and is not counted", take(rx1, startup(tx, 0, tx.OneWayHello(9)), 1) == CRYPTO_STARTUP_ASK && rx1.one_way_count == 8);
+    check("  its own session again", take(rx1, startup(tx, 0, tx.OneWayHello(8)), 0) == CRYPTO_STARTUP_NEW_KEYS);
+    check("  the Tx hears again: the receiver asks for a key to answer with", take(rx1, startup(tx, 0, 0), 0) == CRYPTO_STARTUP_ASK);
+    check("    and gets it", take(rx1, startup(tx, 0, rx1.Hello(noise)), 0) == CRYPTO_STARTUP_NEW_KEYS && rx1.SessionKeys());
 }
 
 
@@ -189,9 +214,9 @@ int main(void)
         check("  nor send anything", !sealed(rx, "early").ok);
 
         tStartup s = startup(tx, 0, rx.Hello(noise));
-        for (uint8_t i = 0; i < CRYPTO_STARTUP_LEN; i++) { // every part of it
+        for (uint8_t i = 0; i < sizeof(tStartup); i++) { // every part of it
             tStartup bad = s;
-            bad.buf[i] ^= 0x01;
+            ((uint8_t*)&bad)[i] ^= 0x01;
             if (take(rx, bad, 0) != CRYPTO_STARTUP_REFUSED) check("a tampered STARTUP is refused", false);
         }
         check("a tampered STARTUP is refused", rx.SessionRandom() == 0 && !rx.SessionKeys());
@@ -213,28 +238,25 @@ int main(void)
         check("  the other lane has its own", sealed_in(f.cycle, tx, "lane B", 1).ok);
         check("  and the receiver answers in the same cycle", opens(rx, 0, f, "once") && opens(tx, 0, sealed_in(f.cycle, rx, "answer"), "answer"));
 
-        // the HELLO's MAC
-        uint8_t mac1[8], mac2[8];
-        tx.HelloMac(mac1, 0x1234, 77, 1); rx.HelloMac(mac2, 0x1234, 77, 1);
-        bool same = !memcmp(mac1, mac2, 8);
-        rx.HelloMac(mac2, 0x1234, 78, 1); bool c = memcmp(mac1, mac2, 8);
-        rx.HelloMac(mac2, 0x1234, 77, 0); bool sl = memcmp(mac1, mac2, 8);
-        rx.HelloMac(mac2, 0x1235, 77, 1); bool h = memcmp(mac1, mac2, 8);
-        check("a HELLO is good for its cycle, slot and random alone", same && c && sl && h);
+        // the MAC of the HELLO, as of the STARTUP
+        uint8_t mac[8], head[6] = { 1, 2, 3, 4, 5, 1 }, hello[9] = { FRAME_HELLO, 2, 3, 4, 5, 6, 7, 8, 9 };
+        rx.PlainMac(mac, 77, head, 6, hello, 9);
+        bool good = tx.PlainOk(mac, 77, head, 6, hello, 9), cy = tx.PlainOk(mac, 78, head, 6, hello, 9);
+        head[5] = 0; bool sl = tx.PlainOk(mac, 77, head, 6, hello, 9);
+        head[5] = 1; hello[8]++; bool h = tx.PlainOk(mac, 77, head, 6, hello, 9);
+        check("a HELLO is good for its cycle, slot and random alone", good && !cy && !sl && !h);
 
         // a second receiver on slot 1
         tx.SetReceiveKey(1, 0xCCCC000011112222ULL);
         uint32_t other[4] = { 5, 6, 7, 8 };
         s = startup(tx, 1, rx2.Hello(other));
-        check("a STARTUP for slot 1 is refused at slot 2 and slot 0", take(rx2, s, 2) == CRYPTO_STARTUP_REFUSED && take(rx2, s, 0) == CRYPTO_STARTUP_REFUSED && !rx2.SessionKeys());
         told = 0;
-        check("  as another's it proves the Tx and tells the cycle, without keys", take(rx2, s, 1, false, false) == CRYPTO_STARTUP_ASK && told == cycle && !rx2.SessionKeys());
+        check("a STARTUP for slot 1 proves the Tx and tells the cycle at slot 2, without keys", take(rx2, s, 2) == CRYPTO_STARTUP_ASK && told == cycle && !rx2.SessionKeys());
         check("  and taken there", take(rx2, s, 1) == CRYPTO_STARTUP_NEW_KEYS);
         s = startup(tx, 1, 0);
-        check("  another's from the Tx a receiver has the keys of", take(rx, s, 1, true, false) == CRYPTO_STARTUP_OTHERS);
+        check("  another's from the Tx a receiver has the keys of", take(rx, s, 0) == CRYPTO_STARTUP_OTHERS);
         told = 0;
-        check("  once, not again from a recording, which tells nothing", take(rx, s, 1, true, false) == CRYPTO_STARTUP_REFUSED);
-        check("  nor when it says another slot", take(rx, startup(tx, 1, 0), 2, true, false) == CRYPTO_STARTUP_REFUSED);
+        check("  once, not again from a recording, which tells nothing", take(rx, s, 0) == CRYPTO_STARTUP_REFUSED && !told);
         f = sealed(rx2, "up from slot 1");
         check("slot 1 has its own key", !opens(tx, 0, f, "up from slot 1") && opens(tx, 1, f, "up from slot 1"));
         f = sealed(tx, "down to all");
@@ -274,8 +296,8 @@ int main(void)
         tx.SetTransmitKey(0xEEEE000011112222ULL);
         tx.SetReceiveKey(0, 0xFFF0000011112222ULL);
         cycle -= 100000; // its cycles start anywhere
-        check("a restarted Tx is asked for the random", take(rx, startup(tx, 0, 0), 0, true) == CRYPTO_STARTUP_ASK);
-        check("  and then re-keys the receiver", take(rx, startup(tx, 0, rx.Hello(noise)), 0, true) == CRYPTO_STARTUP_NEW_KEYS && opens(rx, 0, sealed(tx, "again"), "again"));
+        check("a restarted Tx is asked for the random", take(rx, startup(tx, 0, 0), 0) == CRYPTO_STARTUP_ASK);
+        check("  and then re-keys the receiver", take(rx, startup(tx, 0, rx.Hello(noise)), 0) == CRYPTO_STARTUP_NEW_KEYS && opens(rx, 0, sealed(tx, "again"), "again"));
     }
 
     // the link key: no air bind needed, what they have of one can differ

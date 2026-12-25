@@ -1044,6 +1044,42 @@ static void s_custom(void) // a frequency plan of one's own, set on the ground r
 }
 
 
+static void s_silent_back(void) // Downlink = off with a key: how soon an end that starts again has the link
+{
+    static const char* const modes[] = { "Fast", "Medium", "Long" };
+    static const char* const schemes[] = { "single", "dual redund" };
+    for (int m = 0; m < 6; m++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 750 + m);
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", modes[m / 2] }, { "Radio Scheme", schemes[m & 1] }, { "Privacy", "strong" } });
+        set(0, { { "Tx Downlink", "off" } });
+        run_until_true(20000, [] { return get(1, "connected"); });
+        for (int k = 1; k >= 0; k--) {
+            int sum = 0, most = 0;
+            for (int i = 0; i < 12; i++) {
+                power_off(k); run_ms(1500 + rnd() % 500); power_on(k);
+                int ms = run_until_true(20000, [] { return get(1, "connected"); });
+                if (ms < 0) ms = 20000;
+                sum += ms;
+                most = std::max(most, ms);
+                run_ms(2000);
+            }
+            char s[100];
+            snprintf(s, sizeof(s), "%s, %s, the %s restarts: back after %d ms on average, %d at most", modes[m / 2], schemes[m & 1], (k) ? "receiver" : "ground radio", sum / 12, most);
+            check(most < 8000, s);
+        }
+        if (m) continue;
+        for (int i = 0; i < 2; i++) { // where a waiting receiver is every other time, nothing gets through
+            double mhz = get(1, "channel_khz", (i) ? get(1, "channels") / 2 : 0) / 1e3;
+            W.jammer.push_back({ -1, mhz - 0.3, mhz + 0.3, -40, 1000 * MS, 1000 * MS });
+        }
+        power_off(1); run_ms(1000); power_on(1);
+        check_ms(run_until_true(120000, [] { return get(1, "connected"); }), 120000, "two channels jammed, the receiver restarted: connected");
+        W.jammer.clear();
+    }
+}
+
+
 static void s_silent(void) // Tx Downlink = off: the receiver takes what comes and never sends
 {
     static const char* const levels[] = { "off", "strong" };
@@ -1198,6 +1234,245 @@ static void s_forged(void)
             printf("       %s\n", s);
         }
         air_spy = nullptr;
+    }
+}
+
+
+// the ground radio's frames, kept to be played later
+static void spy_records(const tSimFrame* f) { if (f->node == 0) recorded.push_back(*f); }
+
+static void play(tSimFrame f, int64_t t0)
+{
+    f.t1 += t0 - f.t0;
+    f.t0 = t0;
+    f.node = SIM_NODES - 1;
+    W.air.push_back(f);
+    air_changed();
+}
+
+static void play_everywhere(const tSimFrame& f) // whatever channel the receiver listens on
+{
+    for (int i = 0; i < get(1, "channels"); i++) {
+        tSimFrame r = f;
+        r.hz = get(1, "channel_khz", i) * 1e3;
+        play(r, W.now + 1 * MS);
+    }
+}
+
+
+static void s_old_keys(void) // the link is jammed, and the receiver gets a STARTUP of an earlier session with a later time
+{
+    static const char* const levels[] = { "light", "max" };
+    static const char* const schemes[] = { "single", "dual bonded" };
+    for (int k = 0; k < 4; k++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 700 + k);
+        recorded.clear();
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Radio Scheme", schemes[k & 1] }, { "Privacy", levels[k >> 1] } });
+        power_off(1);
+        run_ms(1500);
+        air_spy = spy_records;
+        run_ms(500);
+        air_spy = nullptr;
+        int then = get(0, "time_ms");
+        power_on(1);
+        do {
+            power_off(0); run_ms(1500); power_on(0);
+            if (run_until_true(8000, all_up) < 0) { check(false, "connected"); return; }
+        } while (then - get(0, "time_ms") < 100000);
+        printf("       %s, %s, recorded: %d frames\n", schemes[k & 1], levels[k >> 1], (int)recorded.size());
+
+        set_path(200);
+        run_ms(1500);
+        check(!get(1, "connected"), "the link is jammed");
+        play_everywhere(recorded[7]);
+        run_ms(500);
+        set_path(90);
+        check_ms(run_until_true(10000, all_up), 3000, "one old STARTUP, then the jammer goes: connected");
+        int down_ms = 0;
+        for (int i = 0; i < 500; i++) { run_ms(10); if (!all_up()) down_ms += 10; }
+        check(!down_ms, "and it lasts");
+
+        set_path(200);
+        run_ms(1500);
+        for (int i = 0; i < 5; i++) { play_everywhere(recorded[i]); run_ms(200); }
+        set_path(90);
+        int ms = -1;
+        for (int i = 0; i < 50 && ms < 0; i++) { play_everywhere(recorded[i % recorded.size()]); int r = run_until_true(200, all_up); if (r >= 0) ms = 200 * i + r; }
+        check_ms(ms, 5000, "one every 200 ms on all channels: connected");
+        data_both_ways(300, 300, 5, "data");
+    }
+}
+
+
+// some of the ground radio's empty frames become commands that end too early
+static int cut_commands;
+
+static void spy_cuts_commands(const tSimFrame* f)
+{
+    if (f->node || (f->data[2] >> 6) != 2 || f->len != 9 || rnd() % 4) return;
+    tSimFrame* r = &W.air.back();
+    uint8_t seq = cut_commands & 0x07, k = rnd() % 5; // of a new payload
+    r->data[2] = (r->data[2] & 0x38) | seq | (1 << 6);
+    for (uint8_t i = 0; i < k; i++) r->data[7 + i] = (i) ? rnd() : 32 + rnd() % 13;
+    if (r->data[7] == 35) r->data[7] = 34; // the one to store needs no data, and the receiver starts again
+    r->len = 9 + k;
+    uint16_t crc = crc_x25(r->data, r->len - 2);
+    memcpy(r->data + r->len - 2, &crc, 2);
+    cut_commands++;
+}
+
+static void s_short_commands(void)
+{
+    world_init(1, 745);
+    cut_commands = 0;
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Radio Scheme", "single" } });
+    std::vector<int> khz;
+    for (int i = 0; i < get(1, "channels"); i++) khz.push_back(get(1, "channel_khz", i));
+    air_spy = spy_cuts_commands;
+    int down_ms = 0, other = 0;
+    for (int i = 0; i < 2000; i++) {
+        run_ms(10);
+        if (!get(1, "connected")) down_ms += 10;
+        for (size_t c = 0; c < khz.size(); c++) if (get(1, "channel_khz", c) != khz[c]) other++;
+    }
+    air_spy = nullptr;
+    char s[100];
+    snprintf(s, sizeof(s), "%d commands without all of their data: without the link for %d ms, other channels %d times", cut_commands, down_ms, other);
+    check(cut_commands > 50 && !down_ms && !other, s);
+}
+
+
+static void s_old_session(void) // a recorded ground radio is on the air beside the true one, while the receiver starts
+{
+    static const char* const levels[] = { "light", "max" };
+    int most = 0, sum = 0;
+    for (int k = 0; k < 10; k++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 720 + k);
+        recorded.clear();
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Radio Scheme", "single" }, { "Privacy", levels[k & 1] } });
+        power_off(1);
+        run_ms(1500);
+        air_spy = spy_records;
+        run_ms(10000);
+        air_spy = nullptr;
+        power_off(0); run_ms(1000); power_on(0); run_ms(1500);
+        int64_t t = W.now - recorded[0].t0;
+        for (auto& f : recorded) play(f, f.t0 + t);
+        power_on(1);
+        int ms = run_until_true(9000, all_up);
+        if (ms < 0) ms = 9000;
+        most = std::max(most, ms);
+        sum += ms;
+    }
+    char s[100];
+    snprintf(s, sizeof(s), "10 starts: connected after %d ms on average, %d at most", sum / 10, most);
+    check(most < 6000, s);
+}
+
+
+// the frames for the receiver are jammed, and sent on a second later
+static void spy_holds_back(const tSimFrame* f)
+{
+    if (f->node) return;
+    for (int i = 0; i < get(1, "channels"); i++) {
+        tSimFrame r = *f;
+        r.hz = get(1, "channel_khz", i) * 1e3;
+        r.t0 += 1000 * MS;
+        r.t1 += 1000 * MS;
+        r.node = SIM_NODES - 1;
+        W.air.push_back(r);
+    }
+}
+
+static void s_held_back(void)
+{
+    for (int k = 0; k < 2; k++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 740 + k);
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Radio Scheme", "single" }, { "Privacy", (k) ? "max" : "light" } });
+        tFeed gcs = { 0, 0, 115200, 400, 40 };
+        feeds = { &gcs };
+        run_ms(3000);
+        W.loss[0][1] = 1;
+        run_ms(100);
+        size_t bytes = W.node[1].out.size();
+        air_spy = spy_holds_back;
+        int up_ms = 0;
+        for (int i = 0; i < 400; i++) { run_ms(10); if (i >= 150 && get(1, "connected")) up_ms += 10; }
+        air_spy = nullptr;
+        char s[100];
+        snprintf(s, sizeof(s), "every frame a second late: linked for %d ms, %d bytes of them", up_ms, (int)(W.node[1].out.size() - bytes));
+        check(!up_ms && W.node[1].out.size() == bytes, s);
+        feeds.clear();
+        W.loss[0][1] = 0;
+        check_ms(run_until_true(5000, all_up), 5000, "the jammer goes: connected");
+        data_both_ways(300, 300, 5, "data");
+    }
+}
+
+
+static void s_old_one_way(void) // Downlink = off: a recording of an earlier session, then a changed one of this session
+{
+    static const char* const levels[] = { "light", "max" };
+    for (int k = 0; k < 2; k++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 710 + k);
+        recorded.clear();
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Radio Scheme", "single" }, { "Privacy", levels[k] } });
+        set(0, { { "Tx Downlink", "off" } });
+        run_until_true(8000, [] { return !get(1, "connected"); });
+        check_ms(run_until_true(8000, [] { return get(1, "connected"); }), 8000, "one way, the receiver has a link");
+        tFeed gcs = { 0, 0, 115200, 400, 40 };
+        feeds = { &gcs };
+        air_spy = spy_records;
+        run_ms(4000);
+        air_spy = nullptr;
+        feeds.clear();
+        std::deque<tSimFrame> old = recorded;
+
+        power_off(0); run_ms(2000); power_on(0);
+        check_ms(run_until_true(8000, [] { return get(1, "connected"); }), 8000, "the ground radio restarted, connected");
+        run_ms(2000);
+        recorded.clear();
+        air_spy = spy_records;
+        run_ms(4000);
+        air_spy = nullptr;
+
+        power_off(0); power_off(1); run_ms(1000); power_on(1); run_ms(1500);
+        size_t bytes = W.node[1].out.size();
+        int sent = W.node[1].sent, up_ms = 0;
+        for (int r = 0; r < 3; r++) {
+            int64_t t = W.now + 5 * MS - old[0].t0;
+            for (auto& f : old) play(f, f.t0 + t);
+            for (int i = 0; i < 450; i++) { run_ms(10); if (get(1, "connected")) up_ms += 10; }
+        }
+        char s[100];
+        snprintf(s, sizeof(s), "an earlier session comes again: linked for %d ms, %d bytes of it", up_ms, (int)(W.node[1].out.size() - bytes));
+        check(!up_ms && W.node[1].out.size() == bytes, s);
+
+        for (auto& f : recorded) { // "the receiver may send"
+            f.data[2 + 4] ^= 0x02;
+            uint16_t crc = crc_x25(f.data, f.len - 2);
+            memcpy(f.data + f.len - 2, &crc, 2);
+        }
+        int64_t t = W.now + 5 * MS - recorded[0].t0;
+        for (auto& f : recorded) play(f, f.t0 + t);
+        run_ms(4500);
+        snprintf(s, sizeof(s), "this session's, changed: %d frames sent", W.node[1].sent - sent);
+        check(W.node[1].sent == sent, s);
+
+        power_on(0);
+        check_ms(run_until_true(8000, [] { return get(1, "connected"); }), 8000, "the ground radio is on: connected");
+        tTake at_fc(1, &gcs);
+        feeds = { &gcs };
+        run_ms(5000);
+        gcs.bytes_per_s = 0;
+        run_ms(500);
+        feeds.clear();
+        at_fc.Whole("data");
+        check(W.node[1].sent == sent, "it never sends");
     }
 }
 
@@ -2014,7 +2289,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
-    { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
+    { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "silent_back", s_silent_back }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "old_keys", s_old_keys }, { "old_one_way", s_old_one_way }, { "old_session", s_old_session }, { "short_commands", s_short_commands }, { "held_back", s_held_back }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };
 
 

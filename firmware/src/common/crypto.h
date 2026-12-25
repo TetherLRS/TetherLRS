@@ -15,12 +15,15 @@ Key handling:
 - the hop key comes from the static key: it picks the channels and their order, see fhss.h.
 - the keys of a session: the Tx draws a random at start for the frames it sends (one key for every receiver of
   the group) and a random for each receiver that asks for a key, for the frames that receiver sends. Both go to
-  the receiver in GET_RX_SETUPDATA_STARTUP, encrypted and authenticated with the static key (12-byte random nonce,
-  8-byte MAC). They last through a loss of the link: only a receiver that has lost them asks again.
+  the receiver in GET_RX_SETUPDATA_STARTUP, encrypted with the static key (12-byte random nonce). They last through a
+  loss of the link: only a receiver that has lost them asks again.
 - the receiver takes new keys only from a STARTUP that names the random it asked with last (RX_HELLO), and draws
   another one then: a STARTUP recorded earlier is worth nothing, so an old key never comes back and no nonce is ever
-  used twice under one key. A Tx that hears nobody (Downlink off) cannot know that random: its STARTUP says so, and a
-  receiver takes it only while it has no link. The HELLO has a MAC of the static key.
+  used twice under one key.
+- the STARTUP and the HELLO, header and all, have a MAC of the static key, good for the cycle they are sent in.
+- a Tx that hears nobody (Downlink off) cannot know the receiver's random. Its sessions have a number in the place of
+  it, one more each time, which it stores, and the receiver the last one it took: an older one is refused. No key for
+  the receiver's own frames comes that way.
 - the nonce of a frame is when its cycle began on the link's clock, which both ends know: it costs no bytes. The clock
   starts anywhere, and a STARTUP tells it. No end seals two frames of one lane in the same cycle, or in one before the
   last, and none opens them: a recorded frame is worth nothing either.
@@ -42,12 +45,13 @@ Key handling:
 
 
 #include <inttypes.h>
+#include <string.h>
 
 
 #define CRYPTO_BIND_KEY_LEN   16
-#define CRYPTO_STARTUP_LEN    48 // three 8-byte randoms, the 4-byte time, the 12-byte nonce and the 8-byte mac
-#define CRYPTO_HELLO_MAC_LEN  8
-#define CRYPTO_HELLO_ONE_WAY  UINT64_MAX // in the place of the receiver's random: the Tx cannot hear it
+#define CRYPTO_STARTUP_LEN    40 // three 8-byte randoms, the 4-byte time and the 12-byte nonce
+#define CRYPTO_HELLO_LEN      8
+#define CRYPTO_PLAIN_MAC_LEN  8 // of the STARTUP and the HELLO, at the end of their data
 #define CRYPTO_MAC_MAX_LEN    16
 #ifdef STM32F1 // the RAM is short
 #define CRYPTO_AHEAD_BLOCKS   1
@@ -57,7 +61,7 @@ Key handling:
 #define CRYPTO_SLOT_NUM  4 // receivers a Tx holds a receive key for; the same on both roles, this header is one TU's view
 
 typedef enum {
-    CRYPTO_STARTUP_REFUSED = 0, // its MAC did not hold, or it was recorded: not from the Tx
+    CRYPTO_STARTUP_REFUSED = 0, // it was recorded: not from the Tx
     CRYPTO_STARTUP_ASK, // it does not name this receiver's random: an old one, or the Tx does not know it yet
     CRYPTO_STARTUP_OTHERS, // another receiver's, from the Tx whose keys this one has
     CRYPTO_STARTUP_SAME, // the keys held already
@@ -83,11 +87,20 @@ class tCrypto
     void Restart(void); // the session's secrets go, the static ones stay: the link starts again
     void SetTransmitKey(uint64_t random); // the key of the frames this side sends
     void SetReceiveKey(uint8_t slot, uint64_t random); // the key of the frames received from that slot, the Rx uses slot 0
-    void SealStartup(uint8_t* const buf48, uint8_t slot, uint64_t hello, uint32_t cycle, uint64_t startup_random); // Tx only
-    // Rx only, CRYPTO_STARTUP_ENUM; slot: whom it is for, mine: that is this receiver. cycle: told unless refused
-    uint8_t OpenStartup(uint8_t* const buf48, uint8_t slot, bool mine, bool linked, uint32_t* const cycle);
+    void SealStartup(uint8_t* const buf40, uint8_t slot, uint64_t hello, uint32_t cycle, uint64_t startup_random); // Tx only
+    // Rx only, CRYPTO_STARTUP_ENUM, once its MAC held; mine: it is for this receiver
+    uint8_t OpenStartup(uint8_t* const buf40, bool mine);
     uint64_t Hello(const uint32_t noise[4]); // Rx only: the random its next STARTUP has to name; noise for a new one
-    void HelloMac(uint8_t mac[CRYPTO_HELLO_MAC_LEN], uint64_t hello, uint32_t cycle, uint8_t slot);
+
+    static uint64_t OneWayHello(uint32_t count) { return ((uint64_t)UINT32_MAX << 32) | count; }
+    static uint64_t StartupSession(const uint8_t* const buf40) { uint64_t id; memcpy(&id, buf40 + 28, 8); return id; } // the Tx's random of it
+    static uint32_t StartupCycle(const uint8_t* const buf40) { uint32_t cycle; memcpy(&cycle, buf40 + 24, 4); return cycle; }
+
+    // the MAC of a frame of the key exchange, of its header and data
+    void PlainMac(uint8_t mac[CRYPTO_PLAIN_MAC_LEN], uint32_t cycle, const uint8_t* const header, uint8_t header_len, const uint8_t* const data, uint8_t len);
+    bool PlainOk(const uint8_t mac[CRYPTO_PLAIN_MAC_LEN], uint32_t cycle, const uint8_t* const header, uint8_t header_len, const uint8_t* const data, uint8_t len);
+
+    uint32_t one_way_count; // Rx only: the last one way session it took, to be stored
 
     bool ValidKeys(uint8_t slot = 0);
     bool SessionKeys(void) { return !_level || (_key_tx_set && _key_rx_set[0]); } // Rx: both, from a STARTUP

@@ -771,6 +771,7 @@ static int node_get(const char* what, int i)
 {
     if (!strcmp(what, "connected")) return connected();
     if (!strcmp(what, "next_khz")) { tFhss f = fhss; f.HopToNext(); return f.CurrKHz(i); } // no radio outside knows it, an attacker of the tests does
+    if (!strcmp(what, "time_ms")) return fhss.Time_ms(); // on the link's clock
     if (!strcmp(what, "channels")) return fhss.Cnt(ANTENNA_1);
     if (!strcmp(what, "channel_khz")) return fhss.KHz(ANTENNA_1, i);
     if (!strcmp(what, "bind")) return bind.IsInBind();

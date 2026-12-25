@@ -165,6 +165,7 @@ class tRxClock
     void Heard(uint8_t antenna, int32_t late_us, bool nominal = false);
     void Wait(int32_t us);
     int32_t Off(uint8_t antenna, int32_t late_us);
+    uint16_t TakeMissed(void);
 
   private:
     bool initialized = false;
@@ -279,6 +280,17 @@ IRAM_ATTR void tRxClock::Wait(int32_t us)
     next_rx_us += us;
     rx_late_us -= us;
     EXIT_CRITICAL_API();
+}
+
+
+// the cycles_missed, once: the interrupt may add one at any moment
+IRAM_ATTR uint16_t tRxClock::TakeMissed(void)
+{
+    ENTER_CRITICAL_API();
+    uint16_t missed = cycles_missed;
+    cycles_missed = 0;
+    EXIT_CRITICAL_API();
+    return missed;
 }
 
 

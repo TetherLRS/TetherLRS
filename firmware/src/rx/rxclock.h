@@ -78,6 +78,7 @@ class tRxClock
     void Heard(uint8_t antenna, int32_t late_us, bool nominal = false);
     void Wait(int32_t us) { clock_wait_10us = us / 10; } // the next frame may end so much later than the nominal one
     int32_t Off(uint8_t antenna, int32_t late_us);
+    uint16_t TakeMissed(void);
 
     void init_isr_off(void);
     void enable_isr(void);
@@ -158,6 +159,17 @@ void tRxClock::Heard(uint8_t antenna, int32_t late_us, bool nominal)
     clock_later_10us = 0;
     doPostReceive = false; // a frame that came at the last moment: its own is still to come
     __enable_irq();
+}
+
+
+// the cycles_missed, once: the interrupt may add one at any moment
+uint16_t tRxClock::TakeMissed(void)
+{
+    __disable_irq();
+    uint16_t missed = cycles_missed;
+    cycles_missed = 0;
+    __enable_irq();
+    return missed;
 }
 
 

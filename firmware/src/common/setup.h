@@ -364,6 +364,7 @@ bool setup_load(void)
         for (uint8_t id = 0; id < SETUP_CONFIG_NUM; id++) setup_default(id);
         Setup._ConfigId = 0;
         memset(Setup.LinkKey, 0, sizeof(Setup.LinkKey));
+        Setup.OneWayCount = 0;
         Setup.Layout = SETUPLAYOUT;
         do_store = true;
     }

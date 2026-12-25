@@ -285,7 +285,7 @@ class tFhss
         bind_band = c->FrequencyBand;
         is_in_binding = false;
         waiting = false;
-        wait_i = 0;
+        wait_i = wait_n = 0;
         cycle = 0;
         Resize(c2, _period_ms);
     }
@@ -380,7 +380,21 @@ class tFhss
 
     //-- the receiver waits for the Tx, the cycles go on
 
-    void Wait(void) { waiting = true; wait_i = (wait_i + 1) % round_len; }
+    // One or two places where a Tx that hears nobody deals its keys, which are rare elsewhere: with a key a waiting
+    // receiver is there every other time
+    bool MeetsNext(void)
+    {
+        if (!meets()) return false;
+        uint8_t i = at(ANTENNA_1, cycle + 1);
+        return i == meeting(0) || i == meeting(1);
+    }
+
+    void Wait(void)
+    {
+        waiting = true;
+        wait_n++;
+        wait_i = (!meets()) ? wait_n % round_len : (wait_n & 1) ? meeting(wait_n >> 1) : (wait_n >> 1) % round_len;
+    }
     void GoAlong(void) { waiting = false; }
     bool Waiting(void) const { return waiting; }
 
@@ -444,6 +458,9 @@ class tFhss
     uint8_t trail(uint8_t antenna, uint8_t i) { return i % Cnt(ANTENNA_1); }
 #endif
 
+    bool meets(void) { return keyed && Cnt(ANTENNA_1) >= 12; }
+    uint8_t meeting(uint8_t n) { return ((n & 1) && Cnt(ANTENNA_1) >= 18) ? Cnt(ANTENNA_1) / 2 : 0; }
+
     // the channel of a cycle, its place in the list
     uint8_t at(uint8_t a, uint32_t _cycle)
     {
@@ -483,6 +500,7 @@ class tFhss
     uint8_t lists;
     bool waiting;
     uint8_t wait_i;
+    uint16_t wait_n;
     bool is_in_binding;
     uint8_t bind_band;
     uint8_t bind_scan_mask; // bit per band

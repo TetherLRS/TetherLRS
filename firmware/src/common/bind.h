@@ -292,6 +292,7 @@ void tBind::MakeFrame(void)
     frame.common.PeerRadioCount = HW_RADIO_COUNT; // of this end: the receiver's peer
     frame.common.PeerRadioBands = HW_RADIO_BANDS;
     frame.slot = slot;
+    frame.one_way_count = Setup.OneWayCount;
     if (HW_PRIVACY) {
         key_turn = !key_turn; // the public half goes on, the receiver may have started again
         if (key.Agreed() && key_turn) {
@@ -371,6 +372,7 @@ void tBind::frame_taken(void)
     } else if (Setup.Rx.Slot > peer.common.RxCount) { // kept, but the Tx has no such slot: it would never answer
         Setup.Rx.Slot = 0;
     }
+    Setup.OneWayCount = peer.one_way_count; // it may be another Tx's
     Config.Region = peer.common.Region; // the replies already follow the Tx's region
 
     switch (peer.key_kind) {

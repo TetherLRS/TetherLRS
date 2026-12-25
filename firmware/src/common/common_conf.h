@@ -135,7 +135,7 @@
 #define CONNECT_SYNC_CNT                5 // number of packets to connect
 
 #define ONE_WAY_TRIES                   3 // Downlink off: the last data goes out so often while there is no newer data
-#define ONE_WAY_STARTUP_CYCLES          16 // and with a privacy level the keys, for a receiver that has just been switched on
+#define ONE_WAY_STARTUP_CYCLES          16 // and with a privacy level the keys, for a receiver that has just been switched on; also where it waits for them
 
 
 #define TX_SERIAL_BAUDRATE              115200 // will be overwritten by setup

@@ -27,6 +27,17 @@ static const struct { uint8_t mac_len; bool encrypts; } crypto_levels[] = {
 #define CRYPTO_LEVEL_NUM  (sizeof(crypto_levels) / sizeof(crypto_levels[0]))
 
 
+static bool same(const uint8_t* const a, const uint8_t* const b, uint8_t len) // it takes as long wherever they differ
+{
+    uint8_t diff = 0;
+    for (uint8_t i = 0; i < len; i++) diff |= a[i] ^ b[i];
+    return !diff;
+}
+
+
+static bool is_one_way(uint64_t hello) { return (hello >> 32) == UINT32_MAX; }
+
+
 bool crypto_key_there(const uint8_t* const key, uint8_t len)
 {
     for (uint8_t i = 0; i < len; i++) if (key[i] != 0x00 && key[i] != 0xFF) return true;
@@ -134,42 +145,21 @@ void tCrypto::SetReceiveKey(uint8_t slot, uint64_t random)
 // 16 .. 23:  8 bytes the random of the receiver's last RX_HELLO
 // 24 .. 27:  4 bytes the time of the cycle it is sent in
 // 28 .. 39: 12 bytes startup-random | a count
-// 40 .. 47:  8 bytes mac, over all of the above
-
-// the slot goes into the nonce the keys come from: moved to another slot, the STARTUP fails there
-static void startup_mac(uint8_t mac[16], uint8_t nonce[12], const uint8_t key[32], const uint8_t* const buf48, uint8_t slot)
-{
-uint8_t poly1305_key[32];
-
-    memcpy(nonce, buf48 + 28, 12);
-    nonce[11] ^= slot;
-    crypto_chacha20_ietf(poly1305_key, NULL, 32, key, nonce, 0);
-    crypto_poly1305(mac, buf48, 40, poly1305_key);
-}
-
 
 // only Tx: for a FRAME_CMD_GET_RX_SETUPDATA_STARTUP to one slot
-void tCrypto::SealStartup(uint8_t* const buf48, uint8_t slot, uint64_t hello, uint32_t cycle, uint64_t startup_random)
+void tCrypto::SealStartup(uint8_t* const buf40, uint8_t slot, uint64_t hello, uint32_t cycle, uint64_t startup_random)
 {
-uint8_t nonce[12];
-uint8_t mac[16];
-
     if (slot >= CRYPTO_SLOT_NUM) slot = 0;
 
-    memcpy(buf48, &_transmit_random, 8);
-    memcpy(buf48 + 8, &_receive_random[slot], 8);
-    memcpy(buf48 + 16, &hello, 8);
-    memcpy(buf48 + 24, &cycle, 4);
-    memcpy(buf48 + 28, &startup_random, 8);
-    memcpy(buf48 + 36, &_startup_cnt, 4);
+    memcpy(buf40, &_transmit_random, 8);
+    memcpy(buf40 + 8, &_receive_random[slot], 8);
+    memcpy(buf40 + 16, &hello, 8);
+    memcpy(buf40 + 24, &cycle, 4);
+    memcpy(buf40 + 28, &startup_random, 8);
+    memcpy(buf40 + 36, &_startup_cnt, 4);
     _startup_cnt++;
 
-    memcpy(nonce, buf48 + 28, 12);
-    nonce[11] ^= slot;
-    crypto_chacha20_ietf(buf48, buf48, 16, _static_key, nonce, 1);
-
-    startup_mac(mac, nonce, _static_key, buf48, slot);
-    memcpy(buf48 + 40, mac, 8);
+    crypto_chacha20_ietf(buf40, buf40, 16, _static_key, buf40 + 28, 1);
 }
 
 
@@ -179,7 +169,7 @@ uint64_t tCrypto::Hello(const uint32_t noise[4])
 {
 uint8_t source[32 + 4 + 16];
 
-    while (!_hello || _hello == CRYPTO_HELLO_ONE_WAY) {
+    while (!_hello || is_one_way(_hello)) {
         _hello_count++;
         memcpy(source, _static_key, 32);
         memcpy(source + 32, &_hello_count, 4);
@@ -190,46 +180,59 @@ uint8_t source[32 + 4 + 16];
 }
 
 
-// good for that cycle and slot alone
-void tCrypto::HelloMac(uint8_t mac[CRYPTO_HELLO_MAC_LEN], uint64_t hello, uint32_t cycle, uint8_t slot)
+// the header tells the direction and the slot
+void tCrypto::PlainMac(uint8_t mac[CRYPTO_PLAIN_MAC_LEN], uint32_t cycle, const uint8_t* const header, uint8_t header_len, const uint8_t* const data, uint8_t len)
 {
-uint8_t source[8 + 4 + 1];
+crypto_blake2b_ctx ctx;
 
-    memcpy(source, &hello, 8);
-    memcpy(source + 8, &cycle, 4);
-    source[12] = slot;
-    crypto_blake2b_keyed(mac, CRYPTO_HELLO_MAC_LEN, _static_key, 32, source, sizeof(source));
+    crypto_blake2b_keyed_init(&ctx, CRYPTO_PLAIN_MAC_LEN, _static_key, 32);
+    crypto_blake2b_update(&ctx, (uint8_t*)&cycle, 4);
+    crypto_blake2b_update(&ctx, header, header_len);
+    crypto_blake2b_update(&ctx, data, len);
+    crypto_blake2b_final(&ctx, mac);
+}
+
+
+bool tCrypto::PlainOk(const uint8_t mac[CRYPTO_PLAIN_MAC_LEN], uint32_t cycle, const uint8_t* const header, uint8_t header_len, const uint8_t* const data, uint8_t len)
+{
+uint8_t right[CRYPTO_PLAIN_MAC_LEN];
+
+    PlainMac(right, cycle, header, header_len, data, len);
+    return same(mac, right, CRYPTO_PLAIN_MAC_LEN);
 }
 
 
 // only Rx: called upon receive of a FRAME_CMD_GET_RX_SETUPDATA_STARTUP. Another receiver's brings no keys, but it proves
 // the Tx and tells where it is
-uint8_t tCrypto::OpenStartup(uint8_t* const buf48, uint8_t slot, bool mine, bool linked, uint32_t* const cycle)
+uint8_t tCrypto::OpenStartup(uint8_t* const buf40, bool mine)
 {
-uint8_t nonce[12];
-uint8_t mac[16];
 uint64_t randoms[2]; // the group's, this receiver's
 uint64_t hello;
 
-    startup_mac(mac, nonce, _static_key, buf48, slot);
-    if (memcmp(buf48 + 40, mac, 8) != 0) return CRYPTO_STARTUP_REFUSED;
+    uint32_t cycle = StartupCycle(buf40);
+    memcpy(&hello, buf40 + 16, 8);
+    bool one_way = is_one_way(hello);
 
-    memcpy(cycle, buf48 + 24, 4);
-    crypto_chacha20_ietf((uint8_t*)randoms, buf48, 16, _static_key, nonce, 1);
-    if (_key_rx_set[0] && _key_tx_set && randoms[0] == _receive_random[0] && (!mine || randoms[1] == _transmit_random)) {
-        if (!_opened[0].after(0, *cycle) || !_opened[0].after(1, *cycle)) return CRYPTO_STARTUP_REFUSED; // recorded
-        for (uint8_t lane = 0; lane < 2; lane++) _opened[0].set(lane, *cycle);
+    crypto_chacha20_ietf((uint8_t*)randoms, buf40, 16, _static_key, buf40 + 28, 1);
+    if (_key_rx_set[0] && randoms[0] == _receive_random[0] && (!mine || one_way || (_key_tx_set && randoms[1] == _transmit_random))) {
+        if (!_opened[0].after(0, cycle) || !_opened[0].after(1, cycle)) return CRYPTO_STARTUP_REFUSED; // recorded
+        for (uint8_t lane = 0; lane < 2; lane++) _opened[0].set(lane, cycle);
         return (mine) ? CRYPTO_STARTUP_SAME : CRYPTO_STARTUP_OTHERS;
     }
 
-    memcpy(&hello, buf48 + 16, 8);
-    bool fresh = (hello == CRYPTO_HELLO_ONE_WAY) ? !linked : (_hello && hello == _hello);
-    if (!mine || !fresh) return CRYPTO_STARTUP_ASK;
+    if (one_way) { // the last session again only for a receiver that has started again meanwhile
+        uint32_t count = hello;
+        if (count < one_way_count || (count == one_way_count && _key_rx_set[0])) return CRYPTO_STARTUP_REFUSED;
+        if (!mine) return CRYPTO_STARTUP_ASK;
+        one_way_count = count;
+    } else {
+        if (!mine || !_hello || hello != _hello) return CRYPTO_STARTUP_ASK;
+    }
 
     _hello = 0; // used up
     SetReceiveKey(0, randoms[0]);
-    for (uint8_t lane = 0; lane < 2; lane++) _opened[0].set(lane, *cycle); // the frames before it are old
-    SetTransmitKey(randoms[1]);
+    for (uint8_t lane = 0; lane < 2; lane++) _opened[0].set(lane, cycle); // the frames before it are old
+    SetTransmitKey((one_way) ? UINT64_MAX : randoms[1]); // none, or two sessions could go out under one
     return CRYPTO_STARTUP_NEW_KEYS;
 }
 
@@ -355,9 +358,7 @@ uint8_t mac[16];
     uint8_t blocks;
     const uint8_t* stream = _stream((slot + lane < 2) ? &_ahead_rx[slot + lane] : nullptr, cycle, _key_rx[slot], nonce, &blocks);
     _mac(mac, stream, buf, header_len, data_len);
-    uint8_t diff = 0;
-    for (uint8_t i = 0; i < _mac_len; i++) diff |= buf[header_len + i] ^ mac[i];
-    if (diff) {
+    if (!same(buf + header_len, mac, _mac_len)) {
         mac_errors++;
         return false;
     }

@@ -157,11 +157,11 @@ bool prepare_startup(tFrame* const frame, bool one_way)
     uint8_t* data = frame_data(frame);
     frame->tx.kind = FRAME_KIND_PLAIN;
     data[0] = FRAME_CMD_GET_RX_SETUPDATA_STARTUP;
-    crypto.SealStartup(data + 1, link_task_slot, (one_way) ? CRYPTO_HELLO_ONE_WAY : rxslot[link_task_slot].hello,
-                       fhss.Time_ms(), Config.StartupRandom);
+    uint64_t hello = (one_way) ? crypto.OneWayHello(Setup.OneWayCount) : rxslot[link_task_slot].hello;
+    crypto.SealStartup(data + 1, link_task_slot, hello, fhss.Time_ms(), Config.StartupRandom);
     link_task_sent = true;
     rxslot[link_task_slot].asks = false;
-    return frame_close(frame, LINK_LANE_A, 1 + CRYPTO_STARTUP_LEN);
+    return frame_close(frame, LINK_LANE_A, 1 + CRYPTO_STARTUP_LEN + CRYPTO_PLAIN_MAC_LEN);
 }
 
 
@@ -362,7 +362,8 @@ bool slot_receive(uint8_t slot, tFrame* const frame)
 
     switch (frame_open(frame, fhss.Cycle(), rx, (Config.Bonded) ? slot : 0)) {
     case FRAME_OPEN_PLAIN:
-        return receive_hello(frame, rx);
+        receive_hello(frame, rx);
+        return true;
     case FRAME_OPEN_OK:
         receive_frame(slot, frame);
         rs->heard = true;

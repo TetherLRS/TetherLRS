@@ -359,7 +359,9 @@ typedef struct
 
     uint8_t _ConfigId; // strange name to avoid mistake
 
-    uint8_t spare1[8]; // 8 keeps Common, with its uint32_t, 4-byte aligned without hidden padding
+    uint32_t OneWayCount; // of sessions with Downlink off and a privacy level: the Tx's last, or the last the Rx took
+
+    uint8_t spare1[4]; // 4 keeps Common, with its uint32_t, 4-byte aligned without hidden padding
 
     // parameters specific to Rx, can be changed on the fly
     // for transmitters this is populated upon first connection, see SetupMetaData.rx_available mechanism

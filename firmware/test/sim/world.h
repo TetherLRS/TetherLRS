@@ -234,6 +234,12 @@ static void (*air_spy)(const tSimFrame* f); // sees every frame of the radios, a
 
 static void w_yield(tSimHost* h) { swapcontext(&W.node[h->node].ctx, &W.ctx); }
 
+static void air_changed(void) // the radios look again
+{
+    W.air_num++;
+    for (int i = 0; i < W.num; i++) W.node[i].host.air_num = W.air_num;
+}
+
 static void w_air_send(tSimHost* h, const tSimFrame* f)
 {
     W.sent++;
@@ -243,9 +249,8 @@ static void w_air_send(tSimHost* h, const tSimFrame* f)
     if (trace) printf("%10.3f  %d.%d sends %3d bytes, %.1f MHz, SF%d, %.0f dBm, %.2f ms\n", f->t0 / 1e6, f->node, f->radio, f->len, f->hz / 1e6, f->sf, f->dbm, (f->t1 - f->t0) / 1e6);
     W.air.push_back(*f);
     while (W.air.front().t1 < W.now - 1000 * MS) W.air.pop_front();
-    W.air_num++;
-    for (int i = 0; i < W.num; i++) W.node[i].host.air_num = W.air_num;
     if (air_spy) air_spy(f);
+    air_changed();
 }
 
 static int64_t w_air_next(tSimHost* h, int radio, const tSimListen* l)

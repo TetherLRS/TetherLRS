@@ -24,6 +24,7 @@ uint8_t rx_log_wanted; // the page of the receiver's event log the CLI asks for
 bool rx_log_here; // and it is in rx_log
 tRxCmdFrameRxLog rx_log;
 uint8_t link_startup_cnt; // cycles since the last setup request to a receiver that is not connected
+bool one_way_counted; // this session has a number of its own
 
 
 void link_task_init(void)
@@ -33,8 +34,19 @@ void link_task_init(void)
     link_task_delay_ms = 0;
     link_task_sent = false;
     link_startup_cnt = 0;
+    one_way_counted = false;
 
     doParamsStore = false;
+}
+
+
+// the receivers take only a newer one: it must not come twice, also when the power goes now
+void one_way_count(void)
+{
+    if (one_way_counted) return;
+    one_way_counted = true;
+    Setup.OneWayCount++;
+    setup_store();
 }
 
 
@@ -148,10 +160,13 @@ void link_task_pick(void)
 {
     if (link_task != LINK_TASK_NONE || bind.IsInBind()) return;
     if (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF) { // a silent receiver never asks for the keys
-        if (crypto.PrivacyLevel() && ++link_startup_cnt >= ONE_WAY_STARTUP_CYCLES) {
+        if (!crypto.PrivacyLevel()) return;
+        if (!fhss.MeetsNext()) {
+            if (++link_startup_cnt < ONE_WAY_STARTUP_CYCLES) return;
             link_startup_cnt = 0;
-            link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, (link_task_slot + 1) % Config.RxCount);
         }
+        one_way_count();
+        link_task_set(LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP, (link_task_slot + 1) % Config.RxCount);
         return;
     }
 
@@ -179,6 +194,7 @@ void link_task_pick(void)
 void receive_command_answer(tFrame* const frame, uint8_t slot)
 {
     uint8_t* data = frame_data(frame);
+    if (!frame_cmd_whole(frame)) return;
 
     if (data[0] == FRAME_CMD_RX_LOG && slot == rx_selected) {
         memcpy(&rx_log, data, (frame->data_len < sizeof(rx_log)) ? frame->data_len : sizeof(rx_log));
@@ -211,21 +227,15 @@ void receive_command_answer(tFrame* const frame, uint8_t slot)
 
 
 // the receiver asks for a STARTUP that names its random. When it is another random than the last the receiver has lost
-// its key, and gets a new one. False: this was not sent by it, or not in this cycle
-bool receive_hello(tFrame* const frame, uint8_t slot)
+// its key, and gets a new one
+void receive_hello(tFrame* const frame, uint8_t slot)
 {
     uint64_t hello;
-    uint8_t mac[CRYPTO_HELLO_MAC_LEN];
-    uint8_t* data = frame_data(frame);
-    if (data[0] != FRAME_CMD_RX_HELLO || frame->data_len != 1 + 8 + CRYPTO_HELLO_MAC_LEN) return false;
-    memcpy(&hello, data + 1, 8);
-    crypto.HelloMac(mac, hello, fhss.Time_ms(), slot);
-    if (memcmp(data + 1 + 8, mac, CRYPTO_HELLO_MAC_LEN)) return false;
+    memcpy(&hello, frame_data(frame) + 1, 8);
     rxslot[slot].asks = true;
-    if (hello == rxslot[slot].hello) return true;
+    if (hello == rxslot[slot].hello) return;
     rxslot[slot].hello = hello;
     rxslot[slot].key_fresh = false;
-    return true;
 }
 
 

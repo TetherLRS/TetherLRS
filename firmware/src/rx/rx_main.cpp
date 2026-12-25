@@ -61,6 +61,7 @@
 #include "../modules/stm32ll-lib/src/stdstm32-dac.h"
 #include "../modules/stm32ll-lib/src/stdstm32-stack.h"
 #include "../common/thirdparty/stdstm32-exti.h"
+#include "../common/thirdparty/stdstm32-trng.h"
 #ifdef STM32WL
 #include "../modules/stm32ll-lib/src/stdstm32-subghz.h"
 #endif
@@ -119,7 +120,7 @@ tCrypto crypto;
 void clock_reset(uint8_t antenna) { rxclock.Heard(antenna, RX_LATE_US); }
 
 
-// what no one can tell beforehand, even if not every chip has true random numbers
+// what no one can tell beforehand: true random numbers where the chip has them, else the moment
 uint32_t device_random(void)
 {
 #if defined ESP32
@@ -127,7 +128,7 @@ uint32_t device_random(void)
 #elif defined ESP8266
     return RANDOM_REG32;
 #else
-    return SysTick->VAL;
+    return trng_get32() ^ SysTick->VAL;
 #endif
 }
 
@@ -186,6 +187,9 @@ void init_hw(void)
     delay_init();
     systembootloader_init(); // after delay_init() since it may need delay
     timer_init();
+#if !defined ESP32 && !defined ESP8266
+    trng_init();
+#endif
 
     leds_init();
     button_init();
@@ -235,6 +239,10 @@ void link_state_do(void)
 {
     switch (link_state) {
     case LINK_STATE_RECEIVE:
+        if (own_clock_due) {
+            if (!cycle_taken) own_clock_back();
+            break;
+        }
         if (link_move.go) {
             if (!cycle_taken) link_change();
             break; // the next cycle is listened for then
@@ -297,6 +305,7 @@ RESTARTCONTROLLER
     radios_start();
     bind.Init();
     crypto.Init(tCrypto::RX, Setup.Common[0].BindPhrase, Setup.bind_key[0], Setup.LinkKey, Setup.Common[0].Privacy);
+    crypto.one_way_count = Setup.OneWayCount;
     link_init();
 
     loop_fifo.Init();
@@ -365,7 +374,12 @@ INITCONTROLLER_END
     if (rxcli.StoreRequested()) { // the session's copy becomes the setup, and the receiver restarts with it
         delay_ms(50); // its "parameters stored" leaves first
         memcpy(&Setup, rxcli.Copy(), sizeof(tSetup));
+        Setup.OneWayCount = crypto.one_way_count;
         doParamsStore = true;
+    }
+    if (connected() && !bind.IsInBind() && Setup.OneWayCount < crypto.one_way_count) {
+        Setup.OneWayCount = crypto.one_way_count;
+        setup_store();
     }
     if (doParamsStore) {
         radios_idle();

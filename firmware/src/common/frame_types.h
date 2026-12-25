@@ -162,7 +162,9 @@ typedef struct
     uint8_t key_kind; // BIND_KEY_ENUM, what is in key
     uint8_t key[32];
 
-    uint8_t spare2[18];
+    uint32_t one_way_count; // the Tx's last one way session
+
+    uint8_t spare2[14];
 
     uint16_t crc;
 }) tTxBindFrame; // 91 bytes

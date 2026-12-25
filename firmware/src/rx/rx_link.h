@@ -50,6 +50,12 @@ bool in_step; // it was of the cycle this end was in
 bool lq_serial_counted; // once a cycle, bonded lanes bring two frames
 
 uint8_t cycles_unheard; // in a row, without a frame of the Tx
+bool connected_once;
+bool listen_alone; // to the Tx this end had a link with, whatever another one says
+uint64_t asked_session; // whose STARTUP it answers with its random
+uint64_t vain_session; // where that never came back in a STARTUP
+uint8_t vain_times; // in a row
+uint16_t vain_cycles; // so long it is not answered
 
 bool cycle_taken; // link_cycle() has done its work, and its time is still to come
 
@@ -193,6 +199,10 @@ bool frame_for_me(tFrame* const frame) // the receiver its command and the recep
 
 bool link_time_known; // not only the place in the round
 
+struct { bool kept; uint32_t ahead_ms; int32_t back_us; } own_clock; // see own_clock_keep()
+
+extern uint32_t rxclock_shift_us(void);
+
 // with a privacy level this end has the clock from the STARTUP on
 void set_link_time(uint32_t time_ms)
 {
@@ -204,6 +214,8 @@ void set_link_time(uint32_t time_ms)
 void receive_command(tFrame* const frame)
 {
     uint8_t* data = frame_data(frame);
+
+    if (!frame_cmd_whole(frame)) return;
 
     // with several receivers a command is for one of them, or for all with the settings of the one it names
     bool for_me = frame_for_me(frame);
@@ -217,10 +229,11 @@ void receive_command(tFrame* const frame)
     case FRAME_CMD_STORE_RX_PARAMS:
         doParamsStore = true;
         return;
-    case FRAME_CMD_SET_CHANNELS:
+    case FRAME_CMD_SET_CHANNELS: {
+        uint8_t num = (frame->data_len - sizeof(tTxCmdFrameSetChannels)) / sizeof(tFhssSwap);
         set_link_time(((tTxCmdFrameSetChannels*)data)->time_ms);
-        fhss.Swap((tFhssSwap*)((tTxCmdFrameSetChannels*)data)->swap, (frame->data_len - sizeof(tTxCmdFrameSetChannels)) / sizeof(tFhssSwap));
-        return;
+        fhss.Swap((tFhssSwap*)((tTxCmdFrameSetChannels*)data)->swap, num);
+        return; }
     }
 
     if (!for_me) return;
@@ -258,22 +271,31 @@ void receive_command(tFrame* const frame)
 bool link_well(void) { return connected() && cycles_unheard < LINK_WELL_CYCLES; }
 
 
-// a STARTUP with the session's keys, this receiver's or another's, and the cycle's number: false when it is not from the
-// Tx, and when a link may not live on it
-bool receive_startup(tFrame* const frame, uint32_t* const cycle)
+// one of this session that somebody held back while they jammed the link: after a short loss this end's clock still tells
+bool frame_held_back(uint32_t cycle)
+{
+    if (!connected_once || own_clock.kept || cycles_unheard == UINT8_MAX || !crypto.PrivacyLevel()) return false;
+    return (int32_t)(fhss.Time_ms() - fhss.TimeOf(cycle)) > 100 + 2 * Config.frame_rate_ms;
+}
+
+
+// a STARTUP with the session's keys, this receiver's or another's, sent in that cycle: false when it is not from the Tx,
+// and when a link may not live on it
+bool receive_startup(tFrame* const frame, uint32_t cycle)
 {
     uint8_t* data = frame_data(frame);
-    if (data[0] != FRAME_CMD_GET_RX_SETUPDATA_STARTUP || frame->data_len != 1 + CRYPTO_STARTUP_LEN) return false;
+    uint8_t slot = (Config.LinkHeader) ? (frame_link_header(frame) >> LINK_HDR_TX_SLOT_SHIFT) & LINK_HDR_SLOT_MASK : 0;
 
     sender.NoAnswer(LINK_LANE_A); // the acks are of the Tx's last frames, only with the same keys of this link's
-    uint32_t time_ms = 0;
-    uint8_t slot = (Config.LinkHeader) ? (frame_link_header(frame) >> LINK_HDR_TX_SLOT_SHIFT) & LINK_HDR_SLOT_MASK : 0;
-    uint8_t res = crypto.OpenStartup(data + 1, slot, frame_for_me(frame), connected(), &time_ms);
-    if (res != CRYPTO_STARTUP_REFUSED) *cycle = fhss.CycleAt(time_ms);
-    if (res != CRYPTO_STARTUP_REFUSED && frame_for_me(frame)) stats.received_LQ_serial = lq_from_bits(frame->tx.LQ_serial_u5, 5);
+    uint8_t res = crypto.OpenStartup(data + 1, frame_for_me(frame));
+    if (res == CRYPTO_STARTUP_REFUSED) return false;
+    if ((res == CRYPTO_STARTUP_SAME || res == CRYPTO_STARTUP_OTHERS) && frame_held_back(cycle)) return false;
+    if (frame_for_me(frame)) stats.received_LQ_serial = lq_from_bits(frame->tx.LQ_serial_u5, 5);
     switch (res) {
-    case CRYPTO_STARTUP_ASK:
-        if (link_well()) return false;
+    case CRYPTO_STARTUP_ASK: // from the Tx, but maybe long ago
+        if (link_well() || listen_alone) return false;
+        asked_session = crypto.StartupSession(data + 1);
+        if (vain_cycles && asked_session == vain_session) return false;
         link_hello = true;
         if (connected()) return false;
         rx_keys = RX_KEYS_ASKED;
@@ -333,9 +355,8 @@ bool prepare_hello(uint8_t antenna)
     frame->rx.kind = FRAME_KIND_PLAIN;
     frame_data(frame)[0] = FRAME_CMD_RX_HELLO;
     memcpy(frame_data(frame) + 1, &hello, 8);
-    crypto.HelloMac(frame_data(frame) + 1 + 8, hello, fhss.Time_ms(), (Config.LinkHeader) ? Config.RxSlot : 0);
     link_hello = false;
-    return frame_close(frame, LINK_LANE_A, 1 + 8 + CRYPTO_HELLO_MAC_LEN);
+    return frame_close(frame, LINK_LANE_A, 1 + CRYPTO_HELLO_LEN + CRYPTO_PLAIN_MAC_LEN);
 }
 
 
@@ -443,7 +464,10 @@ void answer_prepare(uint8_t antenna)
         bind.MakeFrame();
         answer_ready = true;
     } else {
-        answer_ready = (link_hello || !crypto.SessionKeys()) ? prepare_hello(antenna) : prepare_frame(antenna);
+        // nothing under the session's key at a time that only a STARTUP told, which may be an old one: its nonce would come
+        // again, or this end could not send until then
+        bool ask = link_hello || !crypto.SessionKeys() || rx_keys != RX_KEYS_GOOD;
+        answer_ready = (ask) ? prepare_hello(antenna) : prepare_frame(antenna);
         if (!answer_ready) out_frames_held(&sender, rx_lanes());
     }
     if (answer_ready && !transmit_listens_first(antenna)) answer_load();
@@ -581,6 +605,22 @@ bool frame_in_time(tFrame* const frame, uint8_t antenna, uint32_t cycle)
 }
 
 
+// this end goes along with a Tx that it does not know, or that may be an old recording: its own clock is kept, for when
+// nothing comes of it
+void own_clock_keep(tFrame* const frame, uint8_t antenna, uint32_t cycle)
+{
+    if (own_clock.kept || !connected_once) return;
+    int32_t period_us = 1000 * Config.frame_rate_ms;
+    int32_t shift_us = rxclock_shift_us(); // a cycle ends so long after its frame
+    int32_t off_us = rxclock.Off(antenna, frame_late_us(frame, antenna));
+    if (off_us > shift_us) off_us -= period_us;
+    if (off_us <= shift_us - period_us) off_us += period_us;
+    own_clock.kept = true;
+    own_clock.ahead_ms = fhss.Time_ms() - fhss.TimeOf(cycle);
+    own_clock.back_us = -off_us;
+}
+
+
 // the frame is the Tx's: the cycle it was sent in, and its end, are where this end is now
 void frame_sets_cycle(tFrame* const frame, uint8_t antenna, uint32_t cycle)
 {
@@ -591,6 +631,7 @@ void frame_sets_cycle(tFrame* const frame, uint8_t antenna, uint32_t cycle)
         stats.valid_frames_received.Inc();
     }
     if (!connected()) rx_silent = frame->tx.rx_silent; // it proves nothing yet: only until there is a link
+    if (rx_keys == RX_KEYS_GOOD) own_clock.kept = false;
     heard_len = frame->len;
 }
 
@@ -604,20 +645,24 @@ bool take_frame(tFrame* const frame, uint8_t antenna, uint8_t lane)
 
     switch (frame_open(frame, cycle, 0, lane)) {
     case FRAME_OPEN_OK:
-        frame_sets_cycle(frame, antenna, cycle);
+        if (frame_held_back(cycle)) return false;
         rx_keys = RX_KEYS_GOOD;
+        frame_sets_cycle(frame, antenna, cycle);
         rx_silent_missed[lane] = 0;
         receive_frame(frame, lane);
         return true;
     case FRAME_OPEN_PLAIN:
-        if (!receive_startup(frame, &cycle)) { event_log.FrameLocked(); return false; }
+        cycle = fhss.CycleAt(crypto.StartupCycle(frame_data(frame) + 1));
+        if (!receive_startup(frame, cycle)) { event_log.FrameLocked(); return false; }
+        if (rx_keys != RX_KEYS_GOOD) own_clock_keep(frame, antenna, cycle);
         frame_sets_cycle(frame, antenna, cycle);
         return true;
     }
 
     // with several receivers a STARTUP is rare, but every frame tells its cycle: without a link this end goes along with
     // what may be the others' Tx, silent
-    if (!connected() && frame_layout.has_cycle && fhss.Fits(antenna, cycle)) {
+    if (!connected() && !listen_alone && frame_layout.has_cycle && fhss.Fits(antenna, cycle)) {
+        own_clock_keep(frame, antenna, cycle);
         frame_sets_cycle(frame, antenna, cycle);
         return true;
     }

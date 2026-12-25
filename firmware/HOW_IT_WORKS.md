@@ -156,13 +156,16 @@ With Privacy off everything is in plain text and only the bind phrase keeps link
 1. The static key comes from the bind phrase, the link key when there is one, and the key the two ends agreed on at the
    bind: each sends the public half of a secret (X25519), and who records both halves cannot work out the key.
 2. The Tx sends a STARTUP, sealed with the static key: the session's keys, one for each direction, and the number of the
-   cycle.
+   cycle. That number and the header count for the seal too, so nobody can send it for another cycle.
 3. A receiver takes them only if the STARTUP names the random number the receiver sent last (HELLO). So a STARTUP
-   recorded earlier is worth nothing.
+   recorded earlier is worth nothing: the receiver goes along with it and asks, but sends nothing else, and without an
+   answer it is back soon on the channels of the Tx it had. A session that did not answer twice is not asked for a while.
+   A link that is well asks nobody.
    With several receivers each hears the STARTUPs of the others as well, and can check them: they say that this is its Tx
    and which cycle it is, so it hops along and asks for its own keys at once.
 4. The cycle's number is the nonce of its frames: both ends know it, so it costs no bytes. No end seals or opens two
-   frames of one cycle, so a recorded one is worth nothing either.
+   frames of one cycle, so a recorded one is worth nothing either. Nor is one that somebody held back while they jammed
+   the link: for some seconds after a loss the receiver's own clock tells that it is late.
 5. The channels of a session are drawn with the key, see below.
 
 A bind has a channel of its own and the lowest power, in Long (`common/bind.h`). Both ends send one frame each again and
@@ -172,6 +175,15 @@ it hears that, or when the link of the bind ends after it has sent everything.
 
 The levels are *signed* (the data can be read, but nobody can forge or change it, as bands ask where encryption is not
 allowed), *light*, *strong* and *max*: encrypted, with 4, 8 or 16 bytes to prove who sent it. *Signed* has 8.
+
+With the Tx's Downlink off nobody can ask. There the Tx counts its sessions and stores the number, and a receiver takes
+only a newer one than it had; the bind tells it where the count is, so after a factory reset of the Tx the receivers have
+to be bound again. This is weaker than the exchange: a receiver that has just been switched on takes the last session it
+knew once more, until it hears the Tx. The STARTUPs go out in every round on two channels drawn with the key, and once in
+16 cycles anywhere; a receiver without a link waits on those two every other time.
+
+The simulation attacks all of this: `recorded`, `replays...`, `old_keys`, `old_session`, `old_one_way`, `held_back`, `forged`,
+`stranger`, `short_commands`.
 
 The details are at the top of `common/crypto.h` and `common/bind_key.h`.
 

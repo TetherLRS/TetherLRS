@@ -36,7 +36,7 @@ int8_t radios_power_dbm(void);
 
 typedef enum {
     FRAME_OPEN_BAD = 0, // not from the other end, or one of its old ones
-    FRAME_OPEN_PLAIN, // of the key exchange: nothing in its header can be trusted
+    FRAME_OPEN_PLAIN, // of the key exchange, from one that has the static key: maybe an old one
     FRAME_OPEN_OK,
 } FRAME_OPEN_ENUM;
 
@@ -144,12 +144,16 @@ bool frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
         frame->len = FRAME_TX_RX_LEN;
     }
 
+    uint8_t* header = (uint8_t*)&(frame->status);
     uint8_t header_len = FRAME_STATUS_LEN + frame_layout.plain;
     bool ok = true;
     if (frame->status.kind != FRAME_KIND_PLAIN) {
-        ok = crypto.Seal(fhss.Time_ms(), lane, (uint8_t*)&(frame->status), header_len, data_len);
-    } else {
+        ok = crypto.Seal(fhss.Time_ms(), lane, header, header_len, data_len);
+    } else { // room for its MAC is in the data
         memset(frame->body + frame_layout.plain, 0, crypto.MacLen());
+        uint8_t* data = frame_data(frame);
+        data_len -= CRYPTO_PLAIN_MAC_LEN;
+        crypto.PlainMac(data + data_len, fhss.Time_ms(), header, header_len, data, data_len);
     }
 
     uint16_t crc = fmav_crc_calculate(FRAME_AIR(frame), frame->len - FRAME_CRC_LEN);
@@ -186,11 +190,26 @@ bool frame_check(tFrame* const frame, uint8_t len)
 // slot: the receiver it came from, its key; the Rx has one, 0
 uint8_t frame_open(tFrame* const frame, uint32_t cycle, uint8_t slot, uint8_t lane)
 {
-    if (frame->status.kind == FRAME_KIND_PLAIN) {
-        return (crypto.PrivacyLevel() && frame->data_len) ? FRAME_OPEN_PLAIN : FRAME_OPEN_BAD;
+    uint8_t* header = (uint8_t*)&(frame->status);
+    uint8_t header_len = FRAME_STATUS_LEN + frame_layout.plain;
+    uint32_t time_ms = fhss.TimeOf(cycle);
+
+    if (frame->status.kind != FRAME_KIND_PLAIN) {
+        return (crypto.Open(time_ms, slot, lane, header, header_len, frame->data_len)) ? FRAME_OPEN_OK : FRAME_OPEN_BAD;
     }
-    bool ok = crypto.Open(fhss.TimeOf(cycle), slot, lane, (uint8_t*)&(frame->status), FRAME_STATUS_LEN + frame_layout.plain, frame->data_len);
-    return (ok) ? FRAME_OPEN_OK : FRAME_OPEN_BAD;
+
+    if (!crypto.PrivacyLevel()) return FRAME_OPEN_BAD;
+    uint8_t* data = frame_data(frame);
+#ifdef DEVICE_IS_RECEIVER
+    const uint8_t cmd = FRAME_CMD_GET_RX_SETUPDATA_STARTUP;
+    const uint8_t len = 1 + CRYPTO_STARTUP_LEN;
+    time_ms = crypto.StartupCycle(data + 1); // this end may not know it yet
+#else
+    const uint8_t cmd = FRAME_CMD_RX_HELLO;
+    const uint8_t len = 1 + CRYPTO_HELLO_LEN;
+#endif
+    if (frame->data_len != len + CRYPTO_PLAIN_MAC_LEN || data[0] != cmd) return FRAME_OPEN_BAD;
+    return (crypto.PlainOk(data + len, time_ms, header, header_len, data, len)) ? FRAME_OPEN_PLAIN : FRAME_OPEN_BAD;
 }
 
 
@@ -220,6 +239,24 @@ bool frame_has_payload(const tFrame* const frame) { return (frame->status.kind <
 //-------------------------------------------------------
 // Commands
 //-------------------------------------------------------
+
+// whether a command has all that it is read as: without a privacy level anybody can make one
+bool frame_cmd_whole(tFrame* const frame)
+{
+    uint8_t len = 1;
+    if (frame->data_len < len) return false;
+    switch (frame_data(frame)[0]) {
+    case FRAME_CMD_SET_RX_PARAMS: len = sizeof(tTxCmdFrameRxParams); break;
+    case FRAME_CMD_SET_LINK: len = sizeof(tTxCmdFrameSetLink); break;
+    case FRAME_CMD_SET_CHANNELS: len = sizeof(tTxCmdFrameSetChannels); break;
+    case FRAME_CMD_RX_SETUPDATA: len = offsetof(tRxCmdFrameRxSetupData, RxParams); break; // another version's may end there
+    case FRAME_CMD_GET_RX_LOG:
+    case FRAME_CMD_UPDATE_RX:
+    case FRAME_CMD_RX_UPDATE: len = 2; break;
+    }
+    return (frame->data_len >= len);
+}
+
 
 // lowest level routine to copy Rx.Setup values to tCmdFrameRxParameters frame
 void _copy_rxsetup_to_cmdframerxparameters(tCmdFrameRxParameters* const rx_params)
