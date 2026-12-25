@@ -120,7 +120,7 @@ void link_change(void)
     bool bonded = Config.Bonded;
     uint8_t half = Config.FrameLenHalf;
 
-    cycle_tick = SYSTICK_DELAY_MS(link_move_go());
+    cycle_tick = link_move_go();
     link_state = LINK_STATE_IDLE;
     link_changing = true;
     cycle_sent_us = 0;
@@ -156,7 +156,7 @@ void cycle_tick_do(void)
         if (rxslot[s].connect_tmo_cnt) rxslot[s].connect_tmo_cnt--;
     }
 
-    DECc(cycle_tick, SYSTICK_DELAY_MS(Config.frame_rate_ms));
+    DECc(cycle_tick, Config.frame_rate_ms);
     if (cycle_tick == 1) cycle_guard = true;
     if (cycle_tick == 0) {
         cycle_due = true;

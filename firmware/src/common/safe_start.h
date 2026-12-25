@@ -113,6 +113,17 @@ extern "C" void safe_start_crash(void) // also from the hard fault handler
     NVIC_SystemReset();
 }
 
+#ifdef FLASH_ECCR_ECCD
+// Power lost while the flash is written may leave a place whose two bit error correction fails: reading it raises an NMI.
+// Who reads there gets whatever it finds, and checks it; without this the radio would stand still at every start
+extern "C" int safe_start_nmi(void) // from the NMI handler: 1 = it was that
+{
+    if (!(FLASH->ECCR & FLASH_ECCR_ECCD)) return 0;
+    FLASH->ECCR |= FLASH_ECCR_ECCD; // a 1 clears it
+    return 1;
+}
+#endif
+
 bool safe_start_was_bad(void)
 {
     bool bad = (safe_start_crashed == SAFE_START_MAGIC);

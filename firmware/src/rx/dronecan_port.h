@@ -245,7 +245,7 @@ void tRxDroneCan::Tick_ms(void)
         send_tunnel();
     }
 
-    DECc(tick_1hz, SYSTICK_DELAY_MS(1000));
+    DECc(tick_1hz, 1000);
     if (!tick_1hz) {
         canardCleanupStaleTransfers(&canard, now_us); // of messages which were never completed
         send_status();

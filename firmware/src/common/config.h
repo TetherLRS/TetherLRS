@@ -303,7 +303,7 @@ void configure_connect(void)
 {
     uint16_t tmo_ms = CONNECT_TMO_MS;
     if (tmo_ms < 5 * Config.frame_rate_ms) tmo_ms = 5 * Config.frame_rate_ms; // the EU's XLong needs a few frames
-    Config.connect_tmo_systicks = SYSTICK_DELAY_MS(tmo_ms);
+    Config.connect_tmo_systicks = tmo_ms;
 
     // a listening receiver stays on a channel for two rounds of the Tx: with a privacy level each has another order
     uint8_t num = (Config.Fhss.Num > Config.Fhss2.Num) ? Config.Fhss.Num : Config.Fhss2.Num;

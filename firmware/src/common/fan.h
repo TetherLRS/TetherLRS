@@ -1,86 +1,54 @@
 //*******************************************************
-// Copyright (c) MLRS project
+// Copyright (c) TetherLRS project
 // GPL3
-// https://www.gnu.org/licenses/gpl-3.0.de.html
-// OlliW @ www.olliw.eu
+// https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// Cooling Fan
-//********************************************************
+// The board's fan: by the power, or by the temperature where there is a sensor
+//*******************************************************
 #ifndef FAN_H
 #define FAN_H
 #pragma once
 
 
-#include <stdlib.h>
-#include <ctype.h>
+#include "common_types.h"
 #include "hal/hal.h"
 
 
-#ifndef USE_FAN
+#define FAN_ON_DC   500 // 50.0 C
+#define FAN_OFF_DC  400
+
 
 class tFan
 {
   public:
-    void Init(void) {}
+    void Init(void)
+    {
+#ifdef USE_FAN
+        fan_init();
+#endif
+        dbm = POWER_MIN;
+    }
 
-    void SetPower(int8_t power_dbm) {}
-    void Tick_ms(void) {}
-};
+    void SetPower(int8_t power_dbm)
+    {
+#ifdef DEVICE_HAS_FAN_ONOFF
+        if (power_dbm != dbm) fan_set_power(power_dbm);
+#endif
+        dbm = power_dbm;
+    }
 
-#else
-
-class tFan
-{
-  public:
-    void Init(void);
-
-    void SetPower(int8_t power_dbm);
-    void Tick_ms(void);
+    void Tick_ms(void)
+    {
+#ifdef DEVICE_HAS_FAN_TEMPCONTROLLED_ONOFF
+        int16_t temp_dC = fan_tempsensor_read_dC();
+        if (temp_dC > FAN_ON_DC) fan_on();
+        if (temp_dC < FAN_OFF_DC) fan_off();
+#endif
+    }
 
   private:
-    bool initialized;
-    int8_t power_dbm_curr;
+    int8_t dbm;
 };
 
 
-void tFan::Init(void)
-{
-    fan_init();
-    initialized = false;
-    power_dbm_curr = POWER_MIN;
-}
-
-
-void tFan::SetPower(int8_t power_dbm)
-{
-#ifdef DEVICE_HAS_FAN_ONOFF
-    if (power_dbm_curr != power_dbm || !initialized) {
-        initialized = true;
-        fan_set_power(power_dbm);
-        power_dbm_curr = power_dbm;
-    }
-#endif
-}
-
-
-void tFan::Tick_ms(void)
-{
-#ifdef DEVICE_HAS_FAN_TEMPCONTROLLED_ONOFF
-    int16_t temp_dC = fan_tempsensor_read_dC();
-
-    if (temp_dC > 500) { // 50.0 C
-        fan_on();
-    } else
-    if (temp_dC < 400) { // 40.0 C
-        fan_off();
-    }
-#endif
-}
-
-
-#endif // DEVICE_HAS_FAN
-
 #endif // FAN_H
-
-
-

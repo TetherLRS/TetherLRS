@@ -1,305 +1,129 @@
 //*******************************************************
-// Copyright (c) MLRS project
+// Copyright (c) TetherLRS project
 // GPL3
-// https://www.gnu.org/licenses/gpl-3.0.de.html
-// OlliW @ www.olliw.eu
+// https://www.gnu.org/licenses/gpl-3.0.html
+// The idea, short power-ups that start a bind: Copyright (c) OlliW, MLRS project
 //*******************************************************
-// Powerup Counter
-//********************************************************
-#ifndef POWERUP_CNT_H
-#define POWERUP_CNT_H
+// A bind without a button: three power-ups shorter than two seconds, and the fourth starts it
+//*******************************************************
+#ifndef POWERUP_H
+#define POWERUP_H
 #pragma once
 
-// !!!!!!!!!!!
-// ARGHHHH  we only can write twice to the same address after erased to FF, 1st to write arbitrary data, 2nd to write 00
-// !!!!!!!!!!!
-// So we use a full flash page, and count using the states FF, AA, 00
 
-// ATTENTION: we must do that before RESTART!!! so that it are really only powerups!!
+#include <stdint.h>
 
 
-#include <inttypes.h>
-#include "../common/setup_types.h"
+#if defined ESP8266 || defined ESP32
 
+class tPowerup // not there yet
+{
+  public:
+    void Init(bool power_on) {}
+    void Do(void) {}
+    bool StartsBind(void) { return false; }
+};
+
+#else
 
 extern volatile uint32_t millis32(void);
 
 
-//-------------------------------------------------------
-// Generic PowerupCounter Class
-//-------------------------------------------------------
+#define POWERUP_SHORT_MS    2000
+#define POWERUP_BIND_NUM    4
 
-#if !defined EE_USE_WORD && !defined EE_USE_DOUBLEWORD
-#error Either EE_USE_WORD or EE_USE_DOUBLEWORD must be defined !
-#endif
-#ifndef EE_PAGE_SIZE
-#error POWERUPCNT needs EE_PAGE_SIZE !
-#endif
-#if (EE_PAGE_SIZE < 0x0800) && (defined EE_USE_DOUBLEWORD)
-#error EE_PAGE_SIZE is too small !
+#ifndef POWERUP_PAGE_ADR
+#define POWERUP_PAGE        (EE_START_PAGE + 2) // the setup has two
+#define POWERUP_PAGE_ADR    (0x08000000 + POWERUP_PAGE * EE_PAGE_SIZE)
 #endif
 
-#define POWERUPCNT_EE_PAGE            (EE_START_PAGE + 2) // setup/eeprom uses two pages!
-#define POWERUPCNT_EE_PAGE_ADDRESS    ((uint32_t)(0x08000000 + (POWERUPCNT_EE_PAGE * EE_PAGE_SIZE)))
-
-#if defined EE_USE_WORD
-  #define POWERUPCNT_FF               0xFFFFFFFF
-  #define POWERUPCNT_AA               0xAAAAAAAA
-  typedef uint32_t tPOWERUPCNT_UINT;
+#ifdef EE_USE_DOUBLEWORD
+typedef uint64_t powerup_mark_t;
 #else
-  #define POWERUPCNT_FF               0xFFFFFFFFFFFFFFFF
-  #define POWERUPCNT_AA               0xAAAAAAAAAAAAAAAA
-  typedef uint64_t tPOWERUPCNT_UINT;
+typedef uint32_t powerup_mark_t;
 #endif
 
-
-#define POWERUPCNT_TMO_MS             2000
-
-
-#define POWERUPCNT_SIGNATURE_A        0x12345678FEDCBA90
-#define POWERUPCNT_SIGNATURE_B        0x90BADCFE78563412
+#define POWERUP_MARK_NUM    (EE_PAGE_SIZE / sizeof(powerup_mark_t))
+#define POWERUP_FREE        ((powerup_mark_t)0xFFFFFFFFFFFFFFFF)
+#define POWERUP_SHORT       ((powerup_mark_t)0xAAAAAAAAAAAAAAAA)
+#define POWERUP_LASTED      ((powerup_mark_t)0)
 
 
-static uint64_t powerup_counter_signature = POWERUPCNT_SIGNATURE_A;
-
-
-typedef enum {
-    POWERUPCNT_TASK_NONE = 0,
-    POWERUPCNT_TASK_BIND,
-} POWERUPCNT_TASK_ENUM;
-
-
-class tPowerupCounter
+// A page of the flash has a mark for each power-up, SHORT at the start and LASTED two seconds later. The flash takes no
+// more than that between two erases: any value once, and then zero
+class tPowerup
 {
   public:
-    void Init(void);
-    void Do(void);
-    uint8_t Task(void);
+    // once, at the start. power_on: not a restart after a crash, which would end in a bind
+    void Init(bool power_on)
+    {
+        counting = starts_bind = false;
+        if (!power_on) return;
+
+        uint16_t in_a_row = 1; // with this one
+        at = 0; // after the last one: an erase cut short leaves free places in between
+        for (uint16_t n = 0; n < POWERUP_MARK_NUM; n++) {
+            powerup_mark_t m = ((volatile powerup_mark_t*)POWERUP_PAGE_ADR)[n];
+            if (m == POWERUP_FREE) continue;
+            in_a_row = (m == POWERUP_SHORT) ? in_a_row + 1 : 1;
+            at = n + 1;
+        }
+
+        starts_bind = (in_a_row >= POWERUP_BIND_NUM);
+
+        if (at >= POWERUP_MARK_NUM) {
+            erase();
+            at = 0;
+            for (uint16_t n = 1; n < in_a_row && !starts_bind; n++, at++) write(POWERUP_SHORT); // the row goes on in the new page
+        }
+
+        counting = !starts_bind && write(POWERUP_SHORT);
+        if (!counting) write(POWERUP_LASTED); // the row ends here; or the power had left this place half written
+    }
+
+    void Do(void)
+    {
+        if (!counting || millis32() < POWERUP_SHORT_MS) return;
+        counting = false;
+        write(POWERUP_LASTED);
+    }
+
+    bool StartsBind(void) // once
+    {
+        bool starts = starts_bind;
+        starts_bind = false;
+        return starts;
+    }
 
   private:
-    bool powerup_do;
-    uint8_t task;
-
-    uint32_t cur_adr;
-
-    void ee_program_val(uint32_t adr, tPOWERUPCNT_UINT* const data, uint8_t datalen);
-};
-
-
-void tPowerupCounter::Init(void)
-{
-    powerup_do = true;
-    task = POWERUPCNT_TASK_NONE;
-
-    // check if this really was a power up, or just a reset
-    if (powerup_counter_signature == POWERUPCNT_SIGNATURE_B) {
-        powerup_do = false;
-        return;
-    }
-    powerup_counter_signature = POWERUPCNT_SIGNATURE_B;
-
-    // search for current adr to look at
-    cur_adr = 0;
-
-    for (uint16_t ofs = 0; ofs < EE_PAGE_SIZE; ofs += 2*sizeof(tPOWERUPCNT_UINT)) {
-        uint32_t adr = POWERUPCNT_EE_PAGE_ADDRESS + ofs;
-        tPOWERUPCNT_UINT val0 = ((tPOWERUPCNT_UINT*)(adr))[0];
-        tPOWERUPCNT_UINT val1 = ((tPOWERUPCNT_UINT*)(adr))[1];
-        if ((val0 == POWERUPCNT_FF || val0 == POWERUPCNT_AA || val0 == 0) &&
-            (val1 == POWERUPCNT_FF || val1 == POWERUPCNT_AA)) {
-            cur_adr = adr;
-            break;
-        }
-    }
-
-    // we couldn't find a useable adr, so erase page
-    if (!cur_adr) {
+    static void erase(void)
+    {
         __disable_irq();
-        ee_hal_unlock(); // the erase fails silently if flash is locked
-        ee_hal_erasepage(POWERUPCNT_EE_PAGE_ADDRESS, POWERUPCNT_EE_PAGE);
+        ee_hal_unlock();
+        ee_hal_erasepage(POWERUP_PAGE_ADR, POWERUP_PAGE);
         ee_hal_lock();
         __enable_irq();
-        cur_adr = POWERUPCNT_EE_PAGE_ADDRESS; // let's assume erase was successful
     }
 
-    // now we can count
-    tPOWERUPCNT_UINT val[2];
-    val[0] = ((tPOWERUPCNT_UINT*)(cur_adr))[0];
-    val[1] = ((tPOWERUPCNT_UINT*)(cur_adr))[1];
-
-    if (val[0] == POWERUPCNT_FF && val[1] == POWERUPCNT_FF) {
-        val[0] = POWERUPCNT_AA;
-        val[1] = POWERUPCNT_FF;
-    } else
-    if (val[0] == POWERUPCNT_AA && val[1] == POWERUPCNT_FF) {
-        val[0] = POWERUPCNT_AA;
-        val[1] = POWERUPCNT_AA;
-    } else
-    if (val[0] == POWERUPCNT_AA && val[1] == POWERUPCNT_AA) {
-        val[0] = 0;
-        val[1] = POWERUPCNT_AA;
-    } else
-    if (val[0] == 0 && val[1] == POWERUPCNT_AA) {
-        task = POWERUPCNT_TASK_BIND;
-        powerup_do = false;
-
-        val[0] = 0;
-        val[1] = 0;
-    } else {
-        // error, should not happen, but exit safely
-        powerup_do = false;
-
-        val[0] = 0;
-        val[1] = 0;
-    }
-
-    ee_program_val(cur_adr, val, 2);
-}
-
-
-void tPowerupCounter::Do(void)
-{
-    if (!powerup_do) return;
-
-    uint32_t tnow_ms = millis32();
-    if (tnow_ms < POWERUPCNT_TMO_MS) return;
-
-    powerup_do = false;
-
-    tPOWERUPCNT_UINT val[2] = { 0, 0 };
-
-    ee_program_val(cur_adr, val, 2);
-}
-
-
-uint8_t tPowerupCounter::Task(void)
-{
-    switch (task) {
-    case POWERUPCNT_TASK_BIND:
-        task = POWERUPCNT_TASK_NONE;
-        return POWERUPCNT_TASK_BIND;
-    }
-
-    return POWERUPCNT_TASK_NONE;
-}
-
-
-//-------------------------------------------------------
-// EE helper
-//-------------------------------------------------------
-
-#if defined EE_USE_WORD
-
-EE_STATUS_ENUM ee_program_u32(uint32_t adr, uint32_t* const data, uint8_t datalen)
-{
-EE_STATUS_ENUM status;
-uint16_t n;
-
-    ee_hal_unlock();
-
-    // Write data to ToPage
-#if !defined EE_USE_WORD && !defined EE_USE_DOUBLEWORD
-uint16_t val;
-
-    datalen *= 2; // adjust datalen to be 16 bit, i.e. half-word size
-
-    for (n = 0; n < datalen; n++) {
-        val = ((uint16_t*)data)[n]; // get data from specified data buffer
-        if (val != *((uint16_t*)adr)) { // only write if different
-            if (!ee_hal_programhalfword(adr, val)) { status = EE_STATUS_FLASH_FAIL; goto QUICK_EXIT; }
-        }
-        adr += 2;
-    }
-
-#elif defined EE_USE_WORD
-uint32_t val;
-
-    for (n = 0; n < datalen; n++) {
-        val = ((uint32_t*)data)[n]; // get data from specified data buffer
-        if (val != *((uint32_t*)adr)) { // only write if different
-            if (!ee_hal_programword(adr, val)) { status = EE_STATUS_FLASH_FAIL; goto QUICK_EXIT; }
-        }
-        adr += 4;
-    }
-
+    bool write(powerup_mark_t value)
+    {
+        uintptr_t adr = POWERUP_PAGE_ADR + at * sizeof(powerup_mark_t);
+        ee_hal_unlock();
+#ifdef EE_USE_DOUBLEWORD
+        bool ok = ee_hal_programdoubleword(adr, value);
 #else
-#error Cannot be used with EE_USE_DOUBLEWORD !
+        bool ok = ee_hal_programword(adr, value);
 #endif
-
-    status = EE_STATUS_OK;
-QUICK_EXIT:
-    ee_hal_lock();
-    return status;
-}
-
-
-void tPowerupCounter::ee_program_val(uint32_t adr, uint32_t* const data, uint8_t datalen)
-{
-    ee_program_u32(adr, data, datalen);
-}
-
-#else
-
-EE_STATUS_ENUM ee_program_u64(uint32_t adr, uint64_t* const data, uint8_t datalen)
-{
-EE_STATUS_ENUM status;
-uint16_t n;
-
-    ee_hal_unlock();
-
-    // Write data to ToPage
-#if !defined EE_USE_WORD && !defined EE_USE_DOUBLEWORD
-uint16_t val;
-
-    datalen *= 4; // adjust datalen to be 16 bit, i.e. half-word size
-
-    for (n = 0; n < datalen; n++) {
-        val = ((uint16_t*)data)[n]; // get data from specified data buffer
-        if (val != *((uint16_t*)adr)) { // only write if different
-            if (!ee_hal_programhalfword(adr, val)) { status = EE_STATUS_FLASH_FAIL; goto QUICK_EXIT; }
-        }
-        adr += 2;
+        ee_hal_lock();
+        return ok;
     }
 
-#elif defined EE_USE_WORD
-uint32_t val;
-
-    datalen *= 2; // adjust datalen to be 32 bit, i.e. word size
-
-    for (n = 0; n < datalen; n++) {
-        val = ((uint32_t*)data)[n]; // get data from specified data buffer
-        if (val != *((uint32_t*)adr)) { // only write if different
-            if (!ee_hal_programword(adr, val)) { status = EE_STATUS_FLASH_FAIL; goto QUICK_EXIT; }
-        }
-        adr += 4;
-    }
-
-#else
-uint64_t val;
-
-    for (n = 0; n < datalen; n++) {
-        val = ((uint64_t*)data)[n];
-        if (val != *((uint64_t*)adr)) { // only write if different
-            if (!ee_hal_programdoubleword(adr, val)) { status = EE_STATUS_FLASH_FAIL; goto QUICK_EXIT; }
-        }
-        adr += 8;
-    }
-
-#endif
-
-    status = EE_STATUS_OK;
-QUICK_EXIT:
-    ee_hal_lock();
-    return status;
-}
-
-
-void tPowerupCounter::ee_program_val(uint32_t adr, uint64_t* const data, uint8_t datalen)
-{
-    ee_program_u64(adr, data, datalen);
-}
+    uint16_t at; // this power-up's mark
+    bool counting;
+    bool starts_bind;
+};
 
 #endif
 
 
-#endif // POWERUP_CNT
+#endif // POWERUP_H

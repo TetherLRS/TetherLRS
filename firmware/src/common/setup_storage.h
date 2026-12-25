@@ -132,7 +132,12 @@ bool setup_storage_write(void* const data, uint16_t len)
 
 bool setup_storage_read(void* const data, uint16_t len)
 {
-    return (ee_init() == EE_STATUS_OK) && (ee_readdata(data, len) == EE_STATUS_OK) && setup_crc_ok(data, len);
+    if (ee_init() != EE_STATUS_OK) return false;
+    if (ee_readdata(data, len) == EE_STATUS_OK && setup_crc_ok(data, len)) return true;
+
+    // power lost while the first page was erased may leave its header: the second has the setup of before
+    memcpy(data, (const uint8_t*)EE_PAGE1_BASE_ADDRESS + 16, len);
+    return setup_crc_ok(data, len);
 }
 
 

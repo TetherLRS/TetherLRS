@@ -46,6 +46,8 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `common/params.h` | the parameters: names, options, which of them the board has; for the command line, the display and MAVLink |
 | `common/setup.h` | their defaults, how they are kept, and what takes the place of a value the board has not |
 | `common/cli_base.h`, `tx/cli.h`, `rx/rx_cli.h` | the command line: what both ends share, and the commands of each |
+| `common/setup_storage.h` | the setup in the flash, whole also when the power goes while it is written |
+| `common/safe_start.h` | a radio that hangs or crashes starts again, and with the serial defaults if that does not help |
 | `common/config.h` | what the link is set up to from the parameters |
 | `common/link_stats.h` | LQ, RSSI, bytes per second |
 | `common/event_log.h` | what happened lately, kept through a restart: what `log` prints |
@@ -53,6 +55,8 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `tx/display.h`, `tx/picture.h`, `common/hal/display_bus.h` | the display: its pages, the dots, the way to it |
 | `tx/wireless_module.h` | the WiFi or Bluetooth module on the second serial port |
 | `rx/dronecan_port.h` | the receiver's CAN port |
+| `rx/powerup.h` | STM32: short power-ups that start a bind |
+| `common/hal/timer.h`, `rx/rxclock.h`, `common/hal/esp-rxclock.h` | the millisecond tick, and the clock a receiver works by |
 
 `test/` has the tests that run on a computer; `test/test_link_cycle.cpp` runs both ends' sharing and acknowledgements
 against each other with frames lost at random, and `test/test_setup.cpp` puts anything at all into the parameters of

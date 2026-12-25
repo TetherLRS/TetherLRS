@@ -260,7 +260,7 @@ void link_update_1hz(void)
 void bind_update(void)
 {
     powerup.Do();
-    if (powerup.Task() == POWERUPCNT_TASK_BIND) bind.Start();
+    if (powerup.StartsBind()) bind.Start();
 
     switch (bind.Do()) {
     case BIND_TASK_START:

@@ -49,8 +49,7 @@
 #include "../modules/esp-lib/esp-uartf.h"
 #endif
 #endif
-#include "../common/hal/esp-timer.h"
-#include "../common/hal/esp-powerup.h"
+#include "../common/hal/timer.h"
 #include "../common/hal/esp-rxclock.h"
 
 #else
@@ -90,7 +89,6 @@
 #endif
 #include "../common/hal/timer.h"
 #include "../common/hal/stm32-uart.h"
-#include "powerup.h"
 #include "rxclock.h"
 
 #endif //#if defined ESP8266 || defined ESP32
@@ -105,13 +103,15 @@
 #include "../common/libs/fifo.h"
 #include "../common/tlrs_marker.h"
 
+#include "powerup.h"
+
 
 // what this image is, for the tool to read from a flash it reached through the ROM bootloader
 const char tlrs_marker[] = TLRS_MARKER("Rx");
 const char* volatile tlrs_marker_ref = tlrs_marker; // read at startup: the linker must keep the text
 
 tRxClock rxclock;
-tPowerupCounter powerup;
+tPowerup powerup;
 tCrypto crypto;
 
 
@@ -197,7 +197,6 @@ void init_hw(void)
     sx2.Init();
 
     setup_init();
-    powerup.Init();
 
     rxclock.Init(Config.frame_rate_ms, rxclock_shift_us()); // rxclock needs Config, so call after setup_init()
 
@@ -284,6 +283,7 @@ void main_loop(void)
 {
 INITCONTROLLER_ONCE
     safe_start_init();
+    powerup.Init(!safe_start_bad);
     event_log.Start();
     rx_update.Start();
     usb_port.InitOnce();

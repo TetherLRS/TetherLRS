@@ -28,7 +28,6 @@
 #define ESP32
 #define USE_SERIAL
 #define USE_COM
-#define SYSTICK_DELAY_MS(ms)  (ms)
 #define VERSION_STR
 #define DEVICE_NAME       "TEST"
 #define _Static_assert    static_assert // stdstm32.h is C

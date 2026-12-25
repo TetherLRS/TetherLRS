@@ -48,7 +48,7 @@ class tLEDs
 
     void Tick_ms(bool connected)
     {
-        DECc(blink, SYSTICK_DELAY_MS(is_in_bind ? 100 : 500));
+        DECc(blink, (is_in_bind ? 100 : 500));
 
         if (connected && !is_in_bind) {
             on = true;
@@ -82,7 +82,7 @@ class tLEDs
 
     void TickPassthrough_ms(void)
     {
-        DECc(blink, SYSTICK_DELAY_MS(100));
+        DECc(blink, 100);
 
 #ifdef DEVICE_HAS_SINGLE_LED
         if (!blink) { led_red_toggle(); }

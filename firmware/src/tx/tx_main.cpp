@@ -57,7 +57,7 @@
 #include "../modules/esp-lib/esp-uartf.h"
 #endif
 #endif
-#include "../common/hal/esp-timer.h"
+#include "../common/hal/timer.h"
 
 #else
 

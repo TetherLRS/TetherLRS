@@ -36,7 +36,6 @@ uint64_t micros64(void) { return now_us; }
 #define RX_DRONECAN_PREFERRED_NODE_ID  68
 #define RX_SERIAL_RXBUFSIZE  2048
 #define RX_SERIAL_TXBUFSIZE  1024
-#define SYSTICK_DELAY_MS(x)  (x)
 #define DECc(tick, period)  if (tick) { tick--; } else { tick = (period) - 1; }
 
 enum { RX_SERIAL_PORT_SERIAL = 0, RX_SERIAL_PORT_CAN, RX_SERIAL_PORT_CANFD };

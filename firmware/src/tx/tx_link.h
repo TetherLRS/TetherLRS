@@ -478,7 +478,7 @@ bool slot_take(uint8_t slot, uint8_t antenna, uint8_t rx_status)
 uint8_t slot_from_time(void)
 {
     if (Config.RxCount <= 1) return 0;
-    uint16_t elapsed_ms = SYSTICK_DELAY_MS(Config.frame_rate_ms) - cycle_tick; // 1 ms ticks
+    uint16_t elapsed_ms = Config.frame_rate_ms - cycle_tick; // 1 ms ticks
     if (elapsed_ms + Config.SlotPeriod_ms / 2 < Config.FirstReplyEnd_ms) return 0;
     uint16_t slot = (elapsed_ms + Config.SlotPeriod_ms / 2 - Config.FirstReplyEnd_ms) / Config.SlotPeriod_ms;
     return (slot < Config.RxCount) ? slot : Config.RxCount - 1;
