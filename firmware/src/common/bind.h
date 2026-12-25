@@ -22,6 +22,9 @@
 
 extern volatile uint32_t millis32(void);
 extern bool connected(void);
+#ifdef DEVICE_IS_TRANSMITTER
+extern bool connected_once;
+#endif
 #ifdef DEVICE_IS_RECEIVER
 extern void clock_reset(uint8_t antenna);
 extern uint32_t device_random(void);
@@ -103,7 +106,7 @@ class tBind
 #ifdef DEVICE_IS_TRANSMITTER
     void take_modes(uint16_t modes);
     uint8_t slot;
-    bool others; // receivers are there, which stay in the mode they have
+    bool others; // receivers were there, which stay in the mode they have
     bool modes_known; // the receiver told its
     bool key_turn; // the public half and the sealed key go by turns
     bool all_sent; // the receiver may have it all: a link that ends now is the end of the bind
@@ -167,7 +170,7 @@ uint8_t tBind::Do(void)
         wanted = false;
         in_bind = true;
 #ifdef DEVICE_IS_TRANSMITTER
-        others = (Config.RxCount > 1 && connected());
+        others = (Config.RxCount > 1 && connected_once); // also when they are not heard just now
         if (others) setup_reload(); // what is not stored would not get to them
 #endif
         return BIND_TASK_START;
