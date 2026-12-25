@@ -72,7 +72,7 @@ const META: Record<string, ParamMeta> = {
   },
   Relay: {
     label: 'Relay', experimental: true,
-    help: 'For two or more receivers that hear each other. Auto: when one of them loses the ground radio, behind a building or too far away, another one passes its data on, both ways; the ground radio picks which by the signal. The one that needs it gets about half of the data, a cycle later. While nobody does, the link works as without it. Connected receivers get this setting when it is saved, others with a bind.',
+    help: 'For two or more receivers that hear each other. Auto: when one of them loses the ground radio, behind a building or too far away, another one passes its data on, both ways; the ground radio picks which by the signal. The one that needs it gets about half of the data, a cycle later. While nobody does, the link works as without it. Not in the EU on 868 MHz, whose limits leave no time for it. Connected receivers get this setting when it is saved, others with a bind.',
   },
   'RF Band 2': {
     label: 'Second band', experimental: true,

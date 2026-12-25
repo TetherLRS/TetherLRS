@@ -258,6 +258,7 @@ class App {
     await this.link?.close();
     this.link = undefined;
     this.tx = undefined;
+    await this.queue; // a job of that radio may still be ending
     this.gone = '';
     this.clear();
     this.bench = { running: false };

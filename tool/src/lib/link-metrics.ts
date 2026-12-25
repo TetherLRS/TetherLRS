@@ -132,8 +132,13 @@ export function linkMetrics(all: History): Metric[] {
 export function metricRange(m: Metric): [number, number] {
   const all = m.series.flatMap((s) => s.values).filter((v): v is number => v !== undefined);
   if (!all.length) return [m.floor ?? 0, m.ceil ?? (m.floor ?? 0) + m.span];
-  let lo = Math.min(...all);
-  let hi = Math.max(...all);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of all) {
+    // not Math.min(...all): a long session has more values than a call takes
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+  }
   if (hi - lo < m.span) {
     const mid = (hi + lo) / 2;
     lo = mid - m.span / 2;
