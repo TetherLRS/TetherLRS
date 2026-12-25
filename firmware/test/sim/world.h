@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 #include "sim.h"
+#include "../telemetry.h"
 
 
 #define SIM_NODES       5 // a ground radio and four receivers
@@ -429,6 +430,9 @@ struct tFeed // a device that sends
     uint32_t burst; // bytes at once
     int64_t next;
     std::vector<int64_t> sent; // when each byte was
+    std::vector<uint8_t> own; // what it sends, over and over; else what data_byte() makes
+
+    uint8_t Byte(uint32_t n) const { return (own.empty()) ? data_byte(tag, n) : own[n % own.size()]; }
 
     void Until(int64_t t)
     {
@@ -438,7 +442,7 @@ struct tFeed // a device that sends
             tNode* node_ = &W.node[node];
             int64_t at = std::max(next, node_->in_free);
             for (uint32_t i = 0; i < burst; i++) {
-                node_->in.push_back({ at, baud, data_byte(tag, sent.size()) });
+                node_->in.push_back({ at, baud, Byte(sent.size()) });
                 sent.push_back(at);
                 at += 10000000000LL / baud;
             }
@@ -466,7 +470,7 @@ struct tTake // the device at the other end; counts from its making on
     void Do(void)
     {
         std::vector<tOutByte> in;
-        for (auto& out = W.node[node].out; pos < out.size(); pos++) if (out[pos].c >> 6 == from->tag) in.push_back(out[pos]);
+        for (auto& out = W.node[node].out; pos < out.size(); pos++) if (!from->own.empty() || out[pos].c >> 6 == from->tag) in.push_back(out[pos]);
 
         std::vector<int64_t> lates;
         uint32_t n = first + got + lost;
@@ -497,7 +501,7 @@ struct tTake // the device at the other end; counts from its making on
         for (auto late : lates) { late_sum += late; late_max = std::max(late_max, late); }
     }
 
-    uint8_t Byte(uint32_t n) { return data_byte(from->tag, n); }
+    uint8_t Byte(uint32_t n) { return from->Byte(n); }
 
     // all of it, in order; false for any difference
     bool Whole(const char* what)
@@ -508,6 +512,45 @@ struct tTake // the device at the other end; counts from its making on
         printf("  %-4s %s: %u of %u bytes, %.0f ms late, %.0f at most\n", (ok) ? "ok" : "BAD", what, got, sent,
                (got) ? late_sum / 1e6 / got : 0, late_max / 1e6);
         if (lost || spoiled) printf("       lost:%s; %u spoiled\n", gaps.c_str(), spoiled);
+        if (!ok) failures++;
+        return ok;
+    }
+};
+
+
+struct tTakeMessages // the same, for the modes that carry messages. What the radios themselves add does not count
+{
+    int node;
+    tFeed* from;
+    size_t pos, first;
+    uint32_t sent = 0, got = 0, bytes = 0;
+
+    tTakeMessages(int _node, tFeed* _from) : node(_node), from(_from), pos(W.node[_node].out.size()), first(_from->sent.size()) {}
+
+    void Do(void)
+    {
+        std::vector<uint8_t> in, out;
+        for (size_t n = first; n < from->sent.size(); n++) in.push_back(from->Byte(n));
+        for (; pos < W.node[node].out.size(); pos++) out.push_back(W.node[node].out[pos].c);
+        auto a = messages(in), b = messages(out);
+        sent = a.size();
+        size_t n = 0;
+        for (auto& m : b) {
+            size_t k = n;
+            while (k < a.size() && a[k] != m) k++;
+            if (k == a.size()) continue;
+            n = k + 1;
+            got++;
+            bytes += m.size();
+        }
+    }
+
+    // so many of 100 at least, whole and in order
+    bool Most(const char* what, int percent)
+    {
+        Do();
+        bool ok = (sent && got * 100 >= sent * percent);
+        printf("  %-4s %s: %u of %u messages, %u bytes\n", (ok) ? "ok" : "BAD", what, got, sent, bytes);
         if (!ok) failures++;
         return ok;
     }

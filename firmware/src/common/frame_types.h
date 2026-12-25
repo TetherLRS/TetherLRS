@@ -69,8 +69,9 @@ typedef struct
     uint32_t antenna : 1;
     uint32_t transmit_antenna : 1;
     uint32_t rssi_u7 : 7;
-    uint32_t : 14;
-    uint32_t : 8;
+    uint32_t : 5;
+    uint32_t packed : 1;
+    uint32_t : 16;
 }) tFrameStatus; // 5 bytes, what both ends' frames have in common
 
 
@@ -84,7 +85,8 @@ typedef struct
     uint32_t antenna : 1;
     uint32_t transmit_antenna : 1;
     uint32_t rssi_u7 : 7;
-    uint32_t LQ_serial_u6 : 6;
+    uint32_t LQ_serial_u5 : 5;
+    uint32_t packed : 1; // a frame with data: it is compressed; the others: this end can read that, see stream_link.h
     uint32_t hold : 1; // the serial port the answers' data goes to is full: no new data for now
     uint32_t cycle : 8; // what the frame says of its cycle's number, see tFhss
     uint32_t rx_silent : 1; // the receiver does not transmit (Tx Downlink off)
@@ -103,7 +105,8 @@ typedef struct
     uint32_t antenna : 1;
     uint32_t transmit_antenna : 1;
     uint32_t rssi_u7 : 7;
-    uint32_t LQ_serial_u6 : 6;
+    uint32_t LQ_serial_u5 : 5;
+    uint32_t packed : 1; // as the Tx's
     uint32_t LQ_link_u5 : 5; // the Rx's link LQ, what the world gets to see
     uint32_t hold : 1; // as the Tx's, for the data that comes down
     uint32_t missed : 2; // a bit per radio: nothing of the Tx came on its channel this cycle

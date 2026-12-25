@@ -700,6 +700,10 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "mode")) return Config.Mode;
     if (!strcmp(what, "band")) return Config.FrequencyBand;
     if (!strcmp(what, "scheme")) return Config.RadioScheme;
+#ifndef SIM_TX
+    if (!strcmp(what, "data_up")) return rx_link_data_up(); // what the autopilot's flow control goes by
+    if (!strcmp(what, "data_max")) return rx_link_data_max();
+#endif
     if (!strcmp(what, "serial_in")) return (uartb_rxwrite - uartb_rxread) & (UARTB_RXBUFSIZE - 1);
     if (!strcmp(what, "cycle_ms")) return Config.frame_rate_ms;
     if (!strcmp(what, "lq")) return stats.valid_frames_received.GetLQ();

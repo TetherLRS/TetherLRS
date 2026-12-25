@@ -313,7 +313,7 @@ int main(void)
     for (int lost_long : { 20, 90 }) { // of the frames with more than 40 bytes
         srand(13);
         static std::deque<uint8_t> in;
-        struct R { static void emit(uint8_t* const d, uint8_t n) { for (int i = 0; i < n; i++) in.push_back(d[i]); } };
+        struct R { static void emit(uint8_t* const d, uint8_t n, bool) { for (int i = 0; i < n; i++) in.push_back(d[i]); } };
         tLinkSender out; out.Init(); out.SetTries(ARQ_TRIES_FOREVER); out.SetCut(true);
         tArqReceiver rarq[2]; rarq[0].Init(); rarq[1].Init();
         tBondReorder order; order.Init(R::emit);
@@ -334,7 +334,7 @@ int main(void)
                 if (pend) out.Sent(l);
                 if (lost((pend && out.Len(l) > 40) ? lost_long : 20)) continue;
                 if (single != single_rx) { single_rx = single; if (!single) rarq[1] = rarq[0]; }
-                if (pend && rarq[l].Payload(out.arq[l].seq)) order.Accepted(l, out.arq[l].seq, out.Data(l), out.Len(l));
+                if (pend && rarq[l].Payload(out.arq[l].seq)) order.Accepted(l, out.arq[l].seq, out.Data(l), out.Len(l), false);
             }
             // an answer comes on each lane with that lane's ack, lane B's an old one until the lanes were heard again; as
             // one frame it has lane B's in the link header

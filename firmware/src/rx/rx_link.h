@@ -73,20 +73,23 @@ bool rx_lanes(void) { return Config.Bonded && !bond_single_rx; }
 // The serial side
 //-------------------------------------------------------
 
-tFifo<uint8_t, 512> loop_fifo; // Rx Test loopback: what came down waits here to go back up
+#define LOOP_FIFO_SIZE  512
+tFifo<uint8_t, LOOP_FIFO_SIZE> loop_fifo; // Rx Test loopback: what came down waits here to go back up
+tStreamLink stream;
 
 // the data a cycle carries, for the autopilot's flow control: up it is what the last answers had room for, on average,
 // and at most a whole cycle's when the other end has none
 uint16_t link_data_up_x8;
 
 
-uint16_t rx_link_data_up(void) { return link_data_up_x8 / 8; }
+uint16_t rx_link_data_up(void) { return stream.Worth(link_data_up_x8 / 8); }
 
 uint16_t rx_link_data_max(void) { return (share.Conf().cap - share.Conf().empty) * ((rx_lanes()) ? 2 : 1); }
 
 
-// what came down goes out of the serial port, or back up with the loopback test
-void rx_output(uint8_t* const data, uint8_t len)
+// the serial port, or with the loopback test the queue from its output to its input
+
+void rx_port_write(uint8_t* const data, uint16_t len)
 {
     if (Setup.Rx.Test == RX_TEST_LOOPBACK) {
         loop_fifo.PutBuf(data, len);
@@ -96,9 +99,50 @@ void rx_output(uint8_t* const data, uint8_t len)
 }
 
 
+uint16_t rx_port_room(void)
+{
+    return (Setup.Rx.Test == RX_TEST_LOOPBACK) ? LOOP_FIFO_SIZE - 1 - loop_fifo.Available() : sx_serial.unpacked_room();
+}
+
+
+uint16_t rx_port_read(uint8_t* const data, uint16_t len_max)
+{
+    if (Setup.Rx.Test == RX_TEST_LOOPBACK) {
+        sx_serial.discard();
+        return loop_fifo.GetBuf(data, len_max);
+    }
+    return sx_serial.getbuf(data, len_max);
+}
+
+
+// what came down
+void rx_output(uint8_t* const data, uint8_t len, bool packed)
+{
+    if (packed) {
+        stream.Put(data, len);
+    } else {
+        rx_port_write(data, len);
+        stats.bytes_received.Add(len);
+    }
+}
+
+
+bool rx_stream_wanted(void)
+{
+    return Config.RxCount <= 1 && !rx_silent && Setup.Rx.Downlink != RX_DOWNLINK_OFF;
+}
+
+
+bool link_packs(void) { return stream.On(); }
+
+
 // whether what comes down with the next cycle may find no room there. Only transparent data is worth waiting for
 void rx_hold_update(void)
 {
+    if (stream.Packed()) {
+        rx_hold = stream.Hold(rx_link_data_max());
+        return;
+    }
     if (Setup.Rx.Test == RX_TEST_LOOPBACK) {
         rx_hold = !loop_fifo.HasSpace(rx_link_data_max());
         return;
@@ -108,21 +152,18 @@ void rx_hold_update(void)
 }
 
 
-// the data to send up: from the serial port, or what came down with the loopback test
+// the data to send up
 uint8_t rx_read_payload(uint8_t* const payload, uint8_t len_max)
 {
-    if (Setup.Rx.Test == RX_TEST_LOOPBACK) {
-        sx_serial.discard();
-        return loop_fifo.GetBuf(payload, len_max);
-    }
-    return sx_serial.getbuf(payload, len_max);
+    return (stream.On()) ? stream.Read(payload, len_max) : rx_port_read(payload, len_max);
 }
 
 
 uint16_t rx_payload_waiting(void)
 {
     if (!connected() || tx_hold) return 0;
-    return (Setup.Rx.Test == RX_TEST_LOOPBACK) ? loop_fifo.Available() : sx_serial.queued();
+    uint16_t at_port = (Setup.Rx.Test == RX_TEST_LOOPBACK) ? loop_fifo.Available() : sx_serial.queued();
+    return (stream.On()) ? stream.Waiting(at_port) : at_port;
 }
 
 
@@ -236,6 +277,7 @@ bool receive_startup(tFrame* const frame, uint32_t* const cycle)
         Config.SessionRandom = crypto.SessionRandom(); // only for reporting
         link_task = LINK_TASK_RX_SEND_RX_SETUPDATA;
         sender.Drop(); // the Tx gave the link up, this end may not have: no STARTUP acks what is in flight, it would wait for ever
+        stream.Again();
         rx_keys = RX_KEYS_GOOD;
         return true;
     }
@@ -253,7 +295,7 @@ void set_transmit_status(tFrame* const frame, uint8_t antenna)
     frame->rx.transmit_antenna = antenna;
     frame->rx.rssi_u7 = rssi_u7_from_i8(stats.GetLastRssi());
     frame->rx.LQ_link_u5 = lq_to_bits(stats.GetLQ_link(), 5);
-    frame->rx.LQ_serial_u6 = lq_to_bits(stats.GetLQ_serial(), 6);
+    frame->rx.LQ_serial_u5 = lq_to_bits(stats.GetLQ_serial(), 5);
     frame->rx.hold = rx_hold;
     frame->rx.missed = radios_missed;
     frame->rx.power_code = rfpower.Code();
@@ -299,7 +341,8 @@ bool prepare_frame(uint8_t antenna)
     link_data_up_x8 += data_max * ((lanes) ? 2 : 1) - link_data_up_x8 / 8;
 
     // the Tx alone hears it, whatever the number of receivers
-    sender.SetTries(link_tries(Config.Mode, Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT, false, stats.FreshFrames()));
+    bool to_the_end = (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT || stream.On());
+    sender.SetTries(link_tries(Config.Mode, to_the_end, false, stats.FreshFrames()));
 
     if (sender.arq[LINK_LANE_A].acked) rx_update.Arrived(sender.Tag(LINK_LANE_A));
 
@@ -325,7 +368,7 @@ bool prepare_frame(uint8_t antenna)
             sender.LoadCmd(lanes, 1 + sizeof(status), status.state);
         } else
         if (connected()) {
-            if (!tx_hold && sender.Load(lanes, data_max, rx_read_payload)) {
+            if (!tx_hold && sender.Load(lanes, data_max, rx_read_payload, stream.On()) && !stream.On()) {
                 stats.bytes_transmitted.Add(sender.Len(LINK_LANE_A) + ((lanes) ? sender.Len(LINK_LANE_B) : 0));
             }
         } else
@@ -355,7 +398,7 @@ bool prepare_frame(uint8_t antenna)
         tFrame* frame = &outFrame[lane];
         set_transmit_status(frame, (lane == LINK_LANE_A) ? antenna : ANTENNA_2);
         frame->rx.queued = queued;
-        if (!frame_fill(frame, &sender, lane, rarq[lane].seq, data_room)) ok = false;
+        if (!frame_fill(frame, &sender, lane, rarq[lane].seq, data_room, stream.Takes())) ok = false;
     }
     return ok;
 }
@@ -431,7 +474,7 @@ void receive_frame(tFrame* const frame, uint8_t lane)
         stats.received_transmit_antenna = frame->tx.transmit_antenna;
         stats.received_rssi = rssi_i8_from_u7(frame->tx.rssi_u7);
     }
-    stats.received_LQ_serial = lq_from_bits(frame->tx.LQ_serial_u6, 6);
+    stats.received_LQ_serial = lq_from_bits(frame->tx.LQ_serial_u5, 5);
     tx_hold = frame->tx.hold;
     rx_silent = frame->tx.rx_silent;
 
@@ -457,6 +500,8 @@ void receive_frame(tFrame* const frame, uint8_t lane)
     }
     sender.Answer(lane, sender.arq[lane].Has(ack));
 
+    stream.Heard(frame->tx.kind == FRAME_KIND_DATA && frame->data_len, frame->tx.packed);
+
     bool is_cmd = (frame->tx.kind == FRAME_KIND_CMD);
     bool is_new = false;
     if (is_cmd || (frame->tx.kind == FRAME_KIND_DATA && connected())) {
@@ -479,11 +524,10 @@ void receive_frame(tFrame* const frame, uint8_t lane)
     if (!connected()) return;
     if (is_new) {
         if (Config.Bonded) {
-            bond.Accepted(lane, frame->tx.seq_no, frame_data(frame), frame->data_len);
+            bond.Accepted(lane, frame->tx.seq_no, frame_data(frame), frame->data_len, frame->tx.packed);
         } else {
-            rx_output(frame_data(frame), frame->data_len);
+            rx_output(frame_data(frame), frame->data_len, frame->tx.packed);
         }
-        stats.bytes_received.Add(frame->data_len);
     }
     if (is_new || frame->tx.kind == FRAME_KIND_EMPTY) serial_heard();
 }

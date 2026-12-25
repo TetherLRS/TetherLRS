@@ -15,12 +15,12 @@
 // TODO: share fixed buffers with mavlink interface
 
 
-#include "../common/protocols/msp_protocol.h"
-#include "../common/thirdparty/mspx.h"
+#include "../common/link_messages.h"
 
 
 extern volatile uint32_t millis32(void);
 extern bool connected_and_rx_setup_available(void);
+extern bool link_packs(void);
 extern bool serial_data_old(void);
 extern tSetup Setup;
 extern tGlobalConfig Config;
@@ -47,6 +47,7 @@ class tTxMsp
 
     // fields for link in -> parser -> serial out
     msp_status_t status_link_in;
+    bool link_in_plain;
     msp_message_t msp_msg_link_in;
     void parse_link_in_serial_out(char c);
 
@@ -67,6 +68,7 @@ void tTxMsp::Init(void)
     msp_init();
 
     status_link_in = {};
+    link_in_plain = false;
     status_ser_in = {};
     fifo_link_out.Init();
 }
@@ -98,7 +100,8 @@ void tTxMsp::parse_serial_in_link_out(void)
         while (ser->available()) {
             char c = ser->getc();
             if (msp_parse_to_msg(&msp_msg_ser_in, &status_ser_in, c)) {
-                uint16_t len = msp_msg_to_frame_bufX(_buf, &msp_msg_ser_in); // converting to mspX
+                uint16_t len = (link_packs()) ? msp_msg_to_frame_buf(_buf, &msp_msg_ser_in) :
+                                                msp_msg_to_frame_bufX(_buf, &msp_msg_ser_in); // converting to mspX
                 fifo_link_out.PutBuf(_buf, len);
             }
         }
@@ -109,7 +112,7 @@ void tTxMsp::parse_serial_in_link_out(void)
 void tTxMsp::parse_link_in_serial_out(char c)
 {
     // parse link in -> serial out
-    if (msp_parseX_to_msg(&msp_msg_link_in, &status_link_in, c)) { // converting from mspX
+    if (link_parse_msp_to_msg(&msp_msg_link_in, &status_link_in, &link_in_plain, c)) {
         bool send = true;
 
         if (msp_msg_link_in.type == MSP_TYPE_RESPONSE) {

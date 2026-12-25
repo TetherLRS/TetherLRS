@@ -18,11 +18,11 @@ static void check(const char* name, bool ok)
 }
 
 static std::string out;
-static void emit(uint8_t* const data, uint8_t len) { out.append((const char*)data, len); }
+static void emit(uint8_t* const data, uint8_t len, bool packed) { out.append((const char*)data, len); }
 
 static void accepted(tBondReorder& r, uint8_t lane, uint8_t seq, const char* text)
 {
-    r.Accepted(lane, seq, (uint8_t*)text, strlen(text));
+    r.Accepted(lane, seq, (uint8_t*)text, strlen(text), false);
 }
 
 int main(void)

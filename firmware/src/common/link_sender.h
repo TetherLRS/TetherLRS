@@ -59,7 +59,7 @@ class tLinkSender
   public:
     void Init(void)
     {
-        for (uint8_t l = 0; l < LINK_LANE_NUM; l++) { arq[l].Init(); kind[l] = FRAME_KIND_DATA; tag[l] = 0; len[l] = 0; }
+        for (uint8_t l = 0; l < LINK_LANE_NUM; l++) { arq[l].Init(); kind[l] = FRAME_KIND_DATA; packed[l] = false; tag[l] = 0; len[l] = 0; }
         b_left = false;
         b_answered = false;
         rest_len = 0;
@@ -155,8 +155,9 @@ class tLinkSender
         return arq[0].Free() && (!lanes || arq[LINK_LANE_B].Free() || (cmd && !len[LINK_LANE_B]));
     }
 
-    // data_max: what a new frame may carry; the old payload stays when there is no new data. True for a new one
-    bool Load(bool lanes, uint8_t data_max, tLinkFetch fetch, uint8_t _tag = 0)
+    // data_max: what a new frame may carry; the old payload stays when there is no new data. True for a new one.
+    // new_packed: the new data is compressed
+    bool Load(bool lanes, uint8_t data_max, tLinkFetch fetch, bool new_packed = false)
     {
         if (!Free(lanes)) return false;
         uint8_t room = data_max;
@@ -170,18 +171,21 @@ class tLinkSender
             if (left_len > room && left_len <= room_max && left_len <= room_now) return false; // the next cycle has the room
             len_a = (left_len < data_max) ? left_len : data_max;
             memcpy(data[LINK_LANE_A], data[LINK_LANE_B], left_len);
+            packed[LINK_LANE_A] = packed[LINK_LANE_B];
             rest_at = len_a;
             rest_len = left_len - len_a;
             b_left = false;
         } else {
             len_a = fetch(data[0], data_max);
             if (!len_a) return false;
+            packed[LINK_LANE_A] = new_packed;
         }
-        take(0, FRAME_KIND_DATA, _tag, len_a);
+        take(0, FRAME_KIND_DATA, 0, len_a);
         on_lanes = false;
         if (lanes) { // also when empty: the lanes keep one number
             uint8_t len_b = (older) ? 0 : fetch(data[LINK_LANE_B], data_max);
-            take(LINK_LANE_B, FRAME_KIND_DATA, _tag, len_b);
+            if (len_b) packed[LINK_LANE_B] = new_packed;
+            take(LINK_LANE_B, FRAME_KIND_DATA, 0, len_b);
             on_lanes = (len_b > 0);
         }
         return true;
@@ -210,6 +214,7 @@ class tLinkSender
     uint8_t* Data(uint8_t lane) { return data[lane]; }
     uint8_t Len(uint8_t lane) const { return len[lane]; }
     uint8_t Kind(uint8_t lane) const { return kind[lane]; }
+    bool Packed(uint8_t lane) const { return packed[lane]; }
     uint8_t Tag(uint8_t lane) const { return tag[lane]; } // the sender's own note: whom the payload is for
     bool Left(void) const { return b_left; }
     bool HasRest(void) const { return rest_len || b_left; } // of older data: it goes before a command, which would have its place
@@ -236,6 +241,7 @@ class tLinkSender
     }
 
     uint8_t kind[LINK_LANE_NUM];
+    bool packed[LINK_LANE_NUM];
     uint8_t tag[LINK_LANE_NUM];
     uint8_t len[LINK_LANE_NUM];
     uint8_t data[LINK_LANE_NUM][FRAME_DATA_MAX];

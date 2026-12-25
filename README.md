@@ -19,6 +19,9 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
 - **A speed for every distance**: Turbo+ (20 kB/s each way), Turbo (11), Fast+ (9.2), Fast (4.1), Medium (2.6),
   Long (1.5) and XLong (0.7), on LoRa, FSK and FLRC, with frequency hopping; 2.4 GHz, 915 MHz (US), 868 MHz, 866 MHz (India) and 433 MHz, on SX1280,
   SX127x and LR1121 radios.
+- **More telemetry than the speed says**: the radios learn what the messages of MAVLink and MSP look like and send only
+  what is new in them, about 2.5 times as much telemetry in the same time, by themselves in every serial mode. The
+  speeds above are for data that cannot be made smaller.
 - **The air goes to whoever has data**: the two directions share every cycle by themselves, nothing to set. With data
   one way only it gets up to twice the speed, with data both ways half each.
 - **Encryption** (off from the factory): what somebody records, forges or sends again is worth nothing, and the channels
@@ -36,8 +39,8 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
   speed gets most through, and cuts its frames shorter when they keep getting hit.
 - **A frequency plan of your own**: a custom region with a centre, a span, listen before talk and a power cap, with
   narrow modes for small slices of a band.
-- **MAVLink that fits the link**: mavlinkX compression, flow control through RADIO_STATUS, and optionally the
-  freshest copy of state messages first when the link falls behind.
+- **MAVLink that fits the link**: flow control through RADIO_STATUS, and optionally the freshest copy of state
+  messages first when the link falls behind.
 - **A ground radio that looks like a SiK radio**: `+++` and AT commands on the same serial port, NETID as bind phrase,
   so programs that know SiK work with it.
 - **Dynamic power** on both radios: each turns its power down while the link is strong and back up at once when it
@@ -105,7 +108,7 @@ Micro 1W.
    - PX4: `MAV_x_CONFIG` on that port, `SER_TELx_BAUD = 115200`.
 
    The link carries MAVLink, or any other data, as it is from the start. With an autopilot, set **Rx Ser Link Mode** to
-   `mavlinkX`: it compresses the messages and tells the autopilot how fast it may send.
+   `mavlinkX`: it tells the autopilot how fast it may send.
 5. Plug the ground radio into the computer and connect the ground station program (QGroundControl, Mission
    Planner, Kite, ...) to its serial port, at any of 57600, 115200 and 230400: the radio finds the program's speed from
    what it sends. QGroundControl connects by itself, as to a SiK radio. Tested with INAV and Kite.

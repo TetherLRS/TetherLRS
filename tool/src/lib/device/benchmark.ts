@@ -26,18 +26,31 @@ export interface BenchmarkResult extends BenchmarkProgress {
 export const RATES = [500, 1000, 2000, 4000, 8000];
 export const DURATIONS = [10, 30, 60];
 
-// the stream: 16 bit words counting up, little endian, so a gap and a shift both show
+// The stream: 16 bit words that count up, so a gap and a shift both show, but scrambled: the link compresses what it
+// can, and the test is to show what it carries of anything
+const scrambled = new Uint16Array(65536);
+const counted = new Uint16Array(65536); // the way back
+for (let n = 0; n < 65536; n++) {
+  let w = Math.imul(n, 0x9e3b) & 0xffff; // times an odd number, and folded: every word comes once
+  w ^= w >> 7;
+  w = Math.imul(w, 0x6a35) & 0xffff;
+  w ^= w >> 9;
+  scrambled[n] = w;
+  counted[w] = n;
+}
+
 export function words(from: number, count: number): Uint8Array {
   const b = new Uint8Array(count * 2);
   for (let i = 0; i < count; i++) {
-    const w = (from + i) & 0xffff;
+    const w = scrambled[(from + i) & 0xffff];
     b[2 * i] = w & 0xff;
     b[2 * i + 1] = w >> 8;
   }
   return b;
 }
 
-// follows the words coming back: ok, a gap (lost), or a byte out of place (error, then one byte on to realign)
+// follows the words coming back: ok, a gap (lost), or a byte out of place (error, then one byte on to realign). Two
+// words in a row make a gap: one alone may look like it by chance
 export class WordChecker {
   expected = 0;
   lost = 0;
@@ -47,12 +60,14 @@ export class WordChecker {
   feed(bytes: Uint8Array): void {
     this.pending.push(...bytes);
     while (this.pending.length >= 2) {
-      const w = this.pending[0] | (this.pending[1] << 8);
+      const w = counted[this.pending[0] | (this.pending[1] << 8)];
       const ahead = (w - this.expected) & 0xffff;
       if (ahead === 0) {
         this.expected = (this.expected + 1) & 0xffff;
         this.pending.splice(0, 2);
-      } else if (ahead < 2048) {
+      } else if (ahead < 2048 && this.pending.length < 4) {
+        return; // the next one tells
+      } else if (ahead < 2048 && counted[this.pending[2] | (this.pending[3] << 8)] === ((w + 1) & 0xffff)) {
         this.lost += ahead * 2;
         this.expected = (w + 1) & 0xffff;
         this.pending.splice(0, 2);

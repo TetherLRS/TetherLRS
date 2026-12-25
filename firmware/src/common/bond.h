@@ -27,45 +27,47 @@
 class tBondReorder
 {
   public:
-    void Init(void (*_emit)(uint8_t* const data, uint8_t len));
-    void Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, uint8_t len);
+    void Init(void (*_emit)(uint8_t* const data, uint8_t len, bool packed));
+    void Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, uint8_t len, bool packed);
     bool GiveUp(void);
     void Drop(void);
 
   private:
-    void (*emit)(uint8_t* const data, uint8_t len);
+    void (*emit)(uint8_t* const data, uint8_t len, bool packed);
     uint8_t out_seq_a; // the seq no of the last A put out
     bool out_a_valid;
     uint8_t hold[BOND_DATA_MAX];
     uint8_t hold_len;
     uint8_t hold_seq;
+    bool hold_packed;
     bool hold_valid;
 };
 
 
-void tBondReorder::Init(void (*_emit)(uint8_t* const data, uint8_t len))
+void tBondReorder::Init(void (*_emit)(uint8_t* const data, uint8_t len, bool packed))
 {
     emit = _emit;
     out_seq_a = 0;
     out_a_valid = false;
     hold_len = 0;
     hold_seq = 0;
+    hold_packed = false;
     hold_valid = false;
 }
 
 
-void tBondReorder::Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, uint8_t len)
+void tBondReorder::Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, uint8_t len, bool packed)
 {
     if (lane == BOND_LANE_A) {
         if (hold_valid && hold_seq != seq_no) { // a B whose A never came: out before this newer A
-            emit(hold, hold_len);
+            emit(hold, hold_len, hold_packed);
             hold_valid = false;
         }
-        emit(data, len);
+        emit(data, len, packed);
         out_seq_a = seq_no;
         out_a_valid = true;
         if (hold_valid && hold_seq == seq_no) { // B was waiting for this A
-            emit(hold, hold_len);
+            emit(hold, hold_len, hold_packed);
             hold_valid = false;
         }
         return;
@@ -73,14 +75,15 @@ void tBondReorder::Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, u
 
     // lane B
     if (out_a_valid && out_seq_a == seq_no) { // its A is out already
-        emit(data, len);
+        emit(data, len, packed);
         return;
     }
-    if (hold_valid && hold_seq != seq_no) emit(hold, hold_len); // an older B still waiting: its A is lost, out in order
+    if (hold_valid && hold_seq != seq_no) emit(hold, hold_len, hold_packed); // an older B still waiting: its A is lost, out in order
     if (len > sizeof(hold)) len = sizeof(hold);
     memcpy(hold, data, len);
     hold_len = len;
     hold_seq = seq_no;
+    hold_packed = packed;
     hold_valid = true;
 }
 
@@ -98,7 +101,7 @@ bool tBondReorder::GiveUp(void)
 // the link is gone: the numbers of the next one are its own, a lane B payload would go by an old A's
 void tBondReorder::Drop(void)
 {
-    if (hold_valid) emit(hold, hold_len);
+    if (hold_valid) emit(hold, hold_len, hold_packed);
     hold_valid = false;
     out_a_valid = false;
 }

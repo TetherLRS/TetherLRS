@@ -100,6 +100,7 @@
 #include "../common/arq.h"
 #include "../common/bond.h"
 #include "../common/crypto.h"
+#include "../common/stream_link.h"
 #include "../common/libs/fifo.h"
 #include "../common/tlrs_marker.h"
 
@@ -352,6 +353,7 @@ INITCONTROLLER_END
     if (!rxcli.Active()) {
         mavlink.Do();
         msp.Do();
+        stream.Do();
     }
     dronecan.Do();
     rx_update.Do(link_state == LINK_STATE_TRANSMIT_WAIT || !connected());

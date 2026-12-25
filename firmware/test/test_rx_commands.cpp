@@ -39,6 +39,7 @@ bool connected(void) { return is_connected; }
 bool serial_data_old(void) { return !is_connected; }
 uint16_t rx_link_data_up(void) { return 0; }
 uint16_t rx_link_data_max(void) { return 0; }
+bool link_packs(void) { return false; }
 tSetup Setup;
 tGlobalConfig Config;
 #include "../src/common/link_stats.h"

@@ -69,7 +69,7 @@ const META: Record<string, ParamMeta> = {
   'Rx Diversity': { label: 'Antennas' },
   'Rx Ser Port': { label: 'Serial port' },
   'Rx Ser Baudrate': { label: 'Serial baud rate', help: 'Towards the flight controller. 115200 carries every speed.' },
-  'Rx Ser Link Mode': { label: 'Serial protocol', help: 'Transparent passes any data. MAVLink modes add flow control towards the autopilot; mavlinkX also compresses.' },
+  'Rx Ser Link Mode': { label: 'Serial protocol', help: 'Transparent passes any data. The MAVLink modes tell the autopilot how fast it may send. All of them compress; with several receivers only mavlinkX and mspX do.' },
   'Rx Mav System ID': { label: 'MAVLink system ID' },
   'Rx Snd RadioStat': { label: 'RADIO_STATUS to the autopilot', help: 'What the autopilot slows its telemetry by when the link is full, in the MAVLink modes. Auto uses the way of the autopilot it hears: PX4 has its own, every other gets ArduPilot\'s. Off sends none.' },
   'Radio Scheme': {

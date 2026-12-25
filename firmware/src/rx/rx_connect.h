@@ -90,6 +90,7 @@ void link_init(void)
     rx_silent = false;
     tx_hold = rx_hold = false;
     port_hold.Init();
+    stream.Init(rx_port_read, rx_port_write, rx_port_room);
     rx_keys = RX_KEYS_UNPROVEN;
     bond.Init(rx_output);
     cycle_clear();
@@ -299,6 +300,9 @@ void link_cycle(void)
         rarq[LINK_LANE_B] = rarq[LINK_LANE_A];
         bond.Drop();
     }
+    stream.Cycle(connected() && !bind.IsInBind(), rx_stream_wanted(), rx_link_data_max(), Config.frame_rate_ms);
+    stats.bytes_transmitted.Add(stream.Sent());
+    stats.bytes_received.Add(stream.Received());
 
     DECc(tick_1hz_cycles, Config.frame_rate_hz);
     if (!tick_1hz_cycles) link_update_1hz();

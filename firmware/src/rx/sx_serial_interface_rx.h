@@ -72,6 +72,15 @@ class tRxSxSerial : public tSerialBase
 
     uint16_t tx_room(void) override { return serial->tx_room(); }
 
+    // for data that came compressed, it can wait for the port to take a message whole
+    uint16_t unpacked_room(void)
+    {
+        uint16_t room = serial->tx_room();
+        if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) return room;
+        bool is_mavlink = SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode);
+        return (link_message_fits(room, (is_mavlink) ? LINK_MAVLINK_LEN_MAX : MSP_FRAME_LEN_MAX)) ? UINT16_MAX : 0;
+    }
+
     void flush(void) override
     {
         mavlink.flush(); // we don't distinguish here, can't harm to always flush MAVLink handler

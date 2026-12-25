@@ -139,7 +139,11 @@
 
 
 #define TX_SERIAL_BAUDRATE              115200 // will be overwritten by setup
-#define TX_SERIAL_TXBUFSIZE             512
+#ifdef STM32F1 // the RAM is short
+  #define TX_SERIAL_TXBUFSIZE           512
+#else
+  #define TX_SERIAL_TXBUFSIZE           1024 // the longest MSP message has to fit, see putmsg()
+#endif
 #define TX_SERIAL_RXBUFSIZE             2048 // MissionPlanner is really rude
 
 #define RX_SERIAL_BAUDRATE              57600 // will be overwritten by setup
@@ -147,7 +151,7 @@
 #define RX_SERIAL_RXBUFSIZE             2048 // ArduPilot also can be rude
 
 #define TX_COM_BAUDRATE                 115200
-#define TX_COM_TXBUFSIZE                512 // 2048 // cli needs more than 1024   since 4.2.2025 we have cli chunks
+#define TX_COM_TXBUFSIZE                1024 // the same
 #define TX_COM_TXBUFSIZE_SMALL          256 // 512 // we don't have enough RAM
 #define TX_COM_TXBUFSIZE_LARGE          2048 // we have plenty and can easily afford
 #define TX_COM_RXBUFSIZE                512

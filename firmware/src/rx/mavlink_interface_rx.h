@@ -12,8 +12,7 @@
 #pragma once
 
 
-#include "../common/mavlink/fmav_extension.h"
-#include "../common/thirdparty/mavlinkx.h"
+#include "../common/link_messages.h"
 #include "../common/libs/fifo.h"
 #if defined ESP8266 || defined ESP32 // it takes about 3 KB of RAM, which STM32 receivers may not have
   #define USE_MAVLINK_COALESCE
@@ -29,6 +28,7 @@ extern tGlobalConfig Config;
 extern tStats stats;
 extern uint16_t rx_link_data_up(void);
 extern uint16_t rx_link_data_max(void);
+extern bool link_packs(void);
 
 
 //-------------------------------------------------------
@@ -110,6 +110,7 @@ class tRxMavlink
 
     // fields for link in -> parser -> serial out
     fmav_status_t status_link_in;
+    bool link_in_plain;
     uint8_t buf_link_in[MAVLINK_BUF_SIZE]; // buffer for link in parser
     fmav_status_t status_serial_out; // not needed, status_link_in could be used, but clearer so
     fmav_message_t msg_serial_out; // could be avoided by more efficient coding, is used only momentarily/locally
@@ -180,6 +181,7 @@ void tRxMavlink::Init(void)
     fmav_init();
 
     status_link_in = {};
+    link_in_plain = false;
     status_serial_out = {};
 
     fmavX_init();
@@ -322,7 +324,7 @@ fmav_result_t result;
                 fmav_frame_buf_to_msg(&msg_link_out, &result, buf_serial_in); // requires RESULT_OK
 
                 uint16_t len;
-                if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X) {
+                if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X && !link_packs()) {
                     len = fmavX_msg_to_frame_bufX(_buf, &msg_link_out); // X frame now in _buf
                 } else {
                     len = fmav_msg_to_frame_buf(_buf, &msg_link_out);
@@ -346,7 +348,7 @@ fmav_result_t result;
 
     // parse link in -> serial out
     if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X) {
-        fmavX_parse_and_checkX_to_frame_buf(&result, buf_link_in, &status_link_in, c);
+        link_parse_mavlink_to_frame_buf(&result, buf_link_in, &status_link_in, &link_in_plain, c);
     } else {
         fmav_parse_and_check_to_frame_buf(&result, buf_link_in, &status_link_in, c);
     }

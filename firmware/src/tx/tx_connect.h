@@ -61,6 +61,7 @@ void link_init(void)
     status_slot = 0;
     acked_slots = 0;
     port_hold.Init();
+    stream.Init(tx_port_read, tx_port_write, tx_port_room);
 
     for (uint8_t s = 0; s < RX_SLOT_NUM; s++) {
         slot_init(s);
@@ -344,6 +345,9 @@ void link_cycle(void)
     lq_serial_counted = 0;
 
     if (serial_data_old()) sx_serial.discard();
+    stream.Cycle(connected() && !bind.IsInBind(), tx_stream_wanted(), tx_link_data_max(), Config.frame_rate_ms);
+    stats.bytes_transmitted.Add(stream.Sent());
+    stats.bytes_received.Add(stream.Received());
 
     link_task_update();
     power_update();

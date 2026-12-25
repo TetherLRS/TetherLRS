@@ -15,12 +15,12 @@
 
 
 #include "../common/libs/fifo.h"
-#include "../common/protocols/msp_protocol.h"
-#include "../common/thirdparty/mspx.h"
+#include "../common/link_messages.h"
 
 
 extern volatile uint32_t millis32(void);
 extern bool connected(void);
+extern bool link_packs(void);
 extern bool serial_data_old(void);
 extern tSetup Setup;
 extern tGlobalConfig Config;
@@ -50,6 +50,7 @@ class tRxMsp
 
     // fields for link in -> parser -> serial out
     msp_status_t status_link_in;
+    bool link_in_plain;
     msp_message_t msp_msg_link_in;
     void parse_link_in_serial_out(char c);
 
@@ -120,6 +121,7 @@ void tRxMsp::Init(void)
     msp_init();
 
     status_link_in = {};
+    link_in_plain = false;
     status_ser_in = {};
     fifo_link_out.Init();
 
@@ -232,7 +234,7 @@ void tRxMsp::parse_serial_in_link_out(void)
                                 flight_mode_flags |= ((uint32_t)1 << n);
                             }
                         }
-                        uint16_t len = msp_generate_v2_frame_bufX(
+                        uint16_t len = ((link_packs()) ? msp_generate_v2_frame_buf : msp_generate_v2_frame_bufX)(
                             _buf,
                             MSP_TYPE_RESPONSE,
                             MSP_FLAG_SOURCE_ID_RC_LINK,
@@ -303,7 +305,8 @@ void tRxMsp::parse_serial_in_link_out(void)
                 }
 
                 if (send) {
-                    uint16_t len = msp_msg_to_frame_bufX(_buf, &msp_msg_ser_in); // converting to mspX
+                    uint16_t len = (link_packs()) ? msp_msg_to_frame_buf(_buf, &msp_msg_ser_in) :
+                                                    msp_msg_to_frame_bufX(_buf, &msp_msg_ser_in); // converting to mspX
                     fifo_link_out.PutBuf(_buf, len);
                 }
 
@@ -317,7 +320,7 @@ void tRxMsp::parse_serial_in_link_out(void)
 void tRxMsp::parse_link_in_serial_out(char c)
 {
     // parse link in -> serial out
-    if (msp_parseX_to_msg(&msp_msg_link_in, &status_link_in, c)) { // converting from mspX
+    if (link_parse_msp_to_msg(&msp_msg_link_in, &status_link_in, &link_in_plain, c)) {
         uint16_t len = msp_msg_to_frame_buf(_buf, &msp_msg_link_in);
         serial->putmsg(_buf, len);
 

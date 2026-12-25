@@ -11,7 +11,7 @@ mkdir -p "$OUT/tx" "$OUT/rx"
 JOBS=${SIM_JOBS:-$(( ($(nproc) + 1) / 2 ))}
 SRC=../../src
 export OUT
-export FLAGS="-O1 -g1 -fPIC -fno-gnu-unique -fvisibility=hidden -w -Ifake -D ESP32 -D RX_ELRS_GENERIC_2400_TD_PA_ESP32"
+export FLAGS="-O1 -g1 -fPIC -fno-gnu-unique -fvisibility=hidden -funsigned-char -w -Ifake -D ESP32 -D RX_ELRS_GENERIC_2400_TD_PA_ESP32"
 
 obj() { # tx or rx, source
     case $1 in tx) flags="$FLAGS -D TLRS_RX_AS_TX -D SIM_TX";; *) flags=$FLAGS;; esac

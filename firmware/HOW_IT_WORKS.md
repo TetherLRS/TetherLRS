@@ -30,6 +30,9 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `common/frames.h`, `common/frame_types.h` | what is in a frame, and where |
 | `common/link_sender.h`, `common/arq.h` | what goes next, and until when it is sent again |
 | `common/share.h` | who gets how much of a cycle |
+| `common/stream_link.h`, `common/stream_coder.h`, `common/stream_model.h` | compression: beside the link, the coder, its guess of the next byte |
+| `common/link_messages.h` | the messages of the MAVLink and MSP modes, in two formats |
+| `common/port_hold.h` | a serial port slower than the link |
 | `common/crypto.h` | the keys and the sealing of a frame |
 | `common/modes.h` | the modes: their cycle, and their radio setting and sensitivity on each band |
 | `common/hardware.h` | what a board runs: its radios, bands and modes, and the options its settings have |
@@ -81,7 +84,8 @@ With several receivers the cycle grows by a slot for each one beyond the first, 
 The status has the payload's number, the ack, the signal at the sender's end, and for the Tx a byte of the cycle's
 number, for the receiver how much it has left to send. The length byte is only in *Long 7x*, whose frames are all equally
 long; the rest of the cycle's number only with several receivers and Privacy; the link header only with several receivers
-or bonded radios; the MAC depends on Privacy. A frame is as long as its data.
+or bonded radios; the MAC depends on Privacy. A frame is as long as its data. A bit of the status says that the data is
+compressed, or in a frame without any that the sender could read it.
 
 ## Who gets the air
 
@@ -96,10 +100,35 @@ the EU below 1 GHz.
 ## Nothing twice, nothing missing
 
 Each payload has a number from 0 to 7. It goes out again in every cycle until the other end's ack names it. In transparent
-mode it goes until it arrives or the link is lost; where several receivers or two lanes wait for one another it is given
-up after 9 times. MAVLink and MSP get old, so theirs are given up after 2 to 4.
+mode it goes until it arrives or the link is lost, as in every mode when it is compressed; where several receivers wait for
+one another it is given up after 9 times. MAVLink and MSP get old, so theirs, not compressed, are given up after 2 to 4.
 
 A frame with no data has no number and is not sent again.
+
+## Compression
+
+With one receiver, and data both ways allowed, what goes over the air is compressed in every serial mode. Of real
+telemetry 35 to 41 % is left, of what a ground station sends 5 to 11 %; data that has nothing to guess, such as encrypted
+or already compressed data, stays as long as it was.
+
+Both ends keep the same guess of the next byte (`common/stream_model.h`): what stood at this place of the last message of
+this kind, for the messages of MAVLink and MSP, whose headers, lengths and checksums it knows; what followed the last two
+bytes for anything else. The coder (`common/stream_coder.h`) spends the fewer bits the better the guess was, a fraction of
+one when it is sure. The guess learns from every byte, so both ends have to see the same bytes: compressed payloads go until
+they arrive, in every mode. A check byte every 1024 bytes tells an end that has lost step, which asks for a start, as does an
+end that was switched on again.
+
+Nothing is agreed on. An end sends its data as it is until a frame of the other one says that it can read compressed data, so
+boards without the 14 kB of RAM it takes work with the others. The coder runs in the main loop's spare time, 40 us at a
+time (`common/stream_link.h`): an ESP32-C3 needs about 2 us per byte, 5 % of its time for a full port at 230400. It keeps
+only two cycles' data ahead, since what waits before it can still be replaced by a newer message.
+
+In the MAVLink and MSP modes the messages go in their usual form when the stream is compressed, which leaves less of them than of
+the short forms mavlinkX and mspX; those stay for several receivers and for boards that do not compress
+(`common/link_messages.h`). The autopilot's flow control counts with what the link has carried lately, not with its bytes.
+
+`test/test_stream_coder.cpp` has the coder on telemetry, on noise and on broken frames, the simulation's `compressed` and
+`messages...` the whole of it.
 
 ## Keys
 
@@ -292,4 +321,5 @@ never waits, since a main loop that waits misses its frames.
 A port can be slower than the link, on either end. In transparent mode each frame says whether the port's queue has room for
 what the next cycle may bring (`common/port_hold.h`); if not, the other end keeps its new data in its own queue, and
 goes on with what is under way, commands included. A burst as long as both queues together arrives whole. When a port
-takes nothing for half a second nobody reads it, and nothing waits for it. The MAVLink modes have RADIO_STATUS for this.
+takes nothing for half a second nobody reads it, and nothing waits for it. The MAVLink and MSP modes do the same while the
+data is compressed, a message at a time; else they have RADIO_STATUS for this.

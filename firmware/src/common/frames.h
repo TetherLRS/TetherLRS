@@ -196,16 +196,18 @@ uint8_t frame_open(tFrame* const frame, uint32_t cycle, uint8_t slot, uint8_t la
 
 // what a lane sends now: its payload, when it has one that fits, else an empty frame; the rest of the status and the
 // link header are in place. The number of tries counts here
-bool frame_fill(tFrame* const frame, tLinkSender* const sender, uint8_t lane, uint8_t ack, uint8_t data_room)
+bool frame_fill(tFrame* const frame, tLinkSender* const sender, uint8_t lane, uint8_t ack, uint8_t data_room, bool takes_packed)
 {
     uint8_t len = 0;
     frame->status.ack = ack;
     frame->status.kind = FRAME_KIND_EMPTY;
+    frame->status.packed = takes_packed;
     if (sender->Pending(lane) && sender->Fits(lane, data_room)) {
         len = sender->Len(lane);
         memcpy(frame_data(frame), sender->Data(lane), len);
         frame->status.seq_no = sender->arq[lane].seq;
         frame->status.kind = sender->Kind(lane);
+        if (frame->status.kind == FRAME_KIND_DATA && len) frame->status.packed = sender->Packed(lane);
         sender->Sent(lane);
     }
     return frame_close(frame, lane, len);

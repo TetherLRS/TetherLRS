@@ -32,6 +32,11 @@ class tTxSxSerial : public tSerialBase
     void flush(void) override;
     void discard(void);
 
+    // for data that came compressed, it can wait: it goes to the port also when there is no link any more, but a message has to
+    // go through the parser, and the port take it whole
+    void put_unpacked(uint8_t* const buf, uint16_t len);
+    uint16_t unpacked_room(void);
+
   private:
     tSerialBase* ser;
 };
@@ -73,6 +78,23 @@ void tTxSxSerial::putbuf_from(uint8_t slot, uint8_t* const buf, uint16_t len)
         return;
     }
     ser->putmsg(buf, len);
+}
+
+
+void tTxSxSerial::put_unpacked(uint8_t* const buf, uint16_t len)
+{
+    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) ser->putmsg(buf, len); else putbuf(buf, len);
+}
+
+
+uint16_t tTxSxSerial::unpacked_room(void)
+{
+    uint16_t room = ser->tx_room();
+    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) return room;
+    if (!serial_link_up()) return UINT16_MAX;
+    bool is_mavlink = SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode);
+    if (!link_message_fits(room, (is_mavlink) ? LINK_MAVLINK_LEN_MAX : MSP_FRAME_LEN_MAX)) return 0;
+    return (is_mavlink && mavlink.put_waiting()) ? 0 : UINT16_MAX; // the parser first, it holds a cycle's data
 }
 
 

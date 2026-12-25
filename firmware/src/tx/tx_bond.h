@@ -22,9 +22,21 @@ uint16_t lane_lost_cycles[2]; // in a row without a frame, or with a payload not
 tStatsLQ ant_lq[2]; // valid frames by antenna: a lane's health, also when one frame goes out on both
 tStatsLQ lane_ack_lq[2]; // with lanes, cycles whose payload the receiver acked: the way there too, which ant_lq misses
 tBondReorder bond; // the receiver's lanes, put out in order
+tStreamLink stream;
 
 
-void bond_emit(uint8_t* const data, uint8_t len) { sx_serial.putbuf(data, len); }
+// a receiver's data
+void tx_output(uint8_t slot, uint8_t* const data, uint8_t len, bool packed)
+{
+    if (packed) {
+        stream.Put(data, len);
+    } else {
+        sx_serial.putbuf_from(slot, data, len);
+        stats.bytes_received.Add(len);
+    }
+}
+
+void bond_emit(uint8_t* const data, uint8_t len, bool packed) { tx_output(0, data, len, packed); }
 
 
 bool tx_lanes(void) { return Config.Bonded && !bond_single; }

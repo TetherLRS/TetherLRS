@@ -12,8 +12,7 @@
 #pragma once
 
 
-#include "../common/mavlink/fmav_extension.h"
-#include "../common/thirdparty/mavlinkx.h"
+#include "../common/link_messages.h"
 #include "../common/libs/fifo.h"
 #define FASTMAVLINK_ROUTER_LINKS_MAX  4
 #define FASTMAVLINK_ROUTER_COMPONENTS_MAX  12
@@ -29,6 +28,7 @@ extern bool connected_and_rx_setup_available(void);
 #endif
 extern bool serial_link_up(void);
 extern bool serial_data_old(void);
+extern bool link_packs(void);
 extern bool link_task_free(void);
 extern uint8_t tx_rx_selected(void);
 extern tSetup Setup;
@@ -54,6 +54,7 @@ class tTxMavlink
 
     void putbuf(uint8_t slot, uint8_t* const buf, uint16_t len);
     uint16_t getbuf(uint8_t* const buf, uint16_t len_max) { return fifo_link_out.GetBuf(buf, len_max); }
+    uint16_t put_waiting(void) { return fifo_link_in.Available(); } // of putbuf(), for the serial port
     void flush(void);
 
   private:
@@ -72,6 +73,8 @@ class tTxMavlink
     // fields for link in -> parser -> serial out: a parser per receiver, their streams are not one; the fifo holds what
     // a cycle brings, each payload behind its slot and length
     fmav_status_t status_link_in[RX_SLOT_NUM]; // status for link in parser
+    bool link_in_plain[RX_SLOT_NUM];
+    fmavx_status_t statusX_link_in[RX_SLOT_NUM]; // mavlinkX has but one, it is put aside for the next receiver's payload
     uint8_t buf_link_in[RX_SLOT_NUM][MAVLINK_BUF_SIZE]; // buffer for link in parser
     fmav_status_t status_serial_out; // status for serial out (ser and ser2) messages
     tFifo<char,512> fifo_link_in; // a payload of each of four receivers, two of bonded lanes
@@ -144,7 +147,8 @@ void tTxMavlink::Init(void)
 
     fmav_init();
 
-    for (uint8_t s = 0; s < RX_SLOT_NUM; s++) status_link_in[s] = {};
+    for (uint8_t s = 0; s < RX_SLOT_NUM; s++) { status_link_in[s] = {}; link_in_plain[s] = false; statusX_link_in[s] = {}; }
+    link_in_slot = 0;
     fifo_link_in.Init();
     link_in_left = 0;
     status_serial_out = {};
@@ -331,7 +335,12 @@ fmav_result_t result;
 
     while (link_in_left || fifo_link_in.Available()) {
         if (!link_in_left) { // the next payload's slot and length
-            link_in_slot = fifo_link_in.Get();
+            uint8_t slot = fifo_link_in.Get();
+            if (slot != link_in_slot) {
+                statusX_link_in[link_in_slot] = fmavx_status;
+                fmavx_status = statusX_link_in[slot];
+                link_in_slot = slot;
+            }
             link_in_left = fifo_link_in.Get();
             continue;
         }
@@ -342,7 +351,7 @@ fmav_result_t result;
 
         // parse link in -> serial out
         if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X) {
-            fmavX_parse_and_checkX_to_frame_buf(&result, buf_link_in, &status_link_in[slot], c);
+            link_parse_mavlink_to_frame_buf(&result, buf_link_in, &status_link_in[slot], &link_in_plain[slot], c);
         } else {
             fmav_parse_and_check_to_frame_buf(&result, buf_link_in, &status_link_in[slot], c);
         }
@@ -385,7 +394,7 @@ if (!do_router()) {
 void tTxMavlink::send_msg_fifo_link_out(fmav_message_t* const msg)
 {
     uint16_t len;
-    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X) {
+    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X && !link_packs()) {
         len = fmavX_msg_to_frame_bufX(_buf, msg);
     } else {
         len = fmav_msg_to_frame_buf(_buf, msg);

@@ -1217,6 +1217,117 @@ template <int SLOW> static void s_slow_port(void)
 }
 
 
+// telemetry gets compressed: more than twice what the link carries of anything else goes through, whole
+template <int BONDED> static void s_compressed(void)
+{
+    world_init(1, 101 + BONDED);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Long" }, { "Radio Scheme", (BONDED) ? "dual bonded" : "single" } });
+    int up, down;
+    data_most(10, &up, &down);
+    std::vector<uint8_t> telemetry_down = telemetry(0, 200000), telemetry_up = telemetry(1, 50000);
+    struct { float loss; float times; const char* what; } c[] = {
+        { 0, 2.4f, "telemetry, 2.4 times as much" }, { 0.2f, 1.2f, "one of 5 frames lost, 1.2 times as much" } };
+    for (auto& k : c) {
+        set_loss(k.loss);
+        tFeed gcs = { 0, 0, 115200, (uint32_t)(up * k.times), 40 };
+        tFeed fc = { 1, 1, 115200, (uint32_t)(down * k.times), 60 };
+        gcs.own = telemetry_up;
+        fc.own = telemetry_down;
+        tTake at_fc(1, &gcs), at_gcs(0, &fc);
+        feeds = { &gcs, &fc };
+        run_ms(30000);
+        gcs.bytes_per_s = fc.bytes_per_s = 0;
+        run_ms(3000);
+        feeds.clear();
+        printf("       at most %d bytes/s each way of other data; %s\n", down, k.what);
+        at_fc.Whole("from ground");
+        at_gcs.Whole("to ground");
+    }
+    set_loss(0);
+
+    // one end starts again, the other goes on: what comes after is whole
+    for (int n = 1; n >= 0; n--) {
+        tFeed gcs = { 0, 0, 115200, 500, 40 }, fc = { 1, 1, 115200, 1500, 60 };
+        gcs.own = telemetry_up;
+        fc.own = telemetry_down;
+        feeds = { &gcs, &fc };
+        run_ms(5000);
+        power_off(n);
+        run_ms(300);
+        power_on(n);
+        check_ms(run_until_true(10000, all_up), 10000, (n) ? "the receiver starts again" : "the ground radio starts again");
+        gcs.bytes_per_s = fc.bytes_per_s = 0;
+        run_ms(3000);
+        feeds.clear();
+        tFeed gcs2 = { 0, 0, 115200, 500, 40 }, fc2 = { 1, 1, 115200, 1500, 60 };
+        gcs2.own = telemetry_up;
+        fc2.own = telemetry_down;
+        tTake at_fc(1, &gcs2), at_gcs(0, &fc2);
+        feeds = { &gcs2, &fc2 };
+        run_ms(8000);
+        gcs2.bytes_per_s = fc2.bytes_per_s = 0;
+        run_ms(2000);
+        feeds.clear();
+        at_fc.Whole("from ground");
+        at_gcs.Whole("to ground");
+    }
+}
+
+
+// so do the messages of the MAVLink and MSP modes, but where several receivers send
+template <int MODE> static void s_messages(void)
+{
+    const char* modes[] = { "transparent", "mavlink", "mavlinkX", "mspX" };
+    int kind = (MODE == 3) ? 3 : 0;
+    std::vector<uint8_t> telemetry_down = telemetry(kind, 200000), telemetry_up = telemetry(kind, 50000);
+    struct { float loss; int up, down; } c[] = { { 0, 1000, 3300 }, { 0.2f, 500, 1600 } };
+    for (auto& k : c) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 110 + MODE);
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Long" }, { "Radio Scheme", "single" } }, { { "Rx Ser Link Mode", modes[MODE] } });
+        set_loss(k.loss);
+        tFeed gcs = { 0, 0, 115200, (uint32_t)k.up, 40 }, fc = { 1, 1, 115200, (uint32_t)k.down, 60 };
+        gcs.own = telemetry_up;
+        fc.own = telemetry_down;
+        tTakeMessages at_fc(1, &gcs), at_gcs(0, &fc);
+        feeds = { &gcs, &fc };
+        run_ms(20000);
+        int data_up = get(1, "data_up"), data_max = get(1, "data_max");
+        gcs.bytes_per_s = fc.bytes_per_s = 0;
+        run_ms(3000);
+        feeds.clear();
+        printf("       a frame has room for %d bytes, the autopilot is told of %d\n", data_max, data_up);
+        check(data_up > 2 * data_max, "it can send more");
+        printf("       %s, %.0f %% of the frames lost, %d and %d bytes/s\n", modes[MODE], k.loss * 100, k.up, k.down);
+        at_fc.Most("from ground", 100);
+        at_gcs.Most("to ground", 100);
+    }
+}
+
+
+template <int MODE> static void s_messages_of2(void)
+{
+    const char* modes[] = { "transparent", "mavlink", "mavlinkX" };
+    world_init(2, 115 + MODE);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", "2" } }, { { "Rx Ser Link Mode", modes[MODE] } });
+    std::vector<uint8_t> t0 = telemetry(0, 100000), t1 = telemetry(0, 100000), t2 = telemetry(0, 100000);
+    tFeed gcs = { 0, 0, 115200, 500, 40 }, fc1 = { 1, 1, 115200, 900, 60 }, fc2 = { 2, 2, 115200, 900, 60 };
+    gcs.own = t0;
+    fc1.own = t1;
+    fc2.own = t2;
+    tTakeMessages at_fc1(1, &gcs), at_fc2(2, &gcs), of_fc1(0, &fc1), of_fc2(0, &fc2);
+    feeds = { &gcs, &fc1, &fc2 };
+    run_ms(10000);
+    gcs.bytes_per_s = fc1.bytes_per_s = fc2.bytes_per_s = 0;
+    run_ms(2000);
+    feeds.clear();
+    at_fc1.Most("from ground to the first", 100);
+    at_fc2.Most("from ground to the second", 100);
+    of_fc1.Most("to ground from the first", 100);
+    of_fc2.Most("to ground from the second", 100);
+}
+
+
 static void s_scan(void) // the channel scan shows where the WiFi is, and the link comes back after it
 {
     world_init(1, 95);
@@ -1587,7 +1698,8 @@ static void s_history(void) // the ground radio's link history
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
-    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> },
+    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> },
+    { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },

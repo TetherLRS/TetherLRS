@@ -49,7 +49,21 @@ bool link_one_way(void) { return (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNL
 // The Tx's frame
 //-------------------------------------------------------
 
-uint8_t tx_read_payload(uint8_t* const payload, uint8_t len_max) { return sx_serial.getbuf(payload, len_max); }
+uint16_t tx_port_read(uint8_t* const data, uint16_t len_max) { return sx_serial.getbuf(data, len_max); }
+void tx_port_write(uint8_t* const data, uint16_t len) { sx_serial.put_unpacked(data, len); }
+uint16_t tx_port_room(void) { return sx_serial.unpacked_room(); }
+
+// the most a cycle carries to one end
+uint16_t tx_link_data_max(void) { return (share.Conf().cap - share.Conf().empty) * link_frames(); }
+
+uint8_t tx_read_payload(uint8_t* const payload, uint8_t len_max)
+{
+    return (stream.On()) ? stream.Read(payload, len_max) : sx_serial.getbuf(payload, len_max);
+}
+
+
+bool tx_stream_wanted(void) { return Config.RxCount <= 1 && !link_one_way(); }
+bool link_packs(void) { return stream.On(); }
 
 
 // the next payload once the last one is through: a command, or data from the serial port
@@ -102,8 +116,8 @@ void load_payload(bool lanes, bool one_way)
     if (!connected() && !one_way) return;
     if (Config.RxCount <= 1 && rxslot[0].hold && !one_way) return; // of several receivers a slow one does not hold up the others
 
-    if (sender.Load(lanes, len_max - frame_layout.empty, tx_read_payload)) {
-        stats.bytes_transmitted.Add(sender.Len(LINK_LANE_A) + ((lanes) ? sender.Len(LINK_LANE_B) : 0));
+    if (sender.Load(lanes, len_max - frame_layout.empty, tx_read_payload, stream.On())) {
+        if (!stream.On()) stats.bytes_transmitted.Add(sender.Len(LINK_LANE_A) + ((lanes) ? sender.Len(LINK_LANE_B) : 0));
         acked_slots = 0;
     }
 }
@@ -159,7 +173,7 @@ bool prepare_frame(uint8_t antenna)
 
     stats.last_transmit_antenna = antenna;
 
-    bool to_the_end = (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT || rx_update.On());
+    bool to_the_end = (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT || stream.On() || rx_update.On());
     sender.SetTries((one_way) ? 1 : link_tries(Config.Mode, to_the_end, Config.RxCount > 1, stats.FreshFrames()));
     if (!startup) load_payload(lanes, one_way);
     clock_cmds_update();
@@ -176,8 +190,9 @@ bool prepare_frame(uint8_t antenna)
     }
 
     // what the answers may bring before the next frame would find no room there. Only transparent data is worth waiting for
-    uint16_t answers_max = (share.Conf().cap - share.Conf().empty) * link_frames();
-    bool hold = (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT &&
+    uint16_t answers_max = tx_link_data_max();
+    bool hold = (stream.Packed()) ? stream.Hold(answers_max) :
+                (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT &&
                  port_hold.Update(sx_serial.tx_room(), answers_max, Config.frame_rate_ms));
 
     bool ok = true;
@@ -186,14 +201,14 @@ bool prepare_frame(uint8_t antenna)
         frame->tx.antenna = rs->antenna;
         frame->tx.transmit_antenna = (lane == LINK_LANE_A) ? antenna : ANTENNA_2;
         frame->tx.rssi_u7 = rssi_u7_from_i8(rs->rssi);
-        frame->tx.LQ_serial_u6 = lq_to_bits(lq_serial, 6);
+        frame->tx.LQ_serial_u5 = lq_to_bits(lq_serial, 5);
         frame->tx.hold = hold;
         frame->tx.rx_silent = (one_way) ? 1 : 0;
         frame_set_acks(frame, rarq);
         frame_set_link_header(frame, link_header);
 
         if (startup) return prepare_startup(frame, one_way);
-        if (!frame_fill(frame, &sender, lane, rarq[lane].seq, FRAME_DATA_MAX)) ok = false; // what was sent before goes again as it is
+        if (!frame_fill(frame, &sender, lane, rarq[lane].seq, FRAME_DATA_MAX, stream.Takes())) ok = false; // what was sent before goes again as it is
     }
     return ok;
 }
@@ -277,7 +292,7 @@ void receive_frame(uint8_t slot, tFrame* const frame)
     rs->missed = frame->rx.missed;
     rs->hold = frame->rx.hold;
     rs->received_rssi = rssi_i8_from_u7(frame->rx.rssi_u7);
-    rs->received_LQ_serial = lq_from_bits(frame->rx.LQ_serial_u6, 6);
+    rs->received_LQ_serial = lq_from_bits(frame->rx.LQ_serial_u5, 5);
     if (rx == rx_selected) {
         stats.received_antenna = frame->rx.antenna;
         stats.received_transmit_antenna = frame->rx.transmit_antenna;
@@ -286,6 +301,8 @@ void receive_frame(uint8_t slot, tFrame* const frame)
         stats.received_power_code = frame->rx.power_code;
         stats.received_LQ_serial = rs->received_LQ_serial;
     }
+
+    if (Config.RxCount <= 1) stream.Heard(frame->rx.kind == FRAME_KIND_DATA && frame->data_len, frame->rx.packed);
 
     bool is_cmd = (frame->rx.kind == FRAME_KIND_CMD);
     bool is_new = false;
@@ -305,11 +322,10 @@ void receive_frame(uint8_t slot, tFrame* const frame)
     if (!slot_connected(slot)) return;
     if (is_new) {
         if (Config.Bonded) {
-            bond.Accepted(slot, frame->rx.seq_no, frame_data(frame), frame->data_len);
+            bond.Accepted(slot, frame->rx.seq_no, frame_data(frame), frame->data_len, frame->rx.packed);
         } else {
-            sx_serial.putbuf_from(slot, frame_data(frame), frame->data_len);
+            tx_output(slot, frame_data(frame), frame->data_len, frame->rx.packed);
         }
-        stats.bytes_received.Add(frame->data_len);
     }
     if ((is_new || frame->rx.kind == FRAME_KIND_EMPTY) && !(lq_serial_counted & (1 << rx))) {
         lq_serial_counted |= (1 << rx);
