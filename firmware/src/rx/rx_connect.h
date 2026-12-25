@@ -370,6 +370,7 @@ void link_cycle(void)
     if (!connected()) stats.Clear();
 
     bind_update();
+    if (store_cycles && !--store_cycles) doParamsStore = true;
 
     link_move.Cycle(received, connected() && (rx_silent || stats.received_LQ_serial), link_time_known && !rx_silent);
     if (link_move.go && link_state == LINK_STATE_RECEIVE_WAIT) link_state = LINK_STATE_RECEIVE; // nothing goes out before

@@ -6,6 +6,8 @@
 // Link simulation: the scenarios. See README.md
 //*******************************************************
 
+#include <execinfo.h>
+#include <signal.h>
 #include "world.h"
 #include "../../src/common/thirdparty/font6x8.h"
 
@@ -3341,6 +3343,257 @@ static void s_display(void)
 }
 
 
+//-- Whoever uses them: any setting, binds, power switches, places, one after the other and at odd moments. Whatever was
+//   done, the radios find each other afterwards and the data is whole
+
+static bool user_stale[SIM_NODES]; // was not there when the settings changed: needs a bind
+static bool user_cli;
+static int64_t user_stored; // the settings are on their way until then
+static bool user_storing;
+
+static int any(int n) { return rnd() % n; }
+
+
+static void user_says(const std::string& s) { printf("       %7.2f s: %s\n", W.now / 1e9, s.c_str()); }
+
+static bool here(int n) { return W.node[n].on; }
+
+static void user_moves(int n) // it may not hear of the new settings any more
+{
+    if (W.now >= user_stored) return;
+    for (int k = 1; k < W.num; k++) if (!n || k == n) user_stale[k] = true;
+}
+
+
+static void user_differs(int n) // what the two ends have not in common
+{
+    printf("       receiver %d: %s, %s;", n, (get(0, "slot", n - 1)) ? "there" : "not there", (get(n, "connected")) ? "connected" : "not connected");
+    int a;
+    for (int i = 0; (a = get(0, "param", i)) != -1; i++) if (a != get(n, "param", i)) printf(" common setting %d: %d and %d", i, a, get(n, "param", i));
+    printf("\n");
+}
+
+
+static bool user_up(void)
+{
+    for (int n = 1; n < W.num; n++) if (here(n) && (!get(0, "slot", n - 1) || !get(n, "connected"))) return false;
+    return true;
+}
+
+
+static void user_store_done(void)
+{
+    if (!user_storing) return;
+    if (W.now < user_stored) run_ms((user_stored - W.now) / MS + 1);
+    if (!get(0, "stored")) check(false, "the settings are stored");
+    user_storing = false;
+}
+
+
+static bool user_open(void) // the command line
+{
+    user_store_done();
+    if (user_cli && has(ask("customplan"), "customplan>")) return true;
+    for (int i = 0; i < 3; i++) {
+        run_ms(1100);
+        std::string s = type(0, "+++", 1500);
+        if (has(s, "OK")) return user_cli = true;
+        printf("       +++ gives %d bytes, the port runs at %d, task %d, %d starts\n", (int)s.size(), get(0, "baud"), get(0, "task"), get(0, "starts"));
+    }
+    check(false, "+++ opens the command line");
+    return false;
+}
+
+
+static std::vector<std::pair<std::string, std::string>> user_params(void) // the names and values that can be changed
+{
+    std::string s = ask("pl", 200), line;
+    std::vector<std::pair<std::string, std::string>> p;
+    for (char c : s) {
+        if (c != '\n') { if (c != '\r') line += c; continue; }
+        size_t eq = line.find(" = ");
+        if (!line.compare(0, 2, "  ") && eq != std::string::npos && !has(line, "(un")) p.push_back({ line.substr(2, eq - 2), line.substr(eq + 3) });
+        line.clear();
+    }
+    return p;
+}
+
+
+static void user_settings(void)
+{
+    if (!here(0) || !user_open()) return;
+    if (!any(3)) ask("setrx = " + std::to_string(any(W.num - 1)));
+    int changes = 1 + any(4);
+    for (int i = 0; i < changes; i++) {
+        static const char* const not_these[] = { "Bind Phrase", "Ser Baudrate", "Ser Port", "Ser Link Mode", "Downlink", "Rx Test", "Rx Slot", "Region", "Rx Count" };
+        static const char* const often[] = { "Mode", "Privacy", "Relay", "RF Band", "Radio Scheme" };
+        auto p = user_params();
+        if (p.empty()) return;
+        std::string name = (any(2)) ? p[any(p.size())].first : often[any(5)];
+        bool leave = false;
+        for (auto s : not_these) if (has(name, s)) leave = true;
+        if (leave) continue;
+        std::string s = ask("p " + name, 100), line;
+        std::vector<std::string> options;
+        for (char c : s) {
+            if (c != '\n') { if (c != '\r') line += c; continue; }
+            size_t eq = line.find(" = ");
+            if (!line.compare(0, 2, "  ") && eq != std::string::npos && eq > 2 && isdigit(line[2])) options.push_back(line.substr(eq + 3));
+            line.clear();
+        }
+        if (options.size() < 2) continue;
+        std::string value = options[any(options.size())];
+        if (name == "RF Band" || name == "RF Band 2") for (int n = 1; n < W.num; n++) if (!has(board_of[n], "-lr")) value = "2.4 GHz";
+        s = ask("p " + name + " = " + value, 100);
+        user_says(name + " = " + value + ((has(s, "err")) ? ": refused" : ""));
+        if (!any(3)) run_ms(any(400));
+    }
+    if (!any(6)) { user_says("reload"); ask("reload"); return; }
+    if (!any(8)) { user_says("not stored"); return; }
+    for (int n = 1; n < W.num; n++) if (!here(n) || !get(0, "slot", n - 1) || !get(n, "connected")) user_stale[n] = true;
+    user_says("pstore");
+    user_storing = true;
+    ask("pstore");
+    user_stored = W.now + 2000 * MS + 30 * get(0, "cycle_ms") * MS;
+    user_cli = false;
+}
+
+
+static void user_near(int n) { path(0, n, 70); }
+
+static void user_bind(int n)
+{
+    if (!here(0)) power_on(0);
+    if (!here(n)) power_on(n);
+    if (!any(2)) run_ms(any(2000));
+    user_near(n);
+    user_says("bind receiver " + std::to_string(n));
+    user_cli = false;
+    bool first = any(2);
+    run_ms(1500); // a radio needs about a second to start
+    user_storing = false;
+    if (!get(n, "can_mode", get(0, "mode"))) { // the others keep theirs in a bind
+        user_says("it cannot run this mode: Fast first");
+        for (int k = 1; k < W.num; k++) user_stale[k] = true;
+        set(0, { { "Mode", "Fast" } });
+    }
+    get((first) ? 0 : n, "start_bind", n - 1);
+    run_ms(any(3000));
+    get((first) ? n : 0, "start_bind", n - 1);
+    run_ms(200);
+    for (int i = 0; i < 5; i++) { // one that was about to start over with new settings: its LED tells
+        if (get(0, "bind") && get(n, "bind")) break;
+        for (int k : { 0, n }) if (!get(k, "bind")) get(k, "start_bind", n - 1);
+        run_ms(1000);
+    }
+    int ms = run_until_true(90000, [&] { return !get(0, "bind") && !get(n, "bind"); });
+    if (ms < 0) { printf("       the ground radio %s, the receiver %s\n", (get(0, "bind")) ? "binds" : "does not", (get(n, "bind")) ? "binds" : "does not"); check(false, "it binds"); }
+    user_stale[n] = false;
+}
+
+
+static void user_look(void)
+{
+    set_loss(0.05 * any(3));
+    W.jammer.clear();
+    for (int n = 0; n < W.num; n++) if (!here(n)) power_on(n);
+    if (user_cli) { ask("exit"); user_cli = false; }
+    run_ms(1500);
+    user_store_done();
+    if (!get(0, "net")) for (int n = 1; n < W.num; n++) user_near(n);
+    for (int n = 1; n < W.num; n++) if (user_stale[n]) user_bind(n);
+    int cycle_ms = get(0, "cycle_ms");
+    int ms = run_until_true(20000 + 60 * cycle_ms, user_up);
+    cycle_ms = get(0, "cycle_ms");
+    char s[120];
+    if (ms < 0) {
+        for (int n = 1; n < W.num; n++) user_differs(n);
+        check(false, "all of them are there");
+        return;
+    }
+    snprintf(s, sizeof(s), "all there after %d ms, mode %d, %d ms", ms, get(0, "mode"), cycle_ms);
+    user_says(s);
+
+    run_ms(1000);
+    int rate = std::max(2, std::min(60, 4000 / cycle_ms));
+    tFeed gcs = { 0, 0, 115200, (uint32_t)rate, 10 };
+    std::vector<tFeed> fc;
+    for (int n = 1; n < W.num; n++) fc.push_back({ n, (uint8_t)(n % 4), 115200, (uint32_t)rate, 10 });
+    feeds = { &gcs };
+    for (auto& f : fc) feeds.push_back(&f);
+    std::vector<tTake> takes;
+    for (int n = 1; n < W.num; n++) { takes.push_back(tTake(n, &gcs)); takes.push_back(tTake(0, &fc[n - 1])); }
+    run_ms(4000 + 10 * cycle_ms);
+    for (auto f : feeds) f->bytes_per_s = 0;
+    run_ms(3000 + 30 * cycle_ms);
+    feeds.clear();
+    for (size_t i = 0; i < takes.size(); i++) {
+        takes[i].Do();
+        uint32_t sent = takes[i].from->sent.size() - takes[i].first;
+        if (takes[i].got == sent && !takes[i].spoiled) continue;
+        snprintf(s, sizeof(s), "receiver %d %s, all of it", (int)i / 2 + 1, (i & 1) ? "to ground" : "from ground");
+        takes[i].Whole(s);
+    }
+}
+
+
+template <int SEED> static void s_user(void)
+{
+    static const char* const commands[] = { "v", "stats", "log", "log rx", "history", "rxlist", "timing", "listfreqs", "pl", "scan" };
+    world_init(SIM_NODES - 1, 1000 + SEED);
+    W.num = 2 + ((any(3)) ? any(SIM_NODES - 1) : 1);
+    board_of[0] = (any(2)) ? "-lr" : "";
+    for (int n = 1; n < W.num; n++) board_of[n] = (any(2)) ? "-lr" : "";
+    printf("       radios:");
+    for (int n = 0; n < W.num; n++) printf(" %s", (*board_of[n]) ? "LR1121" : "SX1280");
+    printf("\n");
+    char count[2] = { (char)('0' + W.num - 1), 0 };
+    bind_all({ { "Bind Phrase", "simula" }, { "RF Band", "2.4" }, { "Rx Count", count }, { "Mode", "Fast" }, { "Relay", (any(2)) ? "auto" : "off" } });
+
+    for (int i = 0; i < 30 && !failures; i++) {
+        int n = 1 + any(W.num - 1);
+        switch (any(10)) {
+        case 0: case 1: case 2: user_settings(); break;
+        case 3: user_bind(n); break;
+        case 4: { // a power switch
+            int who = any(W.num);
+            user_says("radio " + std::to_string(who) + ((here(who)) ? " off" : " on"));
+            if (!who) { user_cli = false; user_storing = false; }
+            user_moves(who);
+            if (here(who)) power_off(who); else power_on(who);
+            break; }
+        case 5: { // behind another one, or away
+            bool near = false;
+            for (int m = 1; m < W.num; m++) if (m != n && here(m) && W.path_db[0][m] < 100) near = true;
+            bool hide = near && here(0) && get(0, "net");
+            user_says("receiver " + std::to_string(n) + ((hide) ? " hidden" : " near"));
+            user_moves(n);
+            path(0, n, (hide) ? 200 : 70);
+            break; }
+        case 6: // nobody hears the ground radio for a while
+            user_says("away");
+            user_moves(0);
+            for (int m = 1; m < W.num; m++) path(0, m, 200);
+            run_ms(any(6000));
+            for (int m = 1; m < W.num; m++) user_near(m);
+            break;
+        case 7: set_loss(0.1 * any(4)); user_says("frames get lost"); break;
+        case 8: {
+            if (!here(0) || !user_open()) break;
+            const char* c = commands[any(10)];
+            user_says(c);
+            type(0, (std::string(c) + "\r").c_str(), 500 + any(3000));
+            put(0, "\r"); // ends what goes on and on
+            run_ms(200);
+            break; }
+        case 9: run_ms(any(5000)); break;
+        }
+        if (any(2)) run_ms(any(1500)); else if (any(2)) user_look();
+    }
+    if (!failures) user_look();
+}
+
+
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad }, { "bind_given_up", s_bind_given_up },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
@@ -3348,13 +3601,34 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "rounded0", s_rounded<0> }, { "rounded1", s_rounded<1> }, { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_lanes0", s_auto_lanes<0> }, { "auto_lanes10", s_auto_lanes<10> }, { "auto_rough", s_auto_rough<0> }, { "auto_rough_lanes", s_auto_rough<1> }, { "auto_return", s_auto_return<0> }, { "auto_return_eu", s_auto_return<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "settings_slow", s_settings_slow }, { "change_region", s_change_region }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },
+    { "user1", s_user<1> }, { "user2", s_user<2> }, { "user3", s_user<3> }, { "user4", s_user<4> },
     { "net_bind", s_net_bind }, { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> }, { "receivers_set", s_receivers_set }, { "net_two_ways", s_net_two_ways }, { "net_two", s_net_two }, { "net_moves", s_net_moves }, { "net_late", s_net_late }, { "net_cut", s_net_cut }, { "net_radios", s_net_radios<0> }, { "net_redundant", s_net_radios<1> }, { "net_area_off", s_net_area<0> }, { "net_area", s_net_area<1> }, { "net", s_net<0> }, { "net_keyed", s_net<1> },
     { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "silent_back", s_silent_back }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "old_keys", s_old_keys }, { "old_one_way", s_old_one_way }, { "old_session", s_old_session }, { "short_commands", s_short_commands }, { "held_back", s_held_back }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };
 
 
+static void crashed(int sig)
+{
+    void* at[40];
+    printf("  FAILED: signal %d\n", sig);
+    fflush(stdout);
+    backtrace_symbols_fd(at, backtrace(at, 40), 1);
+    _exit(3);
+}
+
+
 int main(int argc, char** argv)
 {
+    static char stack[65536]; // the radios' own may be what is broken
+    stack_t alt = {};
+    alt.ss_sp = stack;
+    alt.ss_size = sizeof(stack);
+    sigaltstack(&alt, nullptr);
+    struct sigaction act = {};
+    act.sa_handler = crashed;
+    act.sa_flags = SA_ONSTACK;
+    for (int sig : { SIGSEGV, SIGFPE, SIGBUS, SIGABRT }) sigaction(sig, &act, nullptr);
+
     if (argc < 3) { for (auto& s : scenarios) printf("%s\n", s.name); return 0; }
     lib_dir = argv[1];
     for (auto& s : scenarios) {

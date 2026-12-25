@@ -168,6 +168,7 @@ uint8_t tBind::Do(void)
         in_bind = true;
 #ifdef DEVICE_IS_TRANSMITTER
         others = (Config.RxCount > 1 && connected());
+        if (others) setup_reload(); // what is not stored would not get to them
 #endif
         return BIND_TASK_START;
     }

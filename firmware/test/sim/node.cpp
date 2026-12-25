@@ -685,6 +685,11 @@ static bool node_set(const char* name, const char* value)
 static int node_get(const char* what, int i)
 {
     if (!strcmp(what, "connected")) return connected();
+    if (!strcmp(what, "param")) { // the i-th of the settings of both ends, -1: there are no more
+        tParams p;
+        for (uint8_t k = 0; k < PARAMS_NUM; k++) if (param_table[k].kind != PARAM_PHRASE && !p.IsTx(k) && !p.IsRx(k) && !i--) return *p.Value(k);
+        return -1;
+    }
     if (!strcmp(what, "lq_serial")) return stats.GetLQ_serial();
     if (!strcmp(what, "next_khz")) { tFhss f = fhss; f.HopToNext(); return f.CurrKHz(i); } // no radio outside knows it, an attacker of the tests does
     if (!strcmp(what, "time_ms")) return fhss.Time_ms(); // on the link's clock
@@ -692,6 +697,17 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "channel_khz")) return fhss.KHz(ANTENNA_1, i);
     if (!strcmp(what, "bind")) return bind.IsInBind();
     if (!strcmp(what, "mode")) return Config.Mode;
+    if (!strcmp(what, "stored")) { // what it has now would be there after its power went
+        static tSetup s;
+        tSetupMetaData meta = SetupMetaData;
+        s = Setup;
+        setup_reload();
+        bool same = !memcmp(s.Common, Setup.Common, sizeof(s.Common)) && !memcmp(s.Tx, Setup.Tx, sizeof(s.Tx));
+        Setup = s;
+        SetupMetaData = meta;
+        return same;
+    }
+    if (!strcmp(what, "can_mode")) return (SetupMetaData.Mode_allowed_mask >> i) & 1;
     if (!strcmp(what, "band")) return Config.FrequencyBand;
     if (!strcmp(what, "band2")) return Config.Band2;
     if (!strcmp(what, "move")) return link_move.planned;
@@ -731,6 +747,7 @@ static int node_get(const char* what, int i)
     }
     if (!strcmp(what, "baud")) return Serials.baud;
     if (!strcmp(what, "slot")) return slot_connected(i);
+    if (!strcmp(what, "net")) return Config.Net;
     if (!strcmp(what, "net_hidden")) return net.Hidden(i);
     if (!strcmp(what, "net_via")) return net.Via(i);
     if (!strcmp(what, "net_direct")) return net.Direct(i);

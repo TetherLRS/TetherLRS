@@ -89,7 +89,8 @@ void load_payload(bool lanes, bool one_way)
 
     if (cmd) {
         // the changes of a multipoint link go to every receiver
-        bool to_all = (Config.RxCount > 1 && (link_task == LINK_TASK_TX_SET_RX_PARAMS || link_task == LINK_TASK_TX_STORE_RX_PARAMS));
+        bool to_all = (Config.RxCount > 1 && (link_task == LINK_TASK_TX_SET_RX_PARAMS || link_task == LINK_TASK_TX_STORE_RX_PARAMS ||
+                       link_task == LINK_TASK_TX_GET_RX_SETUPDATA_WRELOAD));
         sender.LoadCmd(lanes, pack_txcmd(sender.Data(LINK_LANE_A)), link_task_slot | ((to_all) ? LINK_HDR_TX_ALL : 0));
         link_task_sent = true;
         acked_slots = 0;

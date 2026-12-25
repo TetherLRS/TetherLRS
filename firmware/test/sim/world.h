@@ -42,6 +42,7 @@ static const bool trace = getenv("SIM_TRACE"); // every frame, and what each rad
 static std::string lib_dir = ".";
 static const char* board_tx = ""; // which build of the radios: with two SX1280, or "-lr" with two LR1121
 static const char* board_rx = "";
+static const char* board_of[8]; // one radio's own
 static int failures;
 
 
@@ -359,7 +360,7 @@ static void node_load(int n, int reset_reason)
     // a library is loaded once by its name, so each start has a copy
     static int copies;
     char from[300], to[300], cmd[700];
-    snprintf(from, sizeof(from), "%s/%s%s.so", lib_dir.c_str(), (node->is_tx) ? "tx" : "rx", (node->is_tx) ? board_tx : board_rx);
+    snprintf(from, sizeof(from), "%s/%s%s.so", lib_dir.c_str(), (node->is_tx) ? "tx" : "rx", (board_of[n]) ? board_of[n] : (node->is_tx) ? board_tx : board_rx);
     snprintf(to, sizeof(to), "%s/run-%d-%d.so", lib_dir.c_str(), getpid(), copies++);
     snprintf(cmd, sizeof(cmd), "cp %s %s", from, to);
     if (system(cmd)) { printf("no %s\n", from); exit(1); }

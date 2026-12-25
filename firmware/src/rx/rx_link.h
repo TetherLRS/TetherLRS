@@ -188,9 +188,13 @@ bool link_setup_told; // the Tx has this receiver's setup since it started: it m
 bool link_hello; // the Tx has to name this receiver's random before its keys count: tell it
 bool doParamsStore;
 
+#define STORE_STAY_CYCLES  4 // Relay: the receivers behind this one get the order through it, as long as the Tx repeats it
+uint8_t store_cycles; // left before this end stores, 0: nothing to store
+
 
 void link_task_init(void)
 {
+    store_cycles = 0;
     link_task = LINK_TASK_NONE;
     link_hello = false;
     doParamsStore = false;
@@ -239,7 +243,12 @@ void receive_command(tFrame* const frame)
         link_task = LINK_TASK_RX_SEND_RX_SETUPDATA;
         return;
     case FRAME_CMD_STORE_RX_PARAMS:
-        doParamsStore = true;
+        unpack_txcmdframe_setrxparams(data, for_me);
+        if (net_on()) store_cycles = STORE_STAY_CYCLES; else doParamsStore = true;
+        return;
+    case FRAME_CMD_GET_RX_SETUPDATA_WRELOAD:
+        setup_reload();
+        if (for_me) link_task = LINK_TASK_RX_SEND_RX_SETUPDATA;
         return;
     case FRAME_CMD_SET_CHANNELS: {
         uint8_t num = (frame->data_len - sizeof(tTxCmdFrameSetChannels)) / sizeof(tFhssSwap);
@@ -251,10 +260,6 @@ void receive_command(tFrame* const frame)
     if (!for_me) return;
     switch (data[0]) {
     case FRAME_CMD_GET_RX_SETUPDATA:
-        link_task = LINK_TASK_RX_SEND_RX_SETUPDATA;
-        break;
-    case FRAME_CMD_GET_RX_SETUPDATA_WRELOAD:
-        setup_reload();
         link_task = LINK_TASK_RX_SEND_RX_SETUPDATA;
         break;
     case FRAME_CMD_GET_RX_LOG:
@@ -586,6 +591,8 @@ void receive_frame(tFrame* const frame, uint8_t lane)
         if (is_new) {
             receive_command(frame);
             serial_heard();
+        } else if (store_cycles && frame_data(frame)[0] == FRAME_CMD_STORE_RX_PARAMS) {
+            store_cycles = STORE_STAY_CYCLES;
         }
         return;
     }

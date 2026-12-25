@@ -79,10 +79,10 @@ bool link_task_set(uint8_t task, uint8_t slot = 0xFF) // 0xFF: the selected rece
         if (slot == rx_selected) SetupMetaData.rx_available = false;
         break;
     case LINK_TASK_TX_STORE_RX_PARAMS: // store rx parameters
-        link_task_delay_ms = 500 + 3 * Config.frame_rate_ms; // the receiver has it by then, also in a mode of few cycles a second
+        link_task_delay_ms = 500 + ((net_on()) ? 24 : 3) * Config.frame_rate_ms; // the receiver has it by then, also in a mode of few cycles a second
         break;
     case LINK_TASK_TX_SET_RX_PARAMS: // the receiver, or every connected one, answers it, or it ends here
-        link_task_delay_ms = 5000;
+        link_task_delay_ms = 5000 + ((net_on()) ? 24 * Config.frame_rate_ms : 0);
         break;
     }
 
@@ -242,7 +242,7 @@ void receive_command_answer(tFrame* const frame, uint8_t slot)
     if (link_task_to_all()) {
         link_task_answers |= (1 << slot);
         if (link_task_all_answered()) link_task_reset();
-    } else if (link_task_slot == slot) {
+    } else if (link_task_slot == slot && link_task != LINK_TASK_TX_STORE_RX_PARAMS) { // that one is not answered: this came late
         link_task_reset();
     }
 }
@@ -286,10 +286,9 @@ uint8_t pack_txcmd(uint8_t* const data) // returns its length
         data[0] = FRAME_CMD_GET_RX_SETUPDATA_WRELOAD;
         break;
     case LINK_TASK_TX_SET_RX_PARAMS:
-        return pack_txcmdframe_setrxparams(data);
-    case LINK_TASK_TX_STORE_RX_PARAMS:
-        data[0] = FRAME_CMD_STORE_RX_PARAMS;
-        break;
+        return pack_txcmdframe_setrxparams(data, FRAME_CMD_SET_RX_PARAMS);
+    case LINK_TASK_TX_STORE_RX_PARAMS: // with all of them: one that missed a change would be left behind with the old ones
+        return pack_txcmdframe_setrxparams(data, FRAME_CMD_STORE_RX_PARAMS);
     case LINK_TASK_TX_GET_RX_LOG:
         data[0] = FRAME_CMD_GET_RX_LOG;
         data[1] = rx_log_wanted;
@@ -334,6 +333,12 @@ void link_task_update(void)
     }
     // a change to every receiver: also done when the ones still missing went away
     if (link_task_to_all() && link_task_sent && link_task_all_answered()) link_task_reset();
+
+    // Relay: a STORE is answered, as the receivers stay a little for those behind them
+    if (net_on() && link_task == LINK_TASK_TX_STORE_RX_PARAMS && link_task_sent && !sender.Pending(LINK_LANE_A)) {
+        doParamsStore = true;
+        link_task_reset();
+    }
 
     link_task_from_queue();
     rx_select_update();

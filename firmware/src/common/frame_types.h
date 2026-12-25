@@ -204,7 +204,7 @@ typedef struct
 // CMD_GET_RX_SETUPDATA_STARTUP   1 cmd byte + the session's randoms, sealed: with a privacy level
 //                                -> the Rx answers with RX_SETUPDATA, or with RX_HELLO when they are not an answer to its last one
 // CMD_SET_RX_PARAMS              tTxCmdFrameRxParams      -> the Rx answers with RX_SETUPDATA
-// CMD_STORE_RX_PARAMS            only 1 cmd byte          -> no response, rx reboots
+// CMD_STORE_RX_PARAMS            tx -> rx, the same as SET -> no response, rx reboots
 // CMD_GET_RX_LOG                 1 cmd byte + the page    -> the Rx answers with RX_LOG
 // CMD_SET_CHANNELS               1 cmd byte + tFhssSwap each -> no response, its ack is enough
 // CMD_UPDATE_RX                  1 cmd byte + bytes of the tool's frames, update_frames.h -> RX_UPDATE for each whole one
@@ -222,7 +222,7 @@ typedef enum {
     FRAME_CMD_GET_RX_SETUPDATA = 32,    // tx -> rx, ask for parameters & metadata
     FRAME_CMD_RX_SETUPDATA,             // rx -> tx, return parameters & metadata
     FRAME_CMD_SET_RX_PARAMS,            // tx -> rx, set parameters
-    FRAME_CMD_STORE_RX_PARAMS,          // tx -> rx, store parameters, reboots (no extra data)
+    FRAME_CMD_STORE_RX_PARAMS,          // tx -> rx, set and store parameters, reboots
     FRAME_CMD_GET_RX_SETUPDATA_WRELOAD, // tx -> rx, reload parameters
     FRAME_CMD_GET_RX_SETUPDATA_STARTUP, // tx -> rx, ask for param & metadata, send session random
     FRAME_CMD_SET_LINK,                 // tx -> rx, Mode = auto: go on in this mode and band from that cycle on, tTxCmdFrameSetLink
@@ -318,7 +318,7 @@ typedef struct
 }) tTxCmdFrameSetChannels;
 
 
-// send from Tx to do SET_RX_PARAMS
+// send from Tx to do SET_RX_PARAMS, STORE_RX_PARAMS
 PACKED(
 typedef struct
 {

@@ -293,7 +293,8 @@ bool frame_cmd_whole(tFrame* const frame)
     uint8_t len = 1;
     if (frame->data_len < len) return false;
     switch (frame_data(frame)[0]) {
-    case FRAME_CMD_SET_RX_PARAMS: len = sizeof(tTxCmdFrameRxParams); break;
+    case FRAME_CMD_SET_RX_PARAMS:
+    case FRAME_CMD_STORE_RX_PARAMS: len = sizeof(tTxCmdFrameRxParams); break;
     case FRAME_CMD_SET_LINK: len = sizeof(tTxCmdFrameSetLink); break;
     case FRAME_CMD_SET_CHANNELS: len = sizeof(tTxCmdFrameSetChannels); break;
     case FRAME_CMD_RX_SETUPDATA: len = offsetof(tRxCmdFrameRxSetupData, RxParams); break; // another version's may end there
@@ -395,14 +396,15 @@ tRxCmdFrameRxSetupData* rx_setupdata = (tRxCmdFrameRxSetupData*)data;
 
 // Tx: send new receiver parameters with FRAME_CMD_SET_RX_PARAMS to Rx
 // we take the values from Tx' Setup.Rx structure
-uint8_t pack_txcmdframe_setrxparams(uint8_t* const data)
+uint8_t pack_txcmdframe_setrxparams(uint8_t* const data, uint8_t cmd)
 {
 tTxCmdFrameRxParams rx_params = {};
 
-    rx_params.cmd = FRAME_CMD_SET_RX_PARAMS;
+    rx_params.cmd = cmd;
 
     rx_params.tx_firmware_version_u16 = version_to_u16(VERSION);
-    rx_params.tx_setup_layout_u16 = version_to_u16(SETUPLAYOUT);
+    // none: the receiver keeps its own ones, as this end does not know them now
+    rx_params.tx_setup_layout_u16 = (SetupMetaData.rx_available) ? version_to_u16(SETUPLAYOUT) : 0;
 
     strbufstrcpy(rx_params.BindPhrase_6, Setup.Common[Config.ConfigId].BindPhrase, 6);
     rx_params.FrequencyBand = Setup.Common[Config.ConfigId].FrequencyBand;
