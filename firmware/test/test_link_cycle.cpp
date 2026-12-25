@@ -255,6 +255,31 @@ int main(void)
         check(s, false_acks == 0 && arrived > 0.9 * sent);
     }
 
+    // an end starts again and the other one does not notice: the next payload is a new one for it, whatever number comes
+    {
+        bool ok = true;
+        for (int n = 0; n < 2 * (ARQ_SEQ_MASK + 1); n++) {
+            tLinkSender out; out.Init();
+            tArqReceiver in; in.Init();
+            tEnd e; fetching = &e;
+            for (int i = 0; i < n; i++) {
+                e.Make(10, 0);
+                out.Load(false, 82, fetch);
+                in.Payload(out.arq[0].seq, true);
+                out.Answer(0, out.arq[0].Has(in.seq));
+                out.SkipIdle(in.seq);
+                if (out.arq[0].seq != in.seq) ok = false; // nothing to skip as long as they agree
+            }
+            in.Init();
+            out.Answer(0, out.arq[0].Has(in.seq));
+            out.SkipIdle(in.seq);
+            e.Make(10, 0);
+            out.Load(false, 82, fetch);
+            if (out.arq[0].Has(in.seq) || !in.Payload(out.arq[0].seq, true) || !out.arq[0].Has(in.seq)) ok = false;
+        }
+        check("the other end starts again unnoticed: the next payload counts for it, whatever its number", ok);
+    }
+
     // nothing newer to send: a payload is not given up
     {
         tLinkSender out; out.Init(); out.SetTries(2);

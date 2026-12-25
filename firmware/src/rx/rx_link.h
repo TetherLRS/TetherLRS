@@ -542,6 +542,7 @@ void receive_frame(tFrame* const frame, uint8_t lane)
         sender.Skip(ack);
     }
     sender.Answer(lane, sender.arq[lane].Has(ack));
+    if (lane == LINK_LANE_A) sender.SkipIdle(ack);
 
     stream.Heard(0, frame->tx.kind == FRAME_KIND_DATA && frame->data_len, frame->tx.packed);
 

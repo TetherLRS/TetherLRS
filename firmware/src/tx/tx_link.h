@@ -423,6 +423,7 @@ void answers_update(void)
         bool answered = (bond_single) ? (rs->heard && rs->single) : (rxslot[1].heard && !rxslot[1].single);
         uint8_t ack_b = (bond_single) ? rs->ack_b : rxslot[1].ack;
         if (answered) sender.Answer(LINK_LANE_B, sender.arq[LINK_LANE_B].Has(ack_b)); else sender.NoAnswer(LINK_LANE_B);
+        if (rs->heard) sender.SkipIdle(rs->ack);
 
         // nothing left to be acked: the lane is good both ways
         if (!cycle_sent_us) return;
@@ -436,6 +437,7 @@ void answers_update(void)
 
     if (Config.RxCount <= 1) { // nothing heard, it may have it all the same
         if (rs->heard) sender.Answer(LINK_LANE_A, sender.arq[LINK_LANE_A].Has(rs->ack)); else sender.NoAnswer(LINK_LANE_A);
+        if (rs->heard) sender.SkipIdle(rs->ack);
         return;
     }
 
@@ -446,6 +448,7 @@ void answers_update(void)
         if (!(acked_slots & (1 << s))) all_have_it = false;
     }
     sender.Answer(LINK_LANE_A, all_have_it);
+    for (uint8_t s = 0; s < Config.RxCount; s++) if (rxslot[s].heard) sender.SkipIdle(rxslot[s].ack);
 }
 
 

@@ -79,6 +79,13 @@ class tLinkSender
     // the link is not up yet, the other end took a payload of that number last
     void Skip(uint8_t ack) { arq[0].Skip(ack); arq[LINK_LANE_B].seq = arq[0].seq; }
 
+    // the link is up, but the other end can have started again unnoticed: what it says it took last must not be the next
+    // number, or that payload would look like one it has
+    void SkipIdle(uint8_t ack)
+    {
+        if (!arq[0].pending && !arq[LINK_LANE_B].pending && !b_left && !rest_len) Skip(ack);
+    }
+
     //-- what the other end says of the payloads
 
     void Answer(uint8_t lane, bool has_it)
