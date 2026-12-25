@@ -200,6 +200,7 @@ void tBind::ConfigForBind(void)
     Config.RxCount = 1; // one receiver at a time, no link header, no reply slots, no lanes
     Config.RxSlot = 0;
     Config.LinkHeader = false;
+    Config.Net = false;
     Config.Bonded = Config.Lanes = false;
     Config.ReplyNominal = false;
     Config.PowerIdxMax = 0;

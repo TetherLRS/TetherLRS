@@ -38,7 +38,7 @@ bool serial_data_old(void) { return !connected(); }
 // when the receiver answers a frame: later by its slot when there are several (up to about 200 ms)
 uint32_t rxclock_shift_us(void)
 {
-    if (net_on() && !bind.IsInBind()) return net.ShiftUs();
+    if (net_on()) return net.ShiftUs();
     uint32_t shift_us = RX_ANSWER_US;
     if (Config.RxSlot < Config.RxCount) shift_us += Config.RxSlot * Config.SlotPeriod_ms * 1000;
     return shift_us;

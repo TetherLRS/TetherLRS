@@ -780,7 +780,7 @@ bool read_frame(uint8_t antenna)
 // every radio has its frame, there is nothing to wait for: the cycle can be taken up before its time
 bool cycle_whole(void)
 {
-    if (net_on() && lanes_heard && !bind.IsInBind()) return true; // the first turn may be this end's
+    if (net_on() && lanes_heard) return true; // the first turn may be this end's
     return lanes_heard && !bind.IsInBind() && (!USE_ANTENNA1 || link_rx_status[ANTENNA_1] == RX_STATUS_VALID) &&
            (!USE_ANTENNA2 || link_rx_status[ANTENNA_2] == RX_STATUS_VALID);
 }
@@ -801,11 +801,11 @@ void radio_event(uint8_t antenna)
         return;
     }
 
-    if (net_on() && !bind.IsInBind() && net.Sending()) {
+    if (net_on() && net.Sending()) {
         if (ev & (RADIO_EVENT_SENT | RADIO_EVENT_ERROR)) net.Sent(antenna);
         return;
     }
-    if (net_on() && !bind.IsInBind() && net.Listening()) {
+    if (net_on() && net.Listening()) {
         if (ev & RADIO_EVENT_FRAME) {
             tFrame* frame = in_frame(antenna);
             uint8_t len = radio_read_frame(antenna, FRAME_AIR(frame), FRAME_LEN_MAX);

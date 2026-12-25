@@ -332,7 +332,7 @@ INITCONTROLLER_END
 
     radios_unstick();
     link_state_do();
-    if (net_on() && !bind.IsInBind()) net.Do();
+    if (net_on()) net.Do();
 
     if (doPostReceive && cycle_taken) {
         doPostReceive = false;
