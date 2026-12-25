@@ -805,6 +805,227 @@ static void s_receivers_far(void) // one of them is far away: what goes to all w
 }
 
 
+//-- Relay: the receivers pass each other's frames on
+
+static void path(int a, int b, float db) { W.path_db[a][b] = W.path_db[b][a] = db; }
+
+static const tSettings net_settings(const char* count, const char* mode = "Fast", const char* net = "auto", const char* privacy = "off", const char* scheme = "single")
+{
+    return { { "Bind Phrase", "simula" }, { "Mode", mode }, { "Rx Count", count }, { "Relay", net }, { "Radio Scheme", scheme }, { "Privacy", privacy } };
+}
+
+static void net_print(void)
+{
+    printf("       ");
+    for (int n = 1; n < W.num; n++) {
+        printf("receiver %d: ", n);
+        if (get(0, "net_hidden", n - 1)) printf("by %d", get(0, "net_via", n - 1) + 1); else printf("itself");
+        printf(", %d %% without help, repeated %d; ", get(0, "net_direct", n - 1) * 100 / 255, get(n, "net_repeated"));
+    }
+    printf("\n");
+}
+
+
+template <int LEVEL> static void s_net(void) // nobody, then one, then two of three hear the ground radio only through the first
+{
+    world_init(3, 300 + LEVEL);
+    bind_all(net_settings("3", "Fast", "auto", (LEVEL) ? "strong" : "off"));
+    data_both_ways(150, 150, 6, "all of them near");
+    net_print();
+    for (int far = 3; far > 1; far--) {
+        path(0, far, 200);
+        run_ms(3000);
+        check(all_up(), (far == 3) ? "the third one is hidden: connected" : "the second one as well: connected");
+        data_both_ways(100, 100, 8, "data");
+        net_print();
+    }
+    power_off(3);
+    check_ms(run_until_true(8000, [] { return !get(0, "slot", 2); }), 8000, "the third one is off");
+    power_on(3);
+    check_ms(run_until_true(12000, all_up), 12000, "it starts again, hidden");
+    power_off(0);
+    run_ms(500);
+    power_on(0);
+    check_ms(run_until_true(12000, all_up), 12000, "the ground radio starts again, with two hidden ones");
+    data_both_ways(100, 100, 8, "data");
+    path(0, 2, 70);
+    path(0, 3, 70);
+    check_ms(run_until_true(10000, [] { return !get(0, "net_hidden", 1) && !get(0, "net_hidden", 2); }), 10000, "near again, without help");
+    data_both_ways(150, 150, 6, "data");
+    net_print();
+}
+
+
+static void s_net_two_ways(void) // four receivers, two of them hidden, each behind another one
+{
+    world_init(4, 310);
+    path(0, 3, 200); path(0, 4, 200); path(1, 4, 200); path(2, 3, 200); path(3, 4, 200);
+    path(0, 3, 70); path(0, 4, 70); // to bind
+    bind_all(net_settings("4"));
+    path(0, 3, 200); path(0, 4, 200);
+    run_ms(4000);
+    check(all_up(), "all are connected");
+    check(get(0, "net_via", 2) == 0 && get(0, "net_via", 3) == 1, "each over the one it hears");
+    data_both_ways(80, 80, 8, "data");
+    net_print();
+    power_off(0);
+    run_ms(500);
+    power_on(0);
+    check_ms(run_until_true(15000, all_up), 15000, "the ground radio starts again");
+    data_both_ways(80, 80, 8, "data");
+}
+
+
+static void s_net_two(void) // two receivers
+{
+    world_init(2, 311);
+    bind_all(net_settings("2"));
+    data_both_ways(200, 200, 5, "both near");
+    for (int far = 1; far < 3; far++) {
+        path(0, far, 200);
+        run_ms(3000);
+        check(all_up(), "one is hidden: connected");
+        data_both_ways(100, 100, 8, "data");
+        net_print();
+        path(0, far, 70);
+        run_ms(2000);
+    }
+}
+
+
+template <int REDUNDANT> static void s_net_radios(void) // boards with two radios: they listen with both, and send with one or both
+{
+    world_init(3, 313 + REDUNDANT);
+    bind_all(net_settings("3", "Fast", "auto", "off", (REDUNDANT) ? "dual redund" : "auto"));
+    data_both_ways(150, 150, 5, "all near");
+    path(0, 3, 200);
+    run_ms(3000);
+    check(all_up(), "the third one is hidden: connected");
+    data_both_ways(100, 100, 8, "data");
+    net_print();
+    power_off(3);
+    run_ms(3000);
+    power_on(3);
+    check_ms(run_until_true(20000, all_up), 20000, "it starts again, hidden");
+    W.antenna_db[1][0] = 60; // the one in between has one antenna left
+    run_ms(2000);
+    data_both_ways(100, 100, 8, "one antenna of the one in between is broken");
+}
+
+
+static void s_net_moves(void) // the way to a receiver goes and comes back while the data flows, and so does the one in between
+{
+    world_init(4, 312);
+    bind_all(net_settings("4"));
+    tFeed gcs = { 0, 0, 115200, 60, 20 };
+    std::vector<tFeed> fc;
+    for (int n = 1; n <= 4; n++) fc.push_back({ n, (uint8_t)(n % 4), 115200, 60, 20 });
+    feeds = { &gcs };
+    for (auto& f : fc) feeds.push_back(&f);
+    std::vector<tTake> takes;
+    for (int n = 1; n <= 4; n++) if (n != 3) { takes.push_back(tTake(n, &gcs)); takes.push_back(tTake(0, &fc[n - 1])); }
+    run_ms(1000);
+    struct { const char* what; void (*go)(void); int ms; } steps[] = {
+        { "all near", [] {}, 3000 },
+        { "the fourth goes, at once", [] { path(0, 4, 200); }, 6000 },
+        { "back", [] { path(0, 4, 70); }, 6000 },
+        { "the fourth goes again, the third is its best way", [] { path(0, 4, 200); path(3, 4, 60); }, 6000 },
+        { "the third is off", [] { power_off(3); }, 8000 },
+        { "and on", [] { power_on(3); }, 8000 },
+        { "the first is hidden too", [] { path(0, 1, 200); }, 8000 },
+        { "all near again", [] { path(0, 1, 70); path(0, 4, 70); }, 6000 },
+    };
+    for (auto& s : steps) {
+        size_t from[5];
+        for (int n = 1; n <= 4; n++) from[n] = W.node[n].out.size();
+        s.go();
+        run_ms(s.ms);
+        int pause = 0;
+        printf("       %s: ", s.what);
+        for (int n = 1; n <= 4; n++) {
+            int ms = longest_pause_ms(n, from[n]);
+            printf("%d, ", ms);
+            if (n != 3) pause = std::max(pause, ms);
+        }
+        printf("ms without data at most\n");
+        check(pause < 1000, "no long silence");
+    }
+    for (auto f : feeds) f->bytes_per_s = 0;
+    run_ms(3000);
+    feeds.clear();
+    const char* const names[] = { "receiver 1 from ground", "receiver 1 to ground", "receiver 2 from ground", "receiver 2 to ground", "receiver 4 from ground", "receiver 4 to ground" };
+    for (size_t i = 0; i < takes.size(); i++) takes[i].Whole(names[i]);
+}
+
+
+// everybody moves about, with shadows, near the end of the range: what the network brings
+struct tNetArea { double up, down, direct, by_one, by_more; int away; }; // the last ones: how much of the time there is a way
+
+static tNetArea net_area(const char* net, int seed, double side, int seconds)
+{
+    world_init(4, 320);
+    bind_all(net_settings("4", "Long", net));
+    float even = get(0, "power") - (NOISE_DBM - 7.5f);
+    srand48(seed);
+    auto gauss = [] { return sqrt(-2 * log(1 - drand48())) * cos(2 * M_PI * drand48()); };
+    double x[5], y[5], to_x[5], to_y[5], shadow[5][5];
+    for (int n = 0; n < 5; n++) {
+        x[n] = drand48() * side; y[n] = drand48() * side; to_x[n] = drand48() * side; to_y[n] = drand48() * side;
+        for (int m = 0; m < 5; m++) shadow[n][m] = 6 * gauss();
+    }
+    x[0] = side / 2; y[0] = 0;
+    double step = 0.1;
+    auto move = [&] {
+        for (int n = 1; n < 5; n++) {
+            double dx = to_x[n] - x[n], dy = to_y[n] - y[n], d = hypot(dx, dy);
+            if (d < 30) { to_x[n] = drand48() * side; to_y[n] = drand48() * side; } else { x[n] += dx / d * 15 * step; y[n] += dy / d * 15 * step; }
+        }
+        for (int n = 0; n < 5; n++) for (int m = 0; m < n; m++) {
+            shadow[n][m] += -shadow[n][m] * step / 8 + 6 * sqrt(2 * step / 8) * gauss();
+            path(n, m, even - std::min(40.0, 27 * log10(3000 / std::max(10.0, hypot(x[n] - x[m], y[n] - y[m])))) + shadow[n][m]);
+        }
+    };
+    tFeed gcs = { 0, 0, 115200, 20, 20 };
+    std::vector<tFeed> fc;
+    for (int n = 1; n <= 4; n++) fc.push_back({ n, (uint8_t)(n % 4), 115200, 20, 20 });
+    feeds = { &gcs };
+    for (auto& f : fc) feeds.push_back(&f);
+    tNetArea a = {};
+    for (int i = 0; i < 100; i++) { move(); run_ms(100); }
+    std::vector<tTake> up, down;
+    for (int n = 1; n <= 4; n++) { up.push_back(tTake(n, &gcs)); down.push_back(tTake(0, &fc[n - 1])); }
+    for (int i = 0; i < seconds * 10; i++) {
+        move();
+        run_ms(100);
+        int hops[5] = { 0, 9, 9, 9, 9 };
+        for (int k = 0; k < 4; k++) for (int n = 1; n < 5; n++) for (int m = 0; m < 5; m++) if (m != n && W.path_db[m][n] < even) hops[n] = std::min(hops[n], hops[m] + 1);
+        for (int n = 1; n <= 4; n++) {
+            if (!get(0, "slot", n - 1)) a.away++;
+            if (hops[n] <= 1) a.direct++;
+            if (hops[n] <= 2) a.by_one++;
+            if (hops[n] <= 4) a.by_more++;
+        }
+    }
+    for (double* p : { &a.direct, &a.by_one, &a.by_more }) *p /= seconds * 0.4;
+    for (int n = 0; n < 4; n++) {
+        up[n].Do(); down[n].Do();
+        a.up += 25.0 * up[n].got / (gcs.sent.size() - up[n].first);
+        a.down += 25.0 * down[n].got / (fc[n].sent.size() - down[n].first);
+    }
+    a.away = a.away * 100 / (seconds * 40);
+    feeds.clear();
+    return a;
+}
+
+template <int NET> static void s_net_area(void)
+{
+    double side = (getenv("SIM_SIDE")) ? atof(getenv("SIM_SIDE")) : 4000;
+    tNetArea a = net_area((NET) ? "auto" : "off", (getenv("SIM_SEED")) ? atoi(getenv("SIM_SEED")) : 1, side, 200);
+    printf("       %.0f m, %s: %.1f %% to the receivers, %.1f %% from them, away %d %% of the time; a way: direct %.0f %%, over one %.0f %%, over more %.0f %%\n", side, (NET) ? "with" : "without", a.up, a.down, a.away, a.direct, a.by_one, a.by_more);
+    if (NET) check(a.up > a.by_one - 8 && a.down > a.by_one - 8, "nearly all of what one in between can bring");
+}
+
+
 static void s_bonded(void) // two lanes; then one antenna, one channel is bad
 {
     world_init(1, 70);
@@ -2876,7 +3097,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "rounded0", s_rounded<0> }, { "rounded1", s_rounded<1> }, { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },
-    { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> }, { "receivers_set", s_receivers_set },
+    { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> }, { "receivers_set", s_receivers_set }, { "net_two_ways", s_net_two_ways }, { "net_two", s_net_two }, { "net_moves", s_net_moves }, { "net_radios", s_net_radios<0> }, { "net_redundant", s_net_radios<1> }, { "net_area_off", s_net_area<0> }, { "net_area", s_net_area<1> }, { "net", s_net<0> }, { "net_keyed", s_net<1> },
     { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "silent_back", s_silent_back }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "old_keys", s_old_keys }, { "old_one_way", s_old_one_way }, { "old_session", s_old_session }, { "short_commands", s_short_commands }, { "held_back", s_held_back }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };
 

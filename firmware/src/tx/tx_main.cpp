@@ -183,6 +183,7 @@ uint16_t tick_1hz_cycles;
 #include "../common/link_move.h"
 #include "tx_commands.h"
 #include "tx_mode_auto.h"
+#include "tx_net.h"
 #include "tx_link.h"
 #include "tx_connect.h"
 

@@ -58,6 +58,7 @@ uint8_t mode_auto_base(uint16_t modes);
   X( Common[0].DynPower,       LIST,   "Dyn Power",        "DYN_POWER",        "off,on", "", "", nullptr )\
   X( Common[0].RadioScheme,    LIST,   "Radio Scheme",     "RADIO_SCHEME",     "auto,single,dual redund,dual bonded,dual band", "", "auto,single,redund,bonded,bands", PARAMS_ALLOWED(RadioScheme) )\
   X( Common[0].RxCount,        LIST,   "Rx Count",         "RX_COUNT",         "1,2,3,4", "", "", nullptr )\
+  X( Common[0].RxNet,          LIST,   "Relay",            "RELAY",            "off,auto", "", "", PARAMS_ALLOWED(RxNet) )\
   X( Common[0].Band2,          LIST,   "RF Band 2",        "RF_BAND_2",        "off,2.4,915 US,868,433,430 ham,866 IN", "", "", PARAMS_ALLOWED(Band2) )
 
 #define PARAMS_TX_MAIN(X) \

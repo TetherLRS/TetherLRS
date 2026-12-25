@@ -285,7 +285,7 @@ typedef struct
     uint8_t Privacy;
     uint8_t Region;
     uint8_t DynPower;
-    uint8_t spare0;
+    uint8_t RxNet; // the receivers pass each other's frames on, net.h
     uint8_t RadioScheme;
     uint8_t CustomLbt; // Region = custom: listen before every transmission
     uint32_t CustomFreqKHz; // centre of the custom plan
@@ -402,6 +402,7 @@ typedef struct
     uint16_t Privacy_allowed_mask;
     uint16_t Region_allowed_mask;
     uint16_t RadioScheme_allowed_mask;
+    uint16_t RxNet_allowed_mask;
     uint16_t Band2_allowed_mask; // RF Band 2: bit 0 off, bit b+1 band b
 
     char Tx_Power_optstr[POWER_OPTSTR_LEN + 1];
@@ -484,6 +485,7 @@ typedef struct
     uint8_t RxSlot; // Rx: the slot it answers in; a slot beyond RxCount never answers
     uint16_t SlotPeriod_ms; // a receiver's reply slot: its frame's air time and a guard
     uint16_t FirstReplyEnd_ms; // Tx: when the slot 0 reply has ended, from the tick; the others follow SlotPeriod_ms apart
+    bool Net; // the receivers pass each other's frames on, net.h
     bool LinkHeader; // the payload starts with the link header byte: more than one receiver, or bonded radios
 
     tSxGlobalConfig Sx;

@@ -29,6 +29,8 @@ extern tCrypto crypto;
 extern tFhss fhss;
 int8_t radios_power_dbm(void);
 
+#include "net.h"
+
 
 //-------------------------------------------------------
 // Building and reading frames
@@ -47,6 +49,7 @@ typedef struct
     uint8_t plain; // bytes of the body the MAC covers with the status: the fixed frames' data length, the cycle, the link header
     uint8_t cycle_at; // the upper bytes of the cycle's number,
     bool has_cycle; // where the frames have them
+    uint8_t net_at; // what the network needs, NET_LEN bytes in front of the link header, where there is one
     uint8_t data_at; // the data comes after the plain bytes and the MAC
     uint8_t empty; // the length on air of a frame without data
 } tFrameLayout;
@@ -61,7 +64,8 @@ void frame_layout_init(void)
 {
     frame_layout.cycle_at = (Config.FrameLenFixed) ? 1 : 0;
     frame_layout.has_cycle = (Config.RxCount > 1) && crypto.PrivacyLevel();
-    frame_layout.plain = frame_layout.cycle_at + ((frame_layout.has_cycle) ? 3 : 0) + ((Config.LinkHeader) ? 1 : 0);
+    frame_layout.net_at = frame_layout.cycle_at + ((frame_layout.has_cycle) ? 3 : 0);
+    frame_layout.plain = frame_layout.net_at + ((net_on()) ? NET_LEN : 0) + ((Config.LinkHeader) ? 1 : 0);
     frame_layout.data_at = frame_layout.plain + crypto.MacLen();
     frame_layout.empty = FRAME_HEADER_LEN + frame_layout.data_at + FRAME_CRC_LEN;
 }
@@ -85,6 +89,18 @@ uint8_t frame_link_header(tFrame* const frame) { return (Config.LinkHeader) ? fr
 void frame_set_link_header(tFrame* const frame, uint8_t link_header)
 {
     if (Config.LinkHeader) frame->body[frame_layout.plain - 1] = link_header;
+}
+
+
+uint8_t* frame_net(tFrame* const frame) { return frame->body + frame_layout.net_at; }
+
+// who repeated it, 0 for nobody
+uint8_t frame_by(tFrame* const frame) { return (net_on() && (frame_net(frame)[0] & NET_BY)) ? frame_net(frame)[0] : 0; }
+
+void frame_set_crc(tFrame* const frame)
+{
+    uint16_t crc = fmav_crc_calculate(FRAME_AIR(frame), frame->len - FRAME_CRC_LEN);
+    memcpy(FRAME_AIR(frame) + frame->len - FRAME_CRC_LEN, &crc, FRAME_CRC_LEN);
 }
 
 
@@ -144,6 +160,7 @@ bool frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
         frame->len = FRAME_TX_RX_LEN;
     }
 
+    if (net_on()) frame_net(frame)[0] = 0;
     uint8_t* header = (uint8_t*)&(frame->status);
     uint8_t header_len = FRAME_STATUS_LEN + frame_layout.plain;
     bool ok = true;
@@ -156,22 +173,15 @@ bool frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
         crypto.PlainMac(data + data_len, fhss.Time_ms(), header, header_len, data, data_len);
     }
 
-    uint16_t crc = fmav_crc_calculate(FRAME_AIR(frame), frame->len - FRAME_CRC_LEN);
-    memcpy(FRAME_AIR(frame) + frame->len - FRAME_CRC_LEN, &crc, FRAME_CRC_LEN);
+    frame_set_crc(frame);
     return ok;
 }
 
 
 // a frame as it came from the radio, that long: whether it is one of this link and whole
-bool frame_check(tFrame* const frame, uint8_t len)
+bool frame_whole(tFrame* const frame, uint8_t len)
 {
     if (frame->sync_word != Config.FrameSyncWord) return false;
-
-#ifdef DEVICE_IS_RECEIVER // another receiver's answer has the link's sync word too
-    if (frame->status.from_rx) return false;
-#else
-    if (!frame->status.from_rx) return false;
-#endif
 
     if (len < frame_layout.empty || len > Config.FrameLenCap) return false;
     frame->len = len;
@@ -187,8 +197,19 @@ bool frame_check(tFrame* const frame, uint8_t len)
 }
 
 
-// slot: the receiver it came from, its key; the Rx has one, 0
-uint8_t frame_open(tFrame* const frame, uint32_t cycle, uint8_t slot, uint8_t lane)
+// and of the other end: another receiver's answer has the link's sync word too
+bool frame_check(tFrame* const frame, uint8_t len)
+{
+#ifdef DEVICE_IS_RECEIVER
+    if (frame->status.from_rx) return false;
+#else
+    if (!frame->status.from_rx) return false;
+#endif
+    return frame_whole(frame, len);
+}
+
+
+uint8_t _frame_open(tFrame* const frame, uint32_t cycle, uint8_t slot, uint8_t lane)
 {
     uint8_t* header = (uint8_t*)&(frame->status);
     uint8_t header_len = FRAME_STATUS_LEN + frame_layout.plain;
@@ -210,6 +231,18 @@ uint8_t frame_open(tFrame* const frame, uint32_t cycle, uint8_t slot, uint8_t la
 #endif
     if (frame->data_len != len + CRYPTO_PLAIN_MAC_LEN || data[0] != cmd) return FRAME_OPEN_BAD;
     return (crypto.PlainOk(data + len, time_ms, header, header_len, data, len)) ? FRAME_OPEN_PLAIN : FRAME_OPEN_BAD;
+}
+
+
+// slot: the receiver it came from, its key; the Rx has one, 0
+uint8_t frame_open(tFrame* const frame, uint32_t cycle, uint8_t slot, uint8_t lane)
+{
+    if (!net_on()) return _frame_open(frame, cycle, slot, lane);
+    uint8_t by = frame_net(frame)[0]; // sealed without
+    frame_net(frame)[0] = 0;
+    uint8_t res = _frame_open(frame, cycle, slot, lane);
+    frame_net(frame)[0] = by;
+    return res;
 }
 
 
@@ -367,6 +400,7 @@ tTxCmdFrameRxParams rx_params = {};
     rx_params.CustomLbt = Setup.Common[Config.ConfigId].CustomLbt;
     rx_params.CustomPowerMaxDbm = Setup.Common[Config.ConfigId].CustomPowerMaxDbm;
     rx_params.RxCount = Setup.Common[Config.ConfigId].RxCount;
+    rx_params.RxNet = Setup.Common[Config.ConfigId].RxNet;
     rx_params.Band2 = Setup.Common[Config.ConfigId].Band2;
 
     _copy_rxsetup_to_cmdframerxparameters(&(rx_params.RxParams));
@@ -434,6 +468,7 @@ tTxCmdFrameRxParams* rx_params = (tTxCmdFrameRxParams*)data;
     Setup.Common[0].CustomLbt = rx_params->CustomLbt;
     Setup.Common[0].CustomPowerMaxDbm = rx_params->CustomPowerMaxDbm;
     Setup.Common[0].RxCount = rx_params->RxCount;
+    Setup.Common[0].RxNet = rx_params->RxNet;
     Setup.Common[0].Band2 = rx_params->Band2;
 
     // don't take over Rx parameters if there is a layout version mismatch

@@ -56,6 +56,8 @@ typedef enum {
 #define LINK_HDR_SLOT_MASK      0x03
 #define LINK_HDR_RX_SLOT_MASK   0x03 // Rx: the slot it answers in
 #define LINK_HDR_RX_ACK_B_SHIFT 2    // Rx, one frame on both radios: the ack for lane B, 3 bits
+#define LINK_HDR_TX_REPEAT      0x08 // Tx, Relay: the first turn is for a receiver that repeats this frame
+#define LINK_HDR_RX_DIRECT      0x40 // Rx, Relay: it heard the Tx itself in this cycle
 #define LINK_HDR_TX_ALL         0x40 // Tx: a command for every receiver; the slot field names the one whose own settings it carries
 #define LINK_HDR_BOND_SINGLE    0x80 // bonded radios: this frame went out of both, read it as one lane
 
@@ -320,7 +322,7 @@ typedef struct
     uint8_t Privacy : 4;
     uint8_t Region;
     uint8_t DynPower;
-    uint8_t spare4;
+    uint8_t RxNet;
     uint8_t RadioScheme;
     tCmdFrameRxParameters RxParams; // 7 bytes
     uint32_t CustomFreqKHz;

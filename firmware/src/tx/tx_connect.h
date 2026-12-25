@@ -67,6 +67,7 @@ void link_init(void)
         slot_init(s);
         rarq[s].Init();
     }
+    if (HW_RELAY) net.Init();
 
     stats.Init(Config.frame_rate_hz, Config.frame_rate_ms);
     antennas_init();
@@ -225,6 +226,12 @@ bool cycle_receive(void)
         if (rxslot[s].rx_status != RX_STATUS_NONE && !bind.IsInBind() && s == rx_selected) slot_stats_signal(s);
         if (rxslot[s].heard) any_heard = true;
         slot_connect_update(s, rxslot[s].heard);
+    }
+
+    if (net_on()) {
+        uint8_t heard = 0;
+        for (uint8_t s = 0; s < Config.RxCount; s++) if (rxslot[s].heard || rxslot[s].asks) heard |= 1 << s;
+        net.Over(heard);
     }
 
     answers_update();

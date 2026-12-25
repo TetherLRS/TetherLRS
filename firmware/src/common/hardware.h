@@ -175,6 +175,15 @@ const uint16_t HW_PRIVACY = 0;
 const uint16_t HW_PRIVACY = (1 << PRIVACY_NUM) - 1;
 #endif
 
+#if defined DEVICE_HAS_NO_RELAY && defined DEVICE_IS_RECEIVER
+#error a receiver has to know the frames of any Tx
+#endif
+#ifdef DEVICE_HAS_NO_RELAY
+const uint16_t HW_RELAY = 0;
+#else
+const uint16_t HW_RELAY = 0x03; // off, auto
+#endif
+
 #if defined DEVICE_HAS_RADIO_PER_BAND
 const uint16_t HW_RADIO_SCHEMES = (1 << RADIO_SCHEME_AUTO) | (1 << RADIO_SCHEME_SINGLE) | (1 << RADIO_SCHEME_DUAL_BAND);
 #elif defined USE_SX2

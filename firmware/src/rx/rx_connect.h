@@ -38,6 +38,7 @@ bool serial_data_old(void) { return !connected(); }
 // when the receiver answers a frame: later by its slot when there are several (up to about 200 ms)
 uint32_t rxclock_shift_us(void)
 {
+    if (net_on() && !bind.IsInBind()) return net.ShiftUs();
     uint32_t shift_us = RX_ANSWER_US;
     if (Config.RxSlot < Config.RxCount) shift_us += Config.RxSlot * Config.SlotPeriod_ms * 1000;
     return shift_us;
@@ -84,6 +85,7 @@ void link_init(void)
     stats.Init(Config.frame_rate_hz, Config.frame_rate_ms);
     antennas_init();
     frame_layout_init();
+    if (HW_RELAY) net.Init();
     share.Init(frame_share_conf());
     sender.Init();
     sender.SetCut(true);
@@ -275,6 +277,7 @@ void connect_update(bool received)
     }
 
     if (!received && cycles_unheard < UINT8_MAX) cycles_unheard++;
+    if (!received && net_on()) net.Missed();
     if (vain_cycles) vain_cycles--;
 
     if (connect_state != CONNECT_STATE_LISTEN && connect_tmo_cnt && !connect_in_vain()) {

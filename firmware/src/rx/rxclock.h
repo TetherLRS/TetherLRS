@@ -78,10 +78,14 @@ class tRxClock
     void Heard(uint8_t antenna, int32_t late_us, bool nominal = false);
     void Wait(int32_t us) { clock_wait_10us = us / 10; } // the next frame may end so much later than the nominal one
     int32_t Off(uint8_t antenna, int32_t late_us);
+    void Turn(uint32_t shift_us) { SetShift(shift_us); } // the ISR takes it with the next tick
+    int32_t Since(void);
     uint16_t TakeMissed(void);
 
     void init_isr_off(void);
     void enable_isr(void);
+
+    uint16_t tick_10us;
 };
 
 
@@ -141,6 +145,7 @@ void tRxClock::Change(uint16_t period_ms, uint32_t shift_us, int32_t later_us)
 void tRxClock::Heard(uint8_t antenna, int32_t late_us, bool nominal)
 {
     if (!CLOCK_PERIOD_10US) while(1){}
+    tick_10us = clock_mark_10us[antenna] + late_us / 10;
     if (cycles_missed) return; // it came before all of them
 
     int32_t late_10us = late_us / 10;
@@ -182,6 +187,14 @@ int32_t tRxClock::Off(uint8_t antenna, int32_t late_us)
     while (off_10us > period / 2) off_10us -= period; // CCR1 is the end of this cycle's frame, or of the next one's
     while (off_10us < -period / 2) off_10us += period;
     return off_10us * 10;
+}
+
+
+// since the last frame's nominal end, which is a little ahead of a short one's
+int32_t tRxClock::Since(void)
+{
+    uint16_t since_10us = (uint16_t)CLOCK_TIMx->CNT - tick_10us;
+    return 10 * ((since_10us > 60000) ? (int32_t)since_10us - 65536 : (int32_t)since_10us);
 }
 
 

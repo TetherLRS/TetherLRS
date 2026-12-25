@@ -166,9 +166,12 @@ class tRxClock
     void Wait(int32_t us);
     int32_t Off(uint8_t antenna, int32_t late_us);
     uint16_t TakeMissed(void);
+    void Turn(uint32_t shift_us);
+    int32_t Since(void) const { return (int32_t)(GET_MICROS() - tick_us); } // the last frame's nominal end
 
   private:
     bool initialized = false;
+    tick_t tick_us;
 };
 
 
@@ -229,6 +232,21 @@ void tRxClock::Reset(void)
 }
 
 
+// this end's turn is another one: the event that is due next moves along
+IRAM_ATTR void tRxClock::Turn(uint32_t shift_us)
+{
+    if (shift_us == CLOCK_SHIFT_US) return;
+    ENTER_CRITICAL_API();
+#ifdef ESP32
+    esp_timer_stop(event_timer);
+#endif
+    next_rx_us += (int32_t)shift_us - (int32_t)CLOCK_SHIFT_US;
+    CLOCK_SHIFT_US = shift_us;
+    schedule_next(GET_MICROS());
+    EXIT_CRITICAL_API();
+}
+
+
 // another mode, once this cycle's doPostReceive came: the next frame's nominal end is that much later than it was due
 IRAM_ATTR void tRxClock::Change(uint16_t period_ms, uint32_t shift_us, int32_t later_us)
 {
@@ -249,6 +267,7 @@ IRAM_ATTR void tRxClock::Change(uint16_t period_ms, uint32_t shift_us, int32_t l
 // where the next frame is due a period later. The answer goes at once, or with nominal it waits for that end too
 IRAM_ATTR void tRxClock::Heard(uint8_t antenna, int32_t late_us, bool nominal)
 {
+    tick_us = mark_us[antenna] + late_us;
     if (cycles_missed) return; // it came before all of them, and its mark may have waited as long as the loop
 
     ENTER_CRITICAL_API();

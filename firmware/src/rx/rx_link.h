@@ -355,6 +355,10 @@ void set_transmit_status(tFrame* const frame, uint8_t antenna)
     if (Config.Bonded && bond_single_rx) {
         link_header |= LINK_HDR_BOND_SINGLE | (rarq[LINK_LANE_B].seq << LINK_HDR_RX_ACK_B_SHIFT);
     }
+    if (net_on()) {
+        if (net.known && net.direct) link_header |= LINK_HDR_RX_DIRECT;
+        net.Tell(frame);
+    }
     frame_set_link_header(frame, link_header);
 }
 
@@ -484,8 +488,9 @@ void answer_prepare(uint8_t antenna)
         bool ask = link_hello || !crypto.SessionKeys() || rx_keys != RX_KEYS_GOOD;
         answer_ready = (ask) ? prepare_hello(antenna) : prepare_frame(antenna);
         if (!answer_ready) out_frames_held(&sender, rx_lanes());
+        else if (net_on()) net.Mark(&outFrame[LINK_LANE_A]);
     }
-    if (answer_ready && !transmit_listens_first(antenna)) answer_load();
+    if (answer_ready && !transmit_listens_first(antenna) && !(net_on() && net.Busy())) answer_load(); // the turns before are the others'
 }
 
 
@@ -502,6 +507,7 @@ bool answer_send(bool in_time)
         return false;
     }
     if (!answer_loaded) answer_load();
+    answer_loaded = false;
     radio_send_loaded(answer_antenna);
     return true;
 }
@@ -615,6 +621,7 @@ void receive_none(uint8_t lane)
 // how much later one of half a cycle would have ended, and the clock takes it for missed
 int32_t frame_late_us(tFrame* const frame, uint8_t antenna)
 {
+    if (net_on() && (frame->status.from_rx || frame_by(frame))) return net.LateUs(frame, antenna);
     return RX_LATE_US + (int32_t)radio_toa_us(antenna, Config.FrameLenHalf) - (int32_t)radio_toa_us(antenna, frame->len);
 }
 
@@ -648,6 +655,7 @@ void own_clock_keep(tFrame* const frame, uint8_t antenna, uint32_t cycle)
 // the frame is the Tx's: the cycle it was sent in, and its end, are where this end is now
 void frame_sets_cycle(tFrame* const frame, uint8_t antenna, uint32_t cycle)
 {
+    if (net_on() && !lanes_heard) net.Take(frame);
     if (!lanes_heard) {
         in_step = fhss.Follow(cycle);
         hopped = true;
@@ -695,6 +703,23 @@ bool take_frame(tFrame* const frame, uint8_t antenna, uint8_t lane)
 }
 
 
+// Relay: a receiver without a link goes along with the ones that have it, from any answer it hears. Then it is there
+// when one of them repeats a frame of the Tx for it
+extern uint8_t connect_state;
+extern uint16_t connect_listen_cnt;
+
+void go_along_with(tFrame* const frame, uint8_t antenna)
+{
+    if (connect_state != CONNECT_STATE_LISTEN || lanes_heard || own_clock.kept) return;
+    uint32_t cycle = net.CycleOf(frame);
+    if (!fhss.Fits(antenna, cycle)) return;
+    fhss.Follow(cycle);
+    hopped = true;
+    rxclock.Heard(antenna, frame_late_us(frame, antenna), true);
+    connect_listen_cnt = 0;
+}
+
+
 // a frame is in the radio. False: it was nobody's, or could not be read
 bool read_frame(uint8_t antenna)
 {
@@ -713,6 +738,11 @@ bool read_frame(uint8_t antenna)
     if (rand() % 100 < TLRS_TEST_LOSS) valid = false;
 #endif
     radio_read_signal(antenna); // also when the frame is bad
+    if (net_on() && frame_whole(frame, len)) {
+        if (frame->status.from_rx || frame_by(frame)) net.Heard(frame, antenna);
+        if (frame->status.from_rx) { go_along_with(frame, antenna); return false; }
+        net.Keep(frame);
+    }
     if (!valid) {
         if (link_rx_status[antenna] == RX_STATUS_NONE) event_log.FrameBroken(); // once, others' answers follow
         link_rx_status[antenna] = RX_STATUS_INVALID;
@@ -736,6 +766,7 @@ bool read_frame(uint8_t antenna)
 // every radio has its frame, there is nothing to wait for: the cycle can be taken up before its time
 bool cycle_whole(void)
 {
+    if (net_on() && lanes_heard && !bind.IsInBind()) return true; // the first turn may be this end's
     return lanes_heard && !bind.IsInBind() && (!USE_ANTENNA1 || link_rx_status[ANTENNA_1] == RX_STATUS_VALID) &&
            (!USE_ANTENNA2 || link_rx_status[ANTENNA_2] == RX_STATUS_VALID);
 }
@@ -753,6 +784,21 @@ void radio_event(uint8_t antenna)
         } else if (ev & RADIO_EVENT_ERROR) { // this answer does not get out any more
             link_state = LINK_STATE_RECEIVE;
         }
+        return;
+    }
+
+    if (net_on() && !bind.IsInBind() && net.Sending()) {
+        if (ev & (RADIO_EVENT_SENT | RADIO_EVENT_ERROR)) net.Sent(antenna);
+        return;
+    }
+    if (net_on() && !bind.IsInBind() && net.Listening()) {
+        if (ev & RADIO_EVENT_FRAME) {
+            tFrame* frame = in_frame(antenna);
+            uint8_t len = radio_read_frame(antenna, FRAME_AIR(frame), FRAME_LEN_MAX);
+            radio_read_signal(antenna);
+            if (frame_whole(frame, len) && (frame->status.from_rx || frame_by(frame))) net.Heard(frame, antenna);
+        }
+        radio_listen(antenna);
         return;
     }
 

@@ -730,6 +730,9 @@ static int node_get(const char* what, int i)
     }
     if (!strcmp(what, "baud")) return Serials.baud;
     if (!strcmp(what, "slot")) return slot_connected(i);
+    if (!strcmp(what, "net_hidden")) return net.Hidden(i);
+    if (!strcmp(what, "net_via")) return net.Via(i);
+    if (!strcmp(what, "net_direct")) return net.Direct(i);
     if (!strcmp(what, "swapped")) { int n = 0; for (int k = 0; k < fhss.Cnt(ANTENNA_1); k++) n += channel_watch.Swapped(0, k); return n; }
     if (!strcmp(what, "turn_min")) return cycle_times.turn_min_us;
     if (!strcmp(what, "turn_max")) return cycle_times.turn_max_us;
@@ -741,6 +744,8 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "task")) return link_task | (link_task_slot << 4);
 #else
     if (!strcmp(what, "start_bind")) { bind.Start(); return 1; }
+    if (!strcmp(what, "net_level")) return net.level[i];
+    if (!strcmp(what, "net_repeated")) return net.repeated;
     if (!strcmp(what, "state")) return connect_state;
     if (!strcmp(what, "task")) return link_task;
 #endif

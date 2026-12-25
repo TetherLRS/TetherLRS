@@ -193,6 +193,10 @@ bool prepare_frame(uint8_t antenna)
     stats.FrameSent(!sender.Pending(LINK_LANE_A) || !sender.arq[LINK_LANE_A].tries);
 
     uint8_t link_header = choose_status_slot(startup);
+    if (net_on()) {
+        net.Plan(startup, link_task_slot);
+        if (net.plan.repeat) link_header |= LINK_HDR_TX_REPEAT;
+    }
     tRxSlot* rs = &rxslot[status_slot];
 
     uint8_t lq_serial = stats.GetLQ_serial();
@@ -218,6 +222,7 @@ bool prepare_frame(uint8_t antenna)
         frame->tx.rx_silent = (one_way) ? 1 : 0;
         frame_set_acks(frame, rarq);
         frame_set_link_header(frame, link_header);
+        if (net_on()) net.Put(frame);
 
         if (startup) return prepare_startup(frame, one_way);
         if (!frame_fill(frame, &sender, lane, rarq[lane].seq, FRAME_DATA_MAX, stream.Takes())) ok = false; // what was sent before goes again as it is
@@ -378,9 +383,15 @@ bool slot_receive(uint8_t slot, tFrame* const frame)
     tRxSlot* rs = &rxslot[slot];
     uint8_t rx = (Config.Bonded) ? 0 : slot; // bonded lanes are one receiver, whose key is slot 0's
 
-    if (frame_cycle(frame) != fhss.Cycle()) return false; // an answer of another cycle, sent again
+    uint32_t cycle = fhss.Cycle();
+    if (net_on()) {
+        cycle -= (frame_by(frame) >> NET_BY_AGE_SHIFT) & NET_BY_AGE_MASK;
+        if (!net.New(slot, cycle)) return false;
+    }
 
-    switch (frame_open(frame, fhss.Cycle(), rx, (Config.Bonded) ? slot : 0)) {
+    uint8_t res = frame_open(frame, cycle, rx, (Config.Bonded) ? slot : 0);
+    if (net_on() && res != FRAME_OPEN_BAD) net.Heard(slot, frame, cycle);
+    switch (res) {
     case FRAME_OPEN_PLAIN:
         receive_hello(frame, rx);
         return true;
@@ -466,6 +477,7 @@ void channels_update(void)
                 ok = ok && (rxslot[0].heard || rxslot[1].heard) && !(rxslot[0].missed & (1 << a));
             } else {
                 for (uint8_t s = 0; s < Config.RxCount; s++) {
+                    if (net_on() && !net.Expects(s)) continue;
                     if (slot_connected(s) && (!rxslot[s].heard || (rxslot[s].missed & (1 << a)))) ok = false;
                 }
             }
@@ -529,6 +541,8 @@ bool read_frame(uint8_t antenna)
     if (rand() % 100 < TLRS_TEST_LOSS) valid = false;
 #endif
     radio_read_signal(antenna); // also when the frame is bad
+    if (net_on() && !valid && !frame->status.from_rx && frame_whole(frame, len)) return true; // this end's own, repeated
+    if (net_on() && valid) net.Signal(((frame_by(frame)) ? frame_by(frame) : frame_link_header(frame)) & NET_BY_WHO_MASK, radio_rssi(antenna));
     if (!valid) event_log.FrameBroken();
 
     // its slot is in the link header, or told by the time when it could not be read; bonded radios: the antenna is
@@ -540,8 +554,9 @@ bool read_frame(uint8_t antenna)
     } else if (Config.LinkHeader) {
         slot = (valid) ? (frame_link_header(frame) & LINK_HDR_RX_SLOT_MASK) : slot_from_time();
         if (slot >= Config.RxCount) slot = Config.RxCount - 1;
+        if (net_on() && !valid) slot = net.Whose(slot);
     }
-    bool more = (slot + 1 < Config.RxCount);
+    bool more = (net_on() || slot + 1 < Config.RxCount);
 
     bool first = (rxslot[slot].rx_status != RX_STATUS_VALID);
     if (valid && first) {

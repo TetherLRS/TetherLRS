@@ -175,6 +175,7 @@ tShareRx share;
 uint16_t tick_1hz_cycles;
 
 #include "../common/link_move.h"
+#include "rx_net.h"
 #include "rx_link.h"
 #include "rx_connect.h"
 
@@ -240,6 +241,7 @@ void link_state_do(void)
 {
     switch (link_state) {
     case LINK_STATE_RECEIVE:
+        if (net_on() && net.Busy()) break; // the others have their turns
         if (own_clock_due) {
             if (!cycle_taken) own_clock_back();
             break;
@@ -250,6 +252,7 @@ void link_state_do(void)
         }
         fhss.HopToNext();
         hopped = true;
+        if (net_on()) net.Cycle();
         radios_tune();
         radios_listen();
         link_state = LINK_STATE_RECEIVE_WAIT;
@@ -260,8 +263,8 @@ void link_state_do(void)
     case LINK_STATE_TRANSMIT:
         // Rx Downlink off: beside a receiver that answers; a slot beyond Rx Count has no reply window either
         if ((rx_silent || Setup.Rx.Downlink == RX_DOWNLINK_OFF || Config.RxSlot >= Config.RxCount ||
-             rx_keys == RX_KEYS_UNPROVEN) && !bind.IsInBind()) {
-            sx_serial.discard(); // or the autopilot's old data would go out once the downlink is back
+             rx_keys == RX_KEYS_UNPROVEN || (net_on() && !net.Answers())) && !bind.IsInBind()) {
+            if (!net_on() || net.Answers()) sx_serial.discard(); // or the autopilot's old data would go out once the downlink is back
             if (rx_silent) share.Told(0); // the cycle is all the Tx's
         } else {
             answer_prepare(tdiversity.Antenna());
@@ -327,6 +330,7 @@ INITCONTROLLER_END
 
     radios_unstick();
     link_state_do();
+    if (net_on() && !bind.IsInBind()) net.Do();
 
     if (doPostReceive && cycle_taken) {
         doPostReceive = false;

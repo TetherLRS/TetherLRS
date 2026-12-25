@@ -310,7 +310,8 @@ void configure_cycle(void)
 void configure_connect(void)
 {
     uint16_t tmo_ms = CONNECT_TMO_MS;
-    if (tmo_ms < 5 * Config.frame_rate_ms) tmo_ms = 5 * Config.frame_rate_ms; // the EU's XLong needs a few frames
+    uint8_t cycles = (Config.Net) ? 12 : 5; // the EU's XLong needs a few frames; a hidden receiver has every other cycle
+    if (tmo_ms < cycles * Config.frame_rate_ms) tmo_ms = cycles * Config.frame_rate_ms;
     Config.connect_tmo_systicks = tmo_ms;
 
     // a listening receiver stays on a channel for two rounds of the Tx: with a privacy level each has another order
@@ -380,6 +381,7 @@ void setup_configure_config(uint8_t config_id)
     Config.Mode = common->Mode;
     Config.ModeAuto = (common->Mode == MODE_AUTO);
     Config.RxCount = common->RxCount + 1;
+    Config.Net = (HW_RELAY && common->RxNet && Config.RxCount > 1);
     Config.CustomLbt = common->CustomLbt;
     Config.CustomPowerMaxDbm = common->CustomPowerMaxDbm;
     Config.CustomFreqKHz = common->CustomFreqKHz;

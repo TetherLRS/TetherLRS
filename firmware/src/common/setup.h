@@ -38,6 +38,7 @@ void setup_configure_metadata(void)
     SetupMetaData.Privacy_allowed_mask = HW_PRIVACY;
     SetupMetaData.RadioScheme_allowed_mask = HW_RADIO_SCHEMES;
     SetupMetaData.Region_allowed_mask = HW_REGIONS;
+    SetupMetaData.RxNet_allowed_mask = HW_RELAY;
 
     power_optstr_from_rfpower_list(SetupMetaData.Tx_Power_optstr, rfpower_list, RFPOWER_LIST_NUM);
     SetupMetaData.Tx_SerialPort_allowed_mask = HW_TX_SERIAL_PORT;
@@ -149,6 +150,7 @@ void setup_default(uint8_t config_id)
     common->PeerRadioCount = 1;
     common->PeerRadioBands = 0;
     common->RxCount = 0; // one receiver
+    common->RxNet = 0;
     common->Band2 = 0; // off
 
     setup_default_tx(config_id);
@@ -187,6 +189,7 @@ void setup_sanitize_common(uint8_t config_id)
     common->DynPower = setup_option(common->DynPower, 2, SETUP_DYN_POWER);
     common->RadioScheme = setup_option(common->RadioScheme, RADIO_SCHEME_NUM, RADIO_SCHEME_AUTO, HW_RADIO_SCHEMES);
     common->RxCount = setup_option(common->RxCount, RX_SLOT_NUM, 0);
+    common->RxNet = setup_option(common->RxNet, 2, 0, HW_RELAY);
     common->CustomLbt = setup_option(common->CustomLbt, 2, 1);
     setup_limit<uint8_t>(&common->PeerRadioCount, 1, 2, 1);
     setup_limit<uint32_t>(&common->CustomFreqKHz, 100000, 2500000, 869525);
@@ -234,7 +237,6 @@ void setup_sanitize_common(uint8_t config_id)
     common->Band2 = setup_option(common->Band2, FREQUENCY_BAND_NUM + 1, 0, bands2);
     SetupMetaData.Band2_allowed_mask = bands2;
 
-    common->spare0 = 0xFF;
     memset(common->spare, 0xFF, sizeof(common->spare));
 }
 
