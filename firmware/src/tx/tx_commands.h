@@ -25,6 +25,7 @@ bool rx_log_here; // and it is in rx_log
 tRxCmdFrameRxLog rx_log;
 uint8_t link_startup_cnt; // cycles since the last setup request to a receiver that is not connected
 bool one_way_counted; // this session has a number of its own
+uint8_t store_slots; // the receivers that were there when a STORE began, a bit each
 
 
 bool link_one_way(void) { return (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF); }
@@ -83,6 +84,7 @@ bool link_task_set(uint8_t task, uint8_t slot = 0xFF) // 0xFF: the selected rece
         break;
     case LINK_TASK_TX_STORE_RX_PARAMS: // store rx parameters
         link_task_delay_ms = (link_one_way()) ? 500 + 3 * Config.frame_rate_ms : 2000 + 24 * Config.frame_rate_ms; // at most
+        store_slots = slots_connected();
         break;
     case LINK_TASK_TX_SET_RX_PARAMS: // the receiver, or every connected one, answers it, or it ends here
         link_task_delay_ms = 5000 + ((net_on()) ? 24 * Config.frame_rate_ms : 0);
@@ -264,8 +266,8 @@ void receive_hello(tFrame* const frame, uint8_t slot)
 }
 
 
-// a STORE is one payload, which goes until every receiver that is connected has it: one that missed it would be left
-// behind with the old settings
+// a STORE is one payload, which goes until every receiver that was there has it, also one that is not heard for a moment:
+// one that missed it would be left behind with the old settings
 bool link_task_stores(void) { return (link_task == LINK_TASK_TX_STORE_RX_PARAMS && link_task_sent && sender.Pending(LINK_LANE_A)); }
 
 

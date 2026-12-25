@@ -427,7 +427,7 @@ void answers_update(void)
     for (uint8_t s = 0; s < link_frames(); s++) if (rxslot[s].heard) any_heard = true;
     if (any_heard) share.Heard(rs->blocked, rs->queued, rs->data); else share.Missed();
 
-    if (!connected()) {
+    if (!connected() && !link_task_stores()) {
         sender.Drop();
         for (uint8_t s = 0; s < Config.RxCount; s++) if (rxslot[s].heard) sender.Skip(rxslot[s].ack);
         return;
@@ -459,8 +459,9 @@ void answers_update(void)
     }
 
     bool all_have_it = true;
+    uint8_t waits_for = slots_connected() | ((link_task_stores()) ? store_slots : 0);
     for (uint8_t s = 0; s < Config.RxCount; s++) {
-        if (!slot_connected(s)) continue;
+        if (!(waits_for & (1 << s))) continue;
         if (rxslot[s].heard && sender.arq[LINK_LANE_A].Has(rxslot[s].ack)) acked_slots |= (1 << s);
         if (!(acked_slots & (1 << s))) all_have_it = false;
     }
