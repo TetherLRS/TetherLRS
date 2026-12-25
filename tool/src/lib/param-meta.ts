@@ -94,7 +94,7 @@ const META: Record<string, ParamMeta> = {
   },
   'Rx Mav Round': {
     label: 'Rounded telemetry',
-    help: 'Auto: while the link is full, attitude, speeds and vibration in MAVLink go with fewer digits, exact to 0.01 % of their value, and about a third more telemetry gets through. Positions, altitudes, parameters, missions and commands are never touched. Off sends every digit, always.',
+    help: 'Auto: while the link is full, attitude, speeds and vibration in MAVLink go with fewer digits, exact to 0.01 % of their value, and about a third more telemetry gets through. Positions, altitudes, parameters, missions and commands are never touched. Any other data is left as it is. Off sends every digit, always.',
   },
 };
 

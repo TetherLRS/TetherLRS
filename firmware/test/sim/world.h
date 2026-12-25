@@ -25,6 +25,7 @@
 #include <vector>
 #include "sim.h"
 #include "../telemetry.h"
+#include "../../src/common/stream_round.h"
 
 
 #define SIM_NODES       5 // a ground radio and four receivers
@@ -548,12 +549,37 @@ struct tTake // the device at the other end; counts from its making on
 };
 
 
+// whether b is a, a message of MAVLink 2, as Rx Mav Round may leave it
+static bool rounded_from(const tBytes& a, const tBytes& b)
+{
+    if (a.size() != b.size() || a[0] != 0xFD || a[2]) return false;
+    size_t len = a[1];
+    for (auto& msg : stream_round_msgs) {
+        if (msg.id != (a[7] | a[8] << 8) || a[9]) continue;
+        uint16_t crc = 0xFFFF;
+        for (size_t i = 1; i < 10 + len; i++) crc = crc16(crc, b[i]);
+        crc = crc16(crc, msg.extra);
+        if (b[10 + len] != (crc & 0xFF) || b[11 + len] != crc >> 8 || memcmp(&a[0], &b[0], 10)) return false;
+        for (size_t at = 0; at < len; at += 4) {
+            size_t n = std::min(len - at, (size_t)4);
+            if (!memcmp(&a[10 + at], &b[10 + at], n)) continue;
+            float x = 0, y = 0; // MAVLink 2 leaves out the zeros at the end
+            memcpy(&x, &a[10 + at], n);
+            memcpy(&y, &b[10 + at], n);
+            if (at / 4 > 63 || !(msg.words >> (at / 4) & 1) || !(fabsf(x - y) <= fabsf(x) * 0.000125f)) return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+
 struct tTakeMessages // the same, for the modes that carry messages. What the radios themselves add does not count
 {
     int node;
     tFeed* from;
     size_t pos, first;
-    uint32_t sent = 0, got = 0, bytes = 0;
+    uint32_t sent = 0, got = 0, rounded = 0, bytes = 0;
 
     tTakeMessages(int _node, tFeed* _from) : node(_node), from(_from), pos(W.node[_node].out.size()), first(_from->sent.size()) {}
 
@@ -567,8 +593,9 @@ struct tTakeMessages // the same, for the modes that carry messages. What the ra
         size_t n = 0;
         for (auto& m : b) {
             size_t k = n;
-            while (k < a.size() && a[k] != m) k++;
+            while (k < a.size() && a[k] != m && !rounded_from(a[k], m)) k++;
             if (k == a.size()) continue;
+            if (a[k] != m) rounded++;
             n = k + 1;
             got++;
             bytes += m.size();
@@ -580,7 +607,7 @@ struct tTakeMessages // the same, for the modes that carry messages. What the ra
     {
         Do();
         bool ok = (sent && got * 100 >= sent * percent);
-        printf("  %-4s %s: %u of %u messages, %u bytes\n", (ok) ? "ok" : "BAD", what, got, sent, bytes);
+        printf("  %-4s %s: %u of %u messages, %u bytes, %u rounded\n", (ok) ? "ok" : "BAD", what, got, sent, bytes, rounded);
         if (!ok) failures++;
         return ok;
     }

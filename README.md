@@ -16,12 +16,13 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
 - **A serial link, both ways**: MAVLink (ArduPilot, PX4, INAV), MSP (INAV) or any data in transparent mode, between
   a ground station program and the flight controller. No RC channels: fly with your usual radio link, TetherLRS
   carries the telemetry, missions and commands.
-- **A speed for every distance**: Turbo+ (20 kB/s each way), Turbo (11), Fast+ (9.2), Fast (4.1), Medium (2.6),
-  Long (1.5) and XLong (0.7), on LoRa, FSK and FLRC, with frequency hopping; 2.4 GHz, 915 MHz (US), 868 MHz, 866 MHz (India) and 433 MHz, on SX1280,
-  SX127x and LR1121 radios.
-- **More telemetry than the speed says**: the radios learn what the messages of MAVLink and MSP look like and send only
-  what is new in them, about 2.7 times as much telemetry in the same time, by themselves in every serial mode. The
-  speeds above are for data that cannot be made smaller.
+- **A speed for every distance**: on Auto the link picks it by itself. By hand: Turbo+ and Turbo for a lot of data close by,
+  Fast for telemetry with a good signal, Long for distance, XLong for the last bit of it ([which one to
+  choose](https://github.com/TetherLRS/TetherLRS/wiki/Parameters#speeds)). On LoRa, FSK and FLRC, with frequency hopping;
+  2.4 GHz, 915 MHz (US), 868 MHz, 866 MHz (India) and 433 MHz, on SX1280, SX127x and LR1121 radios.
+- **Compressed telemetry**: the radios learn what the messages of MAVLink and MSP look like and send only what is new in
+  them, about a third of the bytes, by themselves in every serial mode. While the link is full the last digits of attitude,
+  speeds and vibration, which are noise, are rounded too, and still more gets through.
 - **The air goes to whoever has data**: the two directions share every cycle by themselves, nothing to set. With data
   one way only it gets up to twice the speed, with data both ways half each.
 - **Encryption** (off from the factory): what somebody records, forges or sends again is worth nothing, and the channels

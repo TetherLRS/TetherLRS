@@ -154,9 +154,10 @@ and again when its stream makes no sense. A Tx needs 6.5 kB more for each, so on
 The two directions have tables of their own: what a vehicle sends has more kinds of messages, and longer ones, than what it
 is sent.
 
-With *Rx Mav Round* on auto the receiver also rounds, while more than two cycles' data waits and for two seconds after, the
-floats of 17 MAVLink messages to 12 bits (`common/stream_round.h`): their last digits are noise, and most of what is left of
-compressed telemetry. 23 to 27 % is left then. It is off from the factory, as it is the one thing that changes the data.
+With *Rx Mav Round* on auto, as it is from the factory, the receiver also rounds the floats of 17 MAVLink messages to 12 bits
+(`common/stream_round.h`), while more than two cycles' data waits and for two seconds after: their last digits are noise, and
+most of what is left of compressed telemetry. 23 to 27 % is left then. It is the one thing that changes the data, in
+transparent mode too; with off everything comes out as it went in.
 
 In the MAVLink and MSP modes the messages go in their usual form when the stream is compressed, which leaves less of them
 than of the short form of MAVLink, mavlinkX; that one stays for what goes to several receivers and for boards that do not compress
