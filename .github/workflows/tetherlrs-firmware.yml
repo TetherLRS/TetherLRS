@@ -2,7 +2,7 @@
 # target; on a v* tag publishes them as a GitHub Release with manifest.json for the tool (env, chip, offsets, sizes,
 # sha256), and the web app with the firmware on GitHub Pages. Per ESP env: <env>.bin for the ELRS web page or an
 # update over TetherLRS, <env>-full.bin for the ESP ROM bootloader at 0x0. Per STM32 target: a .hex, or an .elrs for R9
-# boards with the ExpressLRS bootloader. An -RC tag is a normal release, so the repository page shows it.
+# boards with the ExpressLRS bootloader. An -RC tag is a pre-release: the latest release stays the one people are given.
 name: TetherLRS firmware
 
 on:
@@ -40,7 +40,7 @@ jobs:
           npx vitest run
           npx svelte-check --threshold error
 
-  # mLRS's own build script with Arm's toolchain, the ST drivers and the DroneCAN library it generates
+  # with Arm's toolchain, ST's drivers and the DroneCAN library
   stm32:
     runs-on: ubuntu-24.04
     defaults:
@@ -183,48 +183,22 @@ jobs:
             gh release upload "$tag" "$f"
             sleep 1
           done
-          gh release edit "$tag" --draft=false --latest
+          case "$tag" in
+            *-*) gh release edit "$tag" --draft=false --prerelease ;;
+            *) gh release edit "$tag" --draft=false --latest ;;
+          esac
       - uses: actions/upload-artifact@v4
         with:
           name: release-files
           path: rel
 
-  # the web app, with this release's firmware next to it (the browser cannot read release assets: CORS)
   pages:
     needs: release
-    runs-on: ubuntu-24.04
     permissions:
+      contents: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Web app
-        working-directory: tool
-        env:
-          BASE_PATH: /${{ github.event.repository.name }}
-        run: |
-          npm ci
-          npm run build
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-files
-          path: rel
-      - name: Firmware next to the web app
-        run: |
-          mkdir -p "tool/build/firmware/${{ github.ref_name }}" tool/build/firmware/latest
-          cp rel/* "tool/build/firmware/${{ github.ref_name }}/"
-          cp rel/* tool/build/firmware/latest/
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: tool/build
-      - id: deploy
-        uses: actions/deploy-pages@v4
+    uses: ./.github/workflows/tetherlrs-pages.yml
 
   # the desktop app for Windows, macOS and Linux, attached to the same release
   desktop:
@@ -234,7 +208,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-15, ubuntu-22.04]
+        os: [windows-2022, macos-26, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

@@ -1,8 +1,9 @@
 # TetherLRS: the parts of a release that come after its firmware files, for a tag whose run did not reach them (the
 # v1.0 run stopped on GitHub's secondary rate limit while it uploaded 510 assets): the desktop app for Windows, macOS
-# and Linux attached to that release, and the web app with the release's firmware on GitHub Pages.
+# and Linux attached to that release, and the web app with its firmware on GitHub Pages.
 #   gh workflow run tetherlrs-release-extras.yml -f tag=v1.0
-#   ... -f systems='["macos-15"]' -f pages=false    the app of one system alone
+#   ... -f systems='["macos-26"]' -f pages=false    the app of one system alone
+#   ... -f systems='[]'    the web app alone
 name: TetherLRS release extras
 
 on:
@@ -14,7 +15,7 @@ on:
         type: string
       systems:
         description: Systems to build the desktop app for
-        default: '["windows-2022", "macos-15", "ubuntu-22.04"]'
+        default: '["windows-2022", "macos-26", "ubuntu-22.04"]'
         type: string
       pages:
         description: The web app too
@@ -23,6 +24,7 @@ on:
 
 jobs:
   desktop:
+    if: inputs.systems != '[]'
     permissions:
       contents: write
     strategy:
@@ -54,39 +56,8 @@ jobs:
 
   pages:
     if: inputs.pages
-    runs-on: ubuntu-24.04
     permissions:
       contents: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Web app
-        working-directory: tool
-        env:
-          BASE_PATH: /${{ github.event.repository.name }}
-        run: |
-          npm ci
-          npm run build
-      - name: The release's firmware files
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download "${{ inputs.tag }}" --dir rel --pattern '*.bin' --pattern '*.hex' --pattern '*.elrs' --pattern 'manifest.json'
-      - name: Firmware next to the web app
-        run: |
-          mkdir -p "tool/build/firmware/${{ inputs.tag }}" tool/build/firmware/latest
-          cp rel/* "tool/build/firmware/${{ inputs.tag }}/"
-          cp rel/* tool/build/firmware/latest/
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: tool/build
-      - id: deploy
-        uses: actions/deploy-pages@v4
+    uses: ./.github/workflows/tetherlrs-pages.yml

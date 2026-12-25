@@ -1,0 +1,62 @@
+# TetherLRS: the web app with its firmware next to it (the browser cannot read release assets: CORS), on GitHub Pages.
+# At the root the latest release; in rc/ the newest release candidate, as long as its release is not out. The desktop app
+# of each takes its firmware from the same place.
+# GitHub Pages is replaced as a whole, so both are built every time. Called by the release, and by the release extras.
+name: TetherLRS pages
+
+on:
+  workflow_call:
+
+jobs:
+  pages:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Which releases
+        id: tags
+        run: |
+          stable=$(gh release view --json tagName --jq .tagName)
+          rc=$(gh release list --exclude-drafts --limit 100 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease) | .tagName' | sort -V | tail -1)
+          final=${rc%%-*} # the release it is a candidate of
+          if [ "$final" = "$stable" ] || [ "$(printf '%s\n' "$stable" "$final" | sort -V | tail -1)" != "$final" ]; then rc=; fi
+          echo "root: $stable, rc/: ${rc:-none}"
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tags.outputs.stable }}
+          path: stable
+      - uses: actions/checkout@v4
+        if: steps.tags.outputs.rc != ''
+        with:
+          ref: ${{ steps.tags.outputs.rc }}
+          path: rc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Web app and firmware
+        run: |
+          build() { # folder, tag, path under the site
+            (cd "$1/tool" && npm ci && BASE_PATH="/${{ github.event.repository.name }}$3" npm run build)
+            gh release download "$2" --dir "$1/tool/build/firmware/latest" --pattern '*.bin' --pattern '*.hex' --pattern '*.elrs' --pattern manifest.json
+          }
+          build stable "${{ steps.tags.outputs.stable }}" ""
+          if [ -n "${{ steps.tags.outputs.rc }}" ]; then
+            build rc "${{ steps.tags.outputs.rc }}" /rc
+            mv rc/tool/build stable/tool/build/rc
+          fi
+          du -sh stable/tool/build # GitHub Pages takes 1 GB
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: stable/tool/build
+      - id: deploy
+        uses: actions/deploy-pages@v4
