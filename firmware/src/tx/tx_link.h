@@ -42,9 +42,6 @@ bool sent_marked; // this cycle's frame is out
 uint16_t sent_mark_us; // since then
 
 
-bool link_one_way(void) { return (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF); }
-
-
 //-------------------------------------------------------
 // The Tx's frame
 //-------------------------------------------------------
@@ -71,6 +68,7 @@ bool link_packs(void) { return stream.On(); }
 // the next payload once the last one is through: a command, or data from the serial port
 void load_payload(bool lanes, bool one_way)
 {
+    if (link_task_stores()) return;
     uint8_t len_max = (one_way) ? share.Conf().cap : share.Limit();
     if (len_max > link_move.FrameLenMax()) len_max = link_move.FrameLenMax();
     if (sender.HasRest()) { // of the payload before
@@ -78,7 +76,7 @@ void load_payload(bool lanes, bool one_way)
         return;
     }
 
-    bool cmd = link_task_cmd_due();
+    bool cmd = (link_task != LINK_TASK_NONE);
     if (!sender.Free(lanes, cmd || move_wanted)) return;
 
     if (move_wanted) { // the link may not last without it
@@ -418,7 +416,7 @@ void answers_update(void)
     tRxSlot* rs = &rxslot[0];
 
     if (link_one_way()) { // the last payload goes a few times while there is no newer one
-        if (sender.arq[LINK_LANE_A].tries >= ONE_WAY_TRIES) sender.Drop();
+        if (sender.arq[LINK_LANE_A].tries >= ONE_WAY_TRIES && !link_task_stores()) sender.Drop();
         return;
     }
 

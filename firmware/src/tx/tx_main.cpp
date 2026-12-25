@@ -455,7 +455,7 @@ INITCONTROLLER_END
         if (connected()) link_task_request(LINK_TASK_TX_SET_RX_PARAMS);
         break;
     case TASK_PARAM_STORE:
-        if (connected()) link_task_request(LINK_TASK_TX_STORE_RX_PARAMS); else doParamsStore = true;
+        if (connected() || link_one_way()) link_task_request(LINK_TASK_TX_STORE_RX_PARAMS); else doParamsStore = true;
         break;
     case TASK_PARAM_RELOAD:
         setup_reload();

@@ -27,6 +27,9 @@ uint8_t link_startup_cnt; // cycles since the last setup request to a receiver t
 bool one_way_counted; // this session has a number of its own
 
 
+bool link_one_way(void) { return (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF); }
+
+
 void link_task_init(void)
 {
     link_task = LINK_TASK_NONE;
@@ -79,7 +82,7 @@ bool link_task_set(uint8_t task, uint8_t slot = 0xFF) // 0xFF: the selected rece
         if (slot == rx_selected) SetupMetaData.rx_available = false;
         break;
     case LINK_TASK_TX_STORE_RX_PARAMS: // store rx parameters
-        link_task_delay_ms = 500 + ((net_on()) ? 24 : 3) * Config.frame_rate_ms; // the receiver has it by then, also in a mode of few cycles a second
+        link_task_delay_ms = (link_one_way()) ? 500 + 3 * Config.frame_rate_ms : 2000 + 24 * Config.frame_rate_ms; // at most
         break;
     case LINK_TASK_TX_SET_RX_PARAMS: // the receiver, or every connected one, answers it, or it ends here
         link_task_delay_ms = 5000 + ((net_on()) ? 24 * Config.frame_rate_ms : 0);
@@ -261,11 +264,9 @@ void receive_hello(tFrame* const frame, uint8_t slot)
 }
 
 
-// a STORE goes out once, then its task waits for the time to store here too; the others until they are answered
-bool link_task_cmd_due(void)
-{
-    return (link_task != LINK_TASK_NONE) && !(link_task == LINK_TASK_TX_STORE_RX_PARAMS && link_task_sent);
-}
+// a STORE is one payload, which goes until every receiver that is connected has it: one that missed it would be left
+// behind with the old settings
+bool link_task_stores(void) { return (link_task == LINK_TASK_TX_STORE_RX_PARAMS && link_task_sent && sender.Pending(LINK_LANE_A)); }
 
 
 // with a privacy level the STARTUP deals the keys: it goes in a frame of its own, sealed with the static key
@@ -334,8 +335,7 @@ void link_task_update(void)
     // a change to every receiver: also done when the ones still missing went away
     if (link_task_to_all() && link_task_sent && link_task_all_answered()) link_task_reset();
 
-    // Relay: a STORE is answered, as the receivers stay a little for those behind them
-    if (net_on() && link_task == LINK_TASK_TX_STORE_RX_PARAMS && link_task_sent && !sender.Pending(LINK_LANE_A)) {
+    if (link_task == LINK_TASK_TX_STORE_RX_PARAMS && link_task_sent && !sender.Pending(LINK_LANE_A)) { // they all have it
         doParamsStore = true;
         link_task_reset();
     }

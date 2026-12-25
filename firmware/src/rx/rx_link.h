@@ -188,7 +188,7 @@ bool link_setup_told; // the Tx has this receiver's setup since it started: it m
 bool link_hello; // the Tx has to name this receiver's random before its keys count: tell it
 bool doParamsStore;
 
-#define STORE_STAY_CYCLES  4 // Relay: the receivers behind this one get the order through it, as long as the Tx repeats it
+#define STORE_STAY_CYCLES  4 // the Tx hears that it has the order, and repeats it for the others: with Relay those behind this one get it through it
 uint8_t store_cycles; // left before this end stores, 0: nothing to store
 
 
@@ -244,7 +244,7 @@ void receive_command(tFrame* const frame)
         return;
     case FRAME_CMD_STORE_RX_PARAMS:
         unpack_txcmdframe_setrxparams(data, for_me);
-        if (net_on()) store_cycles = STORE_STAY_CYCLES; else doParamsStore = true;
+        store_cycles = STORE_STAY_CYCLES;
         return;
     case FRAME_CMD_GET_RX_SETUPDATA_WRELOAD:
         setup_reload();

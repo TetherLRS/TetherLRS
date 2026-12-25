@@ -146,6 +146,10 @@ A frame with no data has no number and is not sent again. An end that starts aga
 not notice, it leaves out the number that this end would take for the last one. A receiver that starts again also sends its
 version and settings until they have arrived: the ground radio would go on with the old ones.
 
+The command that stores the settings carries them, and goes until each connected receiver has it, for two seconds and 24
+cycles at most: the ground radio starts over after it, and a receiver that missed it would be left with the old ones. A
+receiver that has it stores and starts over four cycles after it came for the last time, so that the Tx hears of it.
+
 ## Compression
 
 With data both ways allowed, what goes over the air is compressed in every serial mode. Of real
