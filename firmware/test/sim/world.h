@@ -31,7 +31,7 @@
 #define SIM_AHEAD_NS    50000
 #define SIM_STACK       (512 * 1024)
 
-#define NOISE_DBM       -102.5f // in the bandwidth of LoRa, with the receiver's own
+#define NOISE_DBM       -102.5f // in the 812 kHz of LoRa at 2.4 GHz, with the receiver's own
 
 
 static const int64_t MS = 1000000;
@@ -39,6 +39,8 @@ static const int64_t MS = 1000000;
 static const bool trace = getenv("SIM_TRACE"); // every frame, and what each radio listens for
 
 static std::string lib_dir = ".";
+static const char* board_tx = ""; // which build of the radios: with two SX1280, or "-lr" with two LR1121
+static const char* board_rx = "";
 static int failures;
 
 
@@ -134,11 +136,24 @@ static tWorld W;
 
 static float air_dbm(const tSimFrame* f, int node, int radio)
 {
-    return f->dbm - W.path_db[f->node][node] - W.antenna_db[f->node][f->radio] - W.antenna_db[node][radio];
+    float path_db = W.path_db[f->node][node] - ((f->hz < 1e9) ? 8.5f : 0); // the way is that of 2.4 GHz
+    return f->dbm - path_db - W.antenna_db[f->node][f->radio] - W.antenna_db[node][radio];
 }
 
 
-static float snr_needed(uint8_t sf) { return (sf == SIM_FLRC) ? -1.5f : (sf == SIM_FLRC_1300) ? 2.5f : -2.5f * (sf - 4); }
+static float snr_needed(const tSimFrame* f)
+{
+    switch (f->sf) {
+    case SIM_FLRC: return -1.5f;
+    case SIM_FLRC_1300: return 2.5f;
+    case SIM_FSK_100: return 2;
+    case SIM_FSK_250: return (f->hz > 1e9) ? 7 : 3;
+    }
+    return -2.5f * (f->sf - 4);
+}
+
+
+static float floor_dbm(double hz, uint16_t bw_khz) { return NOISE_DBM + 10 * log10(bw_khz / 812.0) - ((hz < 1e9) ? 4 : 0); }
 
 
 static bool jams(const tJammer* j, int node, double hz, int64_t t0, int64_t t1)
@@ -194,9 +209,9 @@ static void others_judge(void) // those that are over
 }
 
 
-static float noise_dbm(int node, double hz, int64_t t0, int64_t t1)
+static float noise_dbm(int node, double hz, int64_t t0, int64_t t1, uint16_t bw_khz = 812)
 {
-    double mw = pow(10, NOISE_DBM / 10);
+    double mw = pow(10, floor_dbm(hz, bw_khz) / 10);
     others_until(t1);
     for (auto& f : W.other_air) {
         if (f.t1 > t0 && f.t0 < t1) mw += pow(10, (W.other[f.other].dbm - W.other[f.other].to[f.end][node] - beside_db(f.hz - hz)) / 10);
@@ -219,9 +234,9 @@ static const tSimFrame* air_locked(int node, int radio, int64_t now, const tSimL
     const tSimFrame* first = nullptr;
     for (auto& f : W.air) {
         if ((ended) ? f.t1 != now : f.t1 <= now) continue;
-        if (f.node == node || f.sf != l->sf || f.sync != l->sync || f.fixed_len != l->fixed_len || fabs(f.hz - l->hz) > 1.1e6) continue;
+        if (f.node == node || f.sf != l->sf || f.sync != l->sync || f.fixed_len != l->fixed_len || f.bw_khz != l->bw_khz || fabs(f.hz - l->hz) > 1.35e3 * f.bw_khz) continue;
         if (l->since > f.t0 + f.preamble / 2) continue;
-        if (air_dbm(&f, node, radio, l) < NOISE_DBM + snr_needed(f.sf) - 4) continue;
+        if (air_dbm(&f, node, radio, l) < floor_dbm(f.hz, f.bw_khz) + snr_needed(&f) - 4) continue;
         if (!first || f.t0 < first->t0) first = &f;
     }
     return first;
@@ -266,14 +281,14 @@ static bool w_air_heard(tSimHost* h, int radio, const tSimListen* l, int64_t end
     if (!f) return false;
 
     float dbm = air_dbm(f, h->node, radio, l);
-    float noise = noise_dbm(h->node, f->hz, f->t0, f->t1);
-    double margin = dbm - noise - snr_needed(f->sf);
+    float noise = noise_dbm(h->node, f->hz, f->t0, f->t1, f->bw_khz);
+    double margin = dbm - noise - snr_needed(f);
     bool bad = (rnd1() < 1 / (1 + exp(2.5 * margin))) || (rnd1() < W.loss[f->node][h->node]);
 
     for (auto& o : W.air) {
         if (&o == f || o.t1 <= f->t0 || o.t0 >= f->t1) continue;
-        bool own = (o.node == h->node); // its other radio sends right beside this one
-        if (own || (fabs(o.hz - f->hz) < 500e3 && air_dbm(&o, h->node, radio) > dbm - 6)) { W.collided++; bad = true; }
+        bool own = (o.node == h->node && fabs(o.hz - f->hz) < 1e9); // its other radio sends right beside this one, in the same band
+        if (own || (o.node != h->node && fabs(o.hz - f->hz) < 0.6e3 * f->bw_khz && air_dbm(&o, h->node, radio) > dbm - 6)) { W.collided++; bad = true; }
     }
 
     if (trace) printf("%10.3f  %d.%d heard %d: %s, %.0f dBm over %.0f\n", end / 1e6, h->node, radio, f->node, (bad) ? "spoiled" : "whole", dbm, noise);
@@ -343,7 +358,7 @@ static void node_load(int n, int reset_reason)
     // a library is loaded once by its name, so each start has a copy
     static int copies;
     char from[300], to[300], cmd[700];
-    snprintf(from, sizeof(from), "%s/%s.so", lib_dir.c_str(), (node->is_tx) ? "tx" : "rx");
+    snprintf(from, sizeof(from), "%s/%s%s.so", lib_dir.c_str(), (node->is_tx) ? "tx" : "rx", (node->is_tx) ? board_tx : board_rx);
     snprintf(to, sizeof(to), "%s/run-%d-%d.so", lib_dir.c_str(), getpid(), copies++);
     snprintf(cmd, sizeof(cmd), "cp %s %s", from, to);
     if (system(cmd)) { printf("no %s\n", from); exit(1); }

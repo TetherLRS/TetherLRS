@@ -29,8 +29,8 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
 - **Channels that are taken are left**: where a WiFi, a video link or a jammer sits, the link finds out by itself and
   goes on other channels of the band, within seconds.
 - **Two radios, two lanes**: boards with two radios on both ends (true diversity receivers, Gemini modules) run two
-  lanes for twice the data, and fall back to the same frame on both while a channel is poor; dual band boards send
-  every frame on both bands.
+  lanes for twice the data, and fall back to the same frame on both while a channel is poor; dual band boards can send
+  every frame on 900 MHz and 2.4 GHz at once.
 - **Several receivers**: one ground radio serves up to four, each in its own reply slot with its own acknowledgements,
   named, watched and set from the tool.
 - **Automatic speed**: the ground radio goes faster while the link has margin to spare and slower before the signal runs

@@ -107,7 +107,11 @@ static void data_most(int seconds, int* up, int* down, uint32_t baud = 115200)
     *up = (W.node[1].out.size() - up_from) / seconds;
     *down = (W.node[0].out.size() - down_from) / seconds;
     feeds.clear();
-    run_ms(2000);
+    size_t left;
+    do { // what waited in the radios can take a while
+        left = W.node[1].out.size() + W.node[0].out.size();
+        run_ms(2000);
+    } while (W.node[1].out.size() + W.node[0].out.size() != left);
 }
 
 
@@ -219,6 +223,158 @@ template <int MODE> static void s_mode(void) // each mode, one radio at a time
     char s[80];
     snprintf(s, sizeof(s), "the answer comes %d to %d us after the frame", get(0, "turn_min"), get(0, "turn_max"));
     check(get(0, "turn_min") > 450 && get(0, "turn_max") < 700, s);
+}
+
+
+// each mode of two LR1121, with one of them and with both
+template <int BONDED> static void s_lr1121(void)
+{
+    static const struct { const char* band; std::vector<const char*> modes; } what[] = {
+        { "915 US", { "Fast+", "Fast", "Medium", "Long", "Long+", "XLong" } }, { "2.4", { "Fast+", "Fast", "Medium", "Long" } } };
+    board_tx = board_rx = "-lr";
+    int seed = 200;
+    for (auto& w : what) for (auto mode : w.modes) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, seed++);
+        printf("       %s, %s\n", w.band, mode);
+        bind_all({ { "Bind Phrase", "simula" }, { "RF Band", w.band }, { "Mode", mode }, { "Radio Scheme", (BONDED) ? "dual bonded" : "single" } });
+        int up, down;
+        data_most(8, &up, &down);
+        printf("       at most %d bytes/s to the receiver and %d from it at once\n", up, down);
+        set_loss(0.1);
+        data_both_ways(up / 5, down / 5, 8, "one of 10 frames lost");
+        set_loss(0);
+        for (int n = 1; n >= 0; n--) {
+            power_off(n);
+            run_ms(300);
+            power_on(n);
+            check_ms(run_until_true(20000, all_up), 20000, (n) ? "the receiver restarted, connected" : "the ground radio restarted, connected");
+        }
+    }
+}
+
+
+// 915 MHz and 2.4 GHz at once, each of two LR1121 on one: whatever happens to one of the bands costs nothing
+static void s_dual_band(void)
+{
+    enum { DUAL_BAND = 4, BAND_DUAL = 6 };
+    board_tx = board_rx = "-lr";
+    int seed = 240;
+    for (auto mode : { "Fast+", "Fast", "Medium", "Long" }) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, seed++);
+        printf("       %s\n", mode);
+        bind_all({ { "Bind Phrase", "simula" }, { "RF Band", "915+2.4" }, { "Mode", mode } });
+        check(get(0, "scheme") == DUAL_BAND && get(1, "scheme") == DUAL_BAND && get(1, "band") == BAND_DUAL, "both ends on both bands");
+        int up, down;
+        W.sent_hz_min = 1e12;
+        W.sent_hz_max = 0;
+        data_most(8, &up, &down);
+        printf("       at most %d bytes/s to the receiver and %d from it at once\n", up, down);
+        check(W.sent_hz_min > 902e6 && W.sent_hz_min < 928e6 && W.sent_hz_max > 2400e6, "both bands are in use");
+        set_loss(0.1);
+        data_both_ways(up / 3, down / 3, 8, "one of 10 frames lost on each");
+        set_loss(0);
+        for (int band = 0; band < 2; band++) {
+            const char* name = (band) ? "2.4 GHz" : "915 MHz";
+            char what[100];
+            W.jammer = { { -1, (band) ? 2400.0 : 900.0, (band) ? 2484.0 : 930.0, -30, 1000 * MS, 1000 * MS } };
+            snprintf(what, sizeof(what), "all of %s jammed", name);
+            data_both_ways(up / 3, down / 3, 8, what);
+            power_off(1);
+            run_ms(300);
+            power_on(1);
+            snprintf(what, sizeof(what), "the receiver restarted with %s jammed, connected", name);
+            check_ms(run_until_true(20000, all_up), 20000, what);
+            run_ms(200); // the ground radio has to hear of it
+            W.jammer.clear();
+            W.antenna_db[1][band] = 200;
+            snprintf(what, sizeof(what), "the receiver without its %s antenna", name);
+            data_both_ways(up / 3, down / 3, 8, what);
+            W.antenna_db[1][band] = 0;
+        }
+    }
+}
+
+
+// a ground radio on both bands and a receiver which has only 2.4 GHz: the bind takes both ends there
+static void s_dual_band_single(void)
+{
+    world_init(1, 250);
+    board_tx = "-lr";
+    for (auto mode : { "Fast+", "Fast", "Auto" }) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 250);
+        bind_all({ { "Bind Phrase", "simula" }, { "RF Band", "868+2.4" }, { "Mode", mode } });
+        check(get(0, "band") == 0 && get(1, "band") == 0 && get(0, "scheme") == 3, "both on 2.4 GHz, bonded");
+        printf("       set to %s: mode %d and %d\n", mode, get(0, "mode"), get(1, "mode"));
+        data_both_ways(1000, 1000, 8, mode);
+    }
+    // and one which was on both bands goes with a radio on one
+    board_rx = "-lr";
+    for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+    world_init(1, 251);
+    bind_all({ { "Bind Phrase", "simula" }, { "RF Band", "868+2.4" } });
+    for (auto band : { "868", "2.4", "915+2.4" }) {
+        set(0, { { "Bind Phrase", "andere" }, { "RF Band", band } });
+        get(0, "start_bind", 0);
+        get(1, "start_bind");
+        run_ms(200);
+        int ms = run_until_true(40000, [] { return !get(0, "bind") && !get(1, "bind"); });
+        check_ms((ms < 0) ? ms : run_until_true(20000, all_up), 20000, band);
+        printf("       the bind took %d ms, bands %d and %d\n", ms, get(0, "band"), get(1, "band"));
+        check(get(0, "band") == get(1, "band"), "the same band at both ends");
+    }
+    // without a bind, from the app
+    static const struct { const char* cmd; int band; } to[] = { { "p rf_band = 2.4;", 0 }, { "p rf_band = 868+2.4;", 7 } };
+    for (auto& t : to) {
+        run_ms(1100);
+        check(has(type(0, "+++", 1500), "OK"), t.cmd);
+        type(0, t.cmd, 500);
+        type(0, "pstore;", 1000);
+        check_ms(run_until_true(20000, [&] { return all_up() && get(0, "band") == t.band && get(1, "band") == t.band; }), 20000, "both there");
+    }
+    data_both_ways(1000, 1000, 5, "data");
+}
+
+
+// an end that starts again before the other one misses it: whatever number the next payload has, it is a new one
+template <int BONDED> static void s_back_soon(void)
+{
+    world_init(1, 260);
+    board_tx = board_rx = "-lr";
+    bind_all({ { "Bind Phrase", "simula" }, { "RF Band", "2.4" }, { "Mode", "Medium" }, { "Radio Scheme", (BONDED) ? "dual bonded" : "single" } });
+    int bad = 0, unnoticed = 0;
+    for (int k = 0; k < 32; k++) {
+        int n = (k % 4 == 3) ? 0 : 1;
+        tFeed gcs = { 0, 0, 115200, 1, 40 }, fc = { 1, 1, 115200, 1, 60 }; // a payload each, some more of them every time
+        feeds = { &gcs, &fc };
+        for (int i = 0; i < 1 + k % 9; i++) { gcs.next = fc.next = 0; run_ms(100); }
+        feeds.clear();
+        run_ms(300);
+        power_off(n);
+        run_ms(20);
+        power_on(n);
+        bool missed = false;
+        if (run_until_true(20000, [&] { missed = missed || !get(1 - n, "connected"); return all_up(); }) < 0) { check(false, "connected"); return; }
+        if (!missed) unnoticed++;
+        run_ms(200);
+        tFeed gcs2 = { 0, 0, 115200, 400, 40 }, fc2 = { 1, 1, 115200, 600, 60 };
+        tTake at_fc(1, &gcs2), at_gcs(0, &fc2);
+        feeds = { &gcs2, &fc2 };
+        run_ms(600);
+        gcs2.bytes_per_s = fc2.bytes_per_s = 0;
+        run_ms(500);
+        feeds.clear();
+        at_fc.Do();
+        at_gcs.Do();
+        if (at_fc.got != gcs2.sent.size() || at_gcs.got != fc2.sent.size() || at_fc.lost || at_gcs.lost) {
+            printf("       %d, %s: %d of %d, %d of %d, noticed %d\n", k, (n) ? "the receiver" : "the ground radio", (int)at_fc.got, (int)gcs2.sent.size(), (int)at_gcs.got, (int)fc2.sent.size(), missed);
+            bad++;
+        }
+    }
+    printf("       32 restarts, %d which the other end did not notice\n", unnoticed);
+    check(!bad, "after each of them all the data arrives");
 }
 
 
@@ -468,35 +624,44 @@ template <int LEVEL> static void s_privacy(void)
 }
 
 
-static void s_auto(void) // Mode = Auto goes down the ladder as the signal fades, and up again
+// Mode = Auto goes down the ladder as the signal fades, and up again; two LR1121: on 915 MHz or 2.4 GHz, on both at once
+enum { AUTO_2P4 = 0, AUTO_BAND_2, AUTO_DUAL_BAND };
+template <int BANDS> static void s_auto(void)
 {
-    world_init(1, 40);
-    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Auto" } });
+    world_init(1, 40 + 10 * BANDS);
+    if (BANDS != AUTO_2P4) board_tx = board_rx = "-lr";
+    bind_all({ { "Bind Phrase", "simula" }, { "RF Band", (BANDS == AUTO_2P4) ? "2.4" : (BANDS == AUTO_BAND_2) ? "915 US" : "915+2.4" }, { "Mode", "Auto" } });
+    if (BANDS == AUTO_BAND_2) {
+        for (int n = 0; n < 2; n++) set(n, { { "RF Band 2", "2.4" } });
+        check_ms(run_until_true(20000, all_up), 20000, "with RF Band 2, connected");
+        check(get(0, "band2") == 0 && get(1, "band2") == 0, "both know it");
+    }
+    const int farthest = (BANDS == AUTO_2P4) ? 128 : (BANDS == AUTO_BAND_2) ? 146 : 140;
     tFeed gcs = { 0, 0, 115200, 200, 40 }, fc = { 1, 1, 115200, 300, 60 };
     feeds = { &gcs, &fc };
     tTake at_fc(1, &gcs), at_gcs(0, &fc);
 
     int64_t down_ms = 0;
     int lowest = -1, modes = 0, last = -1;
-    for (int db = 90; db <= 128; db++) {
+    for (int db = 90; db <= farthest; db++) {
         set_path(db);
         for (int i = 0; i < 20; i++) {
             run_ms(100);
             if (!get(0, "connected")) down_ms += 100;
-            int mode = get(0, "mode");
-            if (mode != last) { printf("       %3d dB: mode %d\n", db, mode); last = mode; modes++; }
+            int mode = get(0, "mode") + 100 * get(0, "band");
+            if (mode != last) { printf("       %3d dB: mode %d, band %d\n", db, mode % 100, mode / 100); last = mode; modes++; }
         }
         if (get(0, "connected")) lowest = db;
     }
     printf("       the link held to %d dB, %d ms without it on the way\n", lowest, (int)down_ms);
     check(modes >= 2, "it changed the mode");
-    check(lowest >= 119, "it got about as far as Long does");
-    for (int db = 128; db >= 80; db--) {
+    check(lowest >= ((BANDS == AUTO_2P4) ? 119 : (BANDS == AUTO_BAND_2) ? 134 : 130), (BANDS == AUTO_BAND_2) ? "it got about as far as XLong does" : "it got about as far as Long does");
+    for (int db = farthest; db >= 80; db--) {
         set_path(db);
         for (int i = 0; i < 20; i++) {
             run_ms(100);
-            int mode = get(0, "mode");
-            if (mode != last) { printf("       %3d dB: mode %d\n", db, mode); last = mode; }
+            int mode = get(0, "mode") + 100 * get(0, "band");
+            if (mode != last) { printf("       %3d dB: mode %d, band %d\n", db, mode % 100, mode / 100); last = mode; }
         }
     }
     check_ms(run_until_true(60000, all_up), 60000, "back in range");
@@ -508,6 +673,14 @@ static void s_auto(void) // Mode = Auto goes down the ladder as the signal fades
     printf("       lost from ground:%s; to it:%s\n", at_fc.gaps.c_str(), at_gcs.gaps.c_str());
     check(!at_fc.spoiled && !at_gcs.spoiled && at_fc.gap_num == 1 && at_gcs.gap_num == 1, "once, out of range: the changes of the mode lost nothing");
     data_both_ways(500, 1000, 5, "data");
+    if (BANDS != AUTO_BAND_2) return;
+    W.jammer = { { -1, 900, 930, -40, 97 * MS, 65 * MS } };
+    check_ms(run_until_true(20000, [] { return get(0, "band") == 0 && get(1, "band") == 0; }), 3000, "915 MHz disturbed: the link is on 2.4 GHz");
+    data_both_ways(500, 1000, 20, "data there");
+    check(get(0, "band") == 0, "it stays");
+    W.jammer = { { -1, 2400, 2484, -40, 1000 * MS, 1000 * MS } };
+    check_ms(run_until_true(30000, [] { return all_up() && get(0, "band") == 1; }), 30000, "all of 2.4 GHz jammed: they meet on 915 MHz");
+    data_both_ways(500, 1000, 5, "data there");
 }
 
 
@@ -2443,10 +2616,10 @@ static void s_display(void)
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
-    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
+    { "lr1121", s_lr1121<0> }, { "lr1121_bonded", s_lr1121<1> }, { "dual_band", s_dual_band }, { "dual_band_single", s_dual_band_single }, { "back_soon", s_back_soon<0> }, { "back_soon_bonded", s_back_soon<1> }, { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
     { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
-    { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
+    { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
     { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "silent_back", s_silent_back }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "old_keys", s_old_keys }, { "old_one_way", s_old_one_way }, { "old_session", s_old_session }, { "short_commands", s_short_commands }, { "held_back", s_held_back }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };

@@ -38,7 +38,10 @@ const META: Record<string, ParamMeta> = {
     label: 'Speed',
     help: 'Auto starts at Long, speeds up while the signal has margin to spare and slows down before it runs out; each change pauses the data for a few tenths of a second at most, and the Device page shows the speed in use. A fixed speed never pauses: faster carries more data, slower reaches further. Long+ and XLong use narrow channels, for custom plans below 1 GHz.',
   },
-  'RF Band': { label: 'Band' },
+  'RF Band': {
+    label: 'Band',
+    help: '915 or 868 MHz + 2.4 GHz: both at once, on boards whose two radios run them. Every frame goes out on both bands and one of the two is enough, so a disturbed band or a lost antenna costs nothing. A receiver with one of the bands takes the link there when it binds.',
+  },
   'RF Ortho': { label: 'Orthogonal hopping', help: 'Lets three links share the band without colliding.' },
   Privacy: {
     label: 'Encryption',

@@ -88,6 +88,7 @@ class tBind
     void key_start(void);
     void config_radios(void);
     void frame_taken(void);
+    void take_band(tCommonSetup* const common, uint8_t rx_bands);
 
     bool in_bind;
     bool wanted;
@@ -231,6 +232,9 @@ void tBind::HopToNextBind(uint8_t band)
         next_7x_mask ^= (1 << band);
     }
     configure_mode(mode, band);
+#ifndef DEVICE_HAS_DUAL_SX126x_SX126x
+    Config.TransmitBoth = false; // both are on this one now
+#endif
 
 #ifdef DEVICE_HAS_DUAL_SX126x_SX128x // a radio per band: the one of this band
     configure_diversity((band == SETUP_FREQUENCY_BAND_2P4_GHZ) ? DIVERSITY_ANTENNA2 : DIVERSITY_ANTENNA1);
@@ -270,6 +274,16 @@ uint8_t tBind::ReadFrame(uint8_t antenna, bool sets_clock)
 }
 
 
+// a dual band Tx and a receiver with one of its bands: both ends go to that one
+void tBind::take_band(tCommonSetup* const common, uint8_t rx_bands)
+{
+    uint8_t band = band_with(common->FrequencyBand, rx_bands);
+    if (band == common->FrequencyBand) return;
+    common->FrequencyBand = (SETUP_FREQUENCY_BAND_ENUM)band;
+    if (common->Mode < MODE_AUTO && !(mode_mask_for_setup(common) & (1 << common->Mode))) common->Mode = mode_same_name(common->Mode);
+}
+
+
 #ifdef DEVICE_IS_TRANSMITTER
 
 void tBind::key_start(void)
@@ -299,7 +313,7 @@ void tBind::MakeFrame(void)
     frame.connected = connected() && modes_known;
     frame.common = Setup.Common[Config.ConfigId];
     frame.common.PeerRadioCount = HW_RADIO_COUNT; // of this end: the receiver's peer
-    frame.common.PeerRadioBands = HW_RADIO_BANDS;
+    frame.common.PeerRadioBands = HW_RADIO_BANDS | HW_BANDS;
     frame.slot = slot;
     frame.one_way_count = Setup.OneWayCount;
     if (HW_PRIVACY) {
@@ -334,6 +348,7 @@ void tBind::frame_taken(void)
     if (HW_PRIVACY && peer.key_kind == BIND_KEY_PUBLIC) key.Peer(peer.key, true);
     common->PeerRadioCount = peer.radio_count;
     common->PeerRadioBands = peer.radio_bands;
+    if (!others) take_band(common, peer.radio_bands);
     take_modes(peer.modes);
     if (peer.done) ended = true;
 }
@@ -373,7 +388,7 @@ void tBind::MakeFrame(void)
     frame.connected = connected();
     frame.done = (done_cycles > 0);
     frame.radio_count = HW_RADIO_COUNT;
-    frame.radio_bands = HW_RADIO_BANDS;
+    frame.radio_bands = HW_RADIO_BANDS | HW_BANDS;
     frame.modes = modes;
     if (key.Agreed()) {
         frame.key_kind = BIND_KEY_PUBLIC;
@@ -387,6 +402,7 @@ void tBind::frame_taken(void)
 {
     Setup.Common[0] = peer.common;
     Setup.Common[0].BindPhrase[6] = '\0';
+    take_band(&Setup.Common[0], HW_BANDS);
     modes = mode_mask_for_setup(&Setup.Common[0]);
     if (peer.slot < RX_SLOT_NUM) {
         Setup.Rx.Slot = peer.slot;

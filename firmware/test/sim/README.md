@@ -13,8 +13,8 @@ It needs a 64 bit Linux (WSL will do) with g++ and the submodules in `firmware/s
 
 ## How it works
 
-- `node.cpp` includes `tx_main.cpp` or `rx_main.cpp` as they are. The board is an ESP32 receiver with two SX1280 (`RX_ELRS_GENERIC_2400_TD_PA_ESP32`), which can be a ground radio too.
-- `fake/` stands in for the Arduino core. Below it `node.cpp` plays the two SX1280 at the level of their SPI commands, the timers, the interrupts, the watchdog, the storage and the serial port, whose receiver takes each bit at its own speed.
+- `node.cpp` includes `tx_main.cpp` or `rx_main.cpp` as they are. The board is an ESP32 receiver with two SX1280 (`RX_ELRS_GENERIC_2400_TD_PA_ESP32`), or with two LR1121 (`RX_ELRS_GENERIC_LR1121_TD_ESP32`), which can be a ground radio too. A scenario takes the second one with `board_tx` and `board_rx`.
+- `fake/` stands in for the Arduino core. Below it `chip_sx1280.h` and `chip_lr1121.h` play the radio chips at the level of their SPI commands, and `node.cpp` the timers, the interrupts, the watchdog, the storage and the serial port, whose receiver takes each bit at its own speed.
 - `world.h` is what is between them: every radio has a clock of its own, the air has distance, noise, other transmitters and collisions, and feeds check that the data at the other end is all there and in order.
 - `sim.cpp` has the scenarios. A new one is a function and a line in the list at its end. Settings are set by the names the CLI shows.
 

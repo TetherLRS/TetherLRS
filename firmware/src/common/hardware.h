@@ -65,12 +65,20 @@ const uint8_t HW_RADIO_BANDS = 0 // what its radios run in
 ;
 static_assert(HW_RADIO_BANDS != 0, "no frequency band");
 
-#if defined DEVICE_HAS_DUAL_SX126x_SX128x
-const uint16_t HW_BANDS = HW_RADIO_BANDS | BAND_BIT(DUAL_BAND_915_MHZ_2P4_GHZ) | BAND_BIT(DUAL_BAND_868_MHZ_2P4_GHZ);
-#elif defined DEVICE_HAS_DUAL_SX126x_SX126x
+// two radios can be on two bands at once: each has its own, or its chip runs both
+#ifdef USE_SX2
+const bool HW_HAS_2P4 = (HW_RADIO_BANDS & BAND_BIT(BAND_2P4_GHZ)) != 0;
+const uint8_t HW_DUAL_BANDS =
+    ((HW_HAS_2P4 && (HW_RADIO_BANDS & BAND_BIT(BAND_915_MHZ_FCC))) ? BAND_BIT(DUAL_BAND_915_MHZ_2P4_GHZ) : 0) |
+    ((HW_HAS_2P4 && (HW_RADIO_BANDS & BAND_BIT(BAND_868_MHZ))) ? BAND_BIT(DUAL_BAND_868_MHZ_2P4_GHZ) : 0);
+#else
+const uint8_t HW_DUAL_BANDS = 0;
+#endif
+
+#if defined DEVICE_HAS_DUAL_SX126x_SX126x
 const uint16_t HW_BANDS = HW_RADIO_BANDS & ~BAND_BIT(BAND_433_MHZ); // 433 MHz goes along with either
 #else
-const uint16_t HW_BANDS = HW_RADIO_BANDS;
+const uint16_t HW_BANDS = HW_RADIO_BANDS | HW_DUAL_BANDS;
 #endif
 
 // where a new device starts: 868 MHz, else 433 MHz, else what it has
@@ -115,7 +123,9 @@ const uint8_t HW_BAND_DEFAULT = (HW_BANDS & BAND_BIT(BAND_868_MHZ)) ? SETUP_FREQ
 // without auto, which is a choice among these; in a custom plan those it is wide enough for, or the narrowest
 uint16_t mode_mask_for_band(uint8_t band, uint8_t region, uint16_t custom_span_khz = UINT16_MAX)
 {
-    if (band >= FREQUENCY_BAND_NUM) return MODE_BIT(MEDIUM) | MODE_BIT(LONG) | MODE_BIT(FAST_FSK); // dual band
+    if (band >= FREQUENCY_BAND_NUM) { // dual band: Fast is LoRa on 2.4 GHz and FSK below 1 GHz
+        return MODE_BIT(MEDIUM) | MODE_BIT(LONG) | MODE_BIT(FAST_FSK) | (HW_MODES_2P4 & HW_MODES_SUB_GHZ & MODE_BIT(FAST_PLUS));
+    }
     if (band == SETUP_FREQUENCY_BAND_868_MHZ && region == REGION_EU) return HW_MODES_EU_868;
     bool is_2p4 = (band == SETUP_FREQUENCY_BAND_2P4_GHZ);
     uint16_t modes = (is_2p4) ? HW_MODES_2P4 : HW_MODES_SUB_GHZ;
@@ -142,10 +152,10 @@ uint16_t mode_mask_for_setup(const tCommonSetup* const common)
 // a radio per band: the band says which
 uint16_t hw_diversity_options(uint8_t band)
 {
+    if (band >= FREQUENCY_BAND_NUM) return (1 << DIVERSITY_DEFAULT);
 #if defined DEVICE_HAS_DUAL_SX126x_SX126x
     return (1 << DIVERSITY_DEFAULT);
 #elif defined DEVICE_HAS_DUAL_SX126x_SX128x
-    if (band >= FREQUENCY_BAND_NUM) return (1 << DIVERSITY_DEFAULT);
     return (band == SETUP_FREQUENCY_BAND_2P4_GHZ) ? (1 << DIVERSITY_ANTENNA2) : (1 << DIVERSITY_ANTENNA1);
 #elif defined DEVICE_HAS_DIVERSITY
     return (1 << DIVERSITY_NUM) - 1;

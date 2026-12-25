@@ -283,6 +283,7 @@ class tFhss
 #endif
         bind_scan_mask = c->BindScan_mask;
         bind_band = c->FrequencyBand;
+        bind_band2 = c2->FrequencyBand;
         is_in_binding = false;
         waiting = false;
         wait_i = wait_n = 0;
@@ -437,7 +438,7 @@ class tFhss
         bind_listen_i = 0;
         for (uint8_t n = 0; n < FREQUENCY_BAND_NUM; n++) {
             bind_band = (bind_band + 1) % FREQUENCY_BAND_NUM;
-            if (bind_scan_mask & (1 << bind_band)) return true;
+            if (bind_scan_mask & (1 << bind_band)) { bind_band2 = bind_band; return true; }
         }
         return false;
     }
@@ -478,7 +479,7 @@ class tFhss
         }
     }
 
-    // with a radio per band each binds in its own
+    // in dual band the bind begins on both; with a radio per band each stays in its own
     uint8_t radio_bind_band(uint8_t antenna)
     {
 #if defined DEVICE_HAS_DUAL_SX126x_SX128x
@@ -487,7 +488,7 @@ class tFhss
 #elif defined DEVICE_HAS_DUAL_SX126x_SX126x
         if (antenna == ANTENNA_2) return SETUP_FREQUENCY_BAND_433_MHZ;
 #endif
-        return bind_band;
+        return (antenna == ANTENNA_2) ? bind_band2 : bind_band;
     }
 
     tFhssSequence sequence[SEQUENCES];
@@ -503,6 +504,7 @@ class tFhss
     uint16_t wait_n;
     bool is_in_binding;
     uint8_t bind_band;
+    uint8_t bind_band2; // of the 2nd radio
     uint8_t bind_scan_mask; // bit per band
     uint16_t bind_listen_cnt;
     uint16_t bind_listen_i;

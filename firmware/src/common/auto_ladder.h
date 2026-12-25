@@ -113,7 +113,8 @@ uint8_t auto_ladder_front(const tAutoStep* const all, uint8_t n, tAutoStep* cons
 //   - the signal gets weak: down at once, to a mode that holds also when it goes on falling as it does
 //   - a faster mode has had margin enough for a second: up. Frames may be lost here all the same, then it is the doing of
 //     others, and what they send hits a shorter frame less
-//   - many frames are lost, and it is not clear why: a slower mode is tried, or the other band
+//   - many frames are lost, and it is not clear why: a slower mode is tried, or the other band, first where the signal is
+//     strong
 // The last two are tries: a moment later what the mode brings is held against what the one before did. If that was more
 // it goes back, and the next try takes another mode. Each next one waits twice as long, down once all were tried.
 
@@ -246,6 +247,7 @@ class tAutoMode
             uint8_t all = n + ((there) ? 1 : 0);
             if (all && (failed[DOWN] < all || held(DOWN, failed[DOWN] - all + 1))) {
                 uint8_t k = failed[DOWN] % all;
+                if (there && soon >= AUTO_STRONG_DB) k = (k) ? k - 1 : n; // others disturb this band: the other one first
                 if (k == n) return try_it(DOWN, *there, here, to);
                 for (uint8_t i = 0; ; i++) {
                     if (is_slower(steps[i], here) && may_help(steps[i], least) && !k--) return try_it(DOWN, steps[i], here, to);

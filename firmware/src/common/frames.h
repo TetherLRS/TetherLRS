@@ -405,7 +405,7 @@ tRxCmdFrameRxSetupData rx_setupdata = {};
     rx_setupdata.SerialPort_allowed_mask = SetupMetaData.Rx_SerialPort_allowed_mask;
     rx_setupdata.SerialOut2_allowed_mask = SetupMetaData.Rx_SerialOut2_allowed_mask;
     rx_setupdata.radio_count = HW_RADIO_COUNT;
-    rx_setupdata.radio_bands = HW_RADIO_BANDS;
+    rx_setupdata.radio_bands = HW_RADIO_BANDS | HW_BANDS;
 
     memcpy(data, &rx_setupdata, sizeof(rx_setupdata));
     return sizeof(rx_setupdata);

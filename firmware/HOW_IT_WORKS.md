@@ -119,7 +119,8 @@ Each payload has a number from 0 to 7. It goes out again in every cycle until th
 mode it goes until it arrives or the link is lost, as in every mode when it is compressed; where several receivers wait for
 one another it is given up after 9 times. MAVLink and MSP get old, so theirs, not compressed, are given up after 2 to 4.
 
-A frame with no data has no number and is not sent again.
+A frame with no data has no number and is not sent again. An end that starts again counts from 0; where the other one did
+not notice, it leaves out the number that this end would take for the last one.
 
 ## Compression
 
@@ -355,9 +356,12 @@ Then it needs its frequency register in `common/fhss.h` and its modes and bands 
 | Diversity | same channel; both receive, the better copy counts, and the one that hears better sends |
 | Redundant | the same frame out of both, each on a channel of its own |
 | Bonded | two frames, one per lane; one frame on both while a lane is poor (`tx/tx_bond.h`) |
-| Dual band | the same frame out of both, one radio per band |
+| Dual band | the same frame out of both, one below 1 GHz and one on 2.4 GHz: boards with a chip for each band, or two chips that run both (LR1121, LR2021) |
 
 On one band both hop sequences are set up equally, and the second trails by half the hops when both radios send.
+
+A bind on a dual band begins on both bands. The receiver tells what it runs (`radio_bands`), and where it has only one of the two both
+ends go to that one (`band_with()`). The simulation's `dual_band` and `dual_band_single` have all of it.
 
 The two radios of many boards share one SPI bus. So their interrupts only leave a mark, and the main loop reads them, one
 after the other (`radios_read()`). What the chip's flags mean becomes an event, the same for every chip.

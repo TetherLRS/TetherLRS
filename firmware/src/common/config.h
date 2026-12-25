@@ -46,6 +46,14 @@ SETUP_FREQUENCY_BAND_ENUM first_band(uint8_t band)
 }
 
 
+// what is left of a dual band with radios that do not run it, given what they do run
+uint8_t band_with(uint8_t band, uint8_t bands)
+{
+    if (band < FREQUENCY_BAND_NUM || (bands & (1 << band))) return band;
+    return (bands & (1 << first_band(band))) ? first_band(band) : SETUP_FREQUENCY_BAND_2P4_GHZ;
+}
+
+
 void configure_mode(uint8_t mode, uint8_t band)
 {
     Config.Mode = mode;
@@ -53,7 +61,7 @@ void configure_mode(uint8_t mode, uint8_t band)
     Config.frame_rate_hz = mode_rate_hz(mode);
 
     SETUP_FREQUENCY_BAND_ENUM band1 = first_band(band);
-    SETUP_FREQUENCY_BAND_ENUM band2 = band1;
+    SETUP_FREQUENCY_BAND_ENUM band2 = (band >= FREQUENCY_BAND_NUM) ? SETUP_FREQUENCY_BAND_2P4_GHZ : band1;
 #if defined DEVICE_HAS_DUAL_SX126x_SX128x // the one the link does not use stays in its own band
     if (band1 == SETUP_FREQUENCY_BAND_2P4_GHZ) band1 = SETUP_FREQUENCY_BAND_868_MHZ;
     band2 = SETUP_FREQUENCY_BAND_2P4_GHZ;

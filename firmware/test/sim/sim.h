@@ -16,7 +16,9 @@
 #define SIM_RADIO_NUM  2
 #define SIM_FLRC       0 // in the place of a spreading factor: 650 kb/s
 #define SIM_FLRC_1300  1
-#define SIM_IS_LORA(sf) ((sf) > SIM_FLRC_1300)
+#define SIM_FSK_100    2
+#define SIM_FSK_250    3
+#define SIM_IS_LORA(sf) ((sf) > SIM_FSK_250)
 #define SIM_SLOT_SIZE  0x140000 // of the flash's two places for a firmware
 #define SIM_SPARE_SIZE 0x80000 // and of the rest of it, smaller than it is
 #define SIM_ID_AT      0xB0 // what tells an image from others, in it
@@ -29,9 +31,10 @@ typedef struct
     int64_t t0, t1; // the first symbol, the end
     int64_t preamble; // ns: who listens after half of it does not catch the frame
     double hz;
+    uint16_t bw_khz;
     uint8_t sf;
     uint8_t fixed_len; // LoRa without a header: the listener has to know the length. 0: the header tells
-    uint32_t sync; // FLRC's sync word
+    uint32_t sync; // FLRC's and FSK's sync word
     float dbm;
     uint8_t len;
     uint8_t data[256];
@@ -42,6 +45,7 @@ typedef struct
 {
     int64_t since;
     double hz;
+    uint16_t bw_khz;
     uint8_t sf;
     uint8_t fixed_len;
     uint32_t sync;
