@@ -251,7 +251,7 @@ typedef enum {
 
 
 // Rx Parameter structure
-// limit to 4 bits, so max 16 options per parameter; is also the limit of allowed_mask_ptr in tSetupParameterItem
+// limit to 4 bits, so max 16 options per parameter; is also the limit of the masks in params.h
 PACKED(
 typedef struct
 {

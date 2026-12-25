@@ -753,30 +753,15 @@ static void node_rtc_save(void) { memcpy(H->rtc, __start_rtcnoinit, __stop_rtcno
 static void node_store(void) { doParamsStore = true; }
 
 
-enum { SIM_LIST, SIM_STR6 };
-
 static bool node_set(const char* name, const char* value)
 {
-#define X(p, t, n, mn, d, mi, ma, u, s, amp) { n, (uint8_t*)&(p), SIM_##t, s },
-    static const struct { const char* name; uint8_t* ptr; int type; const char* opts; } list[] = {
-        SETUP_PARAMETER_LIST_COMMON_BINDPHRASE
-        SETUP_PARAMETER_LIST_COMMON_FURTHER
-#ifdef SIM_TX
-        SETUP_PARAMETER_LIST_TX
-#else
-        SETUP_PARAMETER_LIST_RX
-#endif
-    };
-#undef X
-    for (auto& p : list) {
-        if (strcmp(p.name, name)) continue;
-        if (p.type == SIM_STR6) { memcpy(p.ptr, value, 6); return true; }
-        const char* s = p.opts;
-        for (uint8_t i = 0; s; i++) {
-            size_t len = strcspn(s, ",");
-            if (len == strlen(value) && !strncmp(s, value, len)) { *p.ptr = i; return true; }
-            s = (s[len]) ? s + len + 1 : nullptr;
-        }
+    tParams p;
+    uint8_t idx;
+    char s[PARAM_OPTION_LEN];
+    if (!p.Find(&idx, name)) return false;
+    if (param_table[idx].kind == PARAM_PHRASE) { memcpy(p.Value(idx), value, 6); return true; }
+    for (uint8_t i = 0; p.Option(s, idx, i, PARAM_TEXT_PLAIN); i++) {
+        if (!strcmp(s, value)) { *p.Value(idx) = i; return true; } // also what this board does not allow
     }
     return false;
 }

@@ -133,6 +133,7 @@ const char* volatile tlrs_marker_ref = tlrs_marker; // read at startup: the link
 tCrypto crypto;
 tConfigId config_id;
 tTxInfo txinfo;
+tParams params;
 tTxCli cli;
 tTxTasks tasks;
 tTxScan scan;

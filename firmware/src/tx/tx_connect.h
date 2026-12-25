@@ -102,7 +102,6 @@ void link_restart(void)
     IF_SX2(sx2.Configure(&Config.Sx2));
     link_init();
 
-    cli.ModeChanged();
     mavlink.LinkRestarted();
     msp.FrameLost();
     fan.SetPower(radios_power_dbm());
@@ -146,7 +145,6 @@ void link_change(void)
     for (uint8_t l = 0; l < 2; l++) { ant_lq[l].SetRate(Config.frame_rate_hz); lane_ack_lq[l].SetRate(Config.frame_rate_hz); }
 
     cycle_times.Clear();
-    cli.ModeChanged();
 }
 
 

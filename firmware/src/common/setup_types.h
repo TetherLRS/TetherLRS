@@ -386,6 +386,9 @@ typedef struct
 // MetaData and Config Types
 //-------------------------------------------------------
 
+#define POWER_OPTSTR_LEN      67 // without its end: eight of them
+#define POWER_OPTION_LEN      8 // ",2000 mW"
+
 typedef struct
 {
     uint16_t FrequencyBand_allowed_mask;
@@ -396,7 +399,7 @@ typedef struct
     uint16_t RadioScheme_allowed_mask;
     uint16_t Band2_allowed_mask; // RF Band 2: bit 0 off, bit b+1 band b
 
-    char Tx_Power_optstr[67+1];
+    char Tx_Power_optstr[POWER_OPTSTR_LEN + 1];
     uint16_t Tx_Diversity_allowed_mask;
     uint16_t Tx_SerialPort_allowed_mask;
     uint16_t Tx_SerialPort2_allowed_mask;
@@ -404,7 +407,7 @@ typedef struct
     uint16_t Tx_Buzzer_allowed_mask;
     uint16_t Tx_WiFiProt_allowed_mask;
 
-    char Rx_Power_optstr[67+1];
+    char Rx_Power_optstr[POWER_OPTSTR_LEN + 1];
     uint16_t Rx_Diversity_allowed_mask;
     uint16_t Rx_SerialPort_allowed_mask;
     uint16_t Rx_SerialOut2_allowed_mask;

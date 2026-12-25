@@ -39,14 +39,14 @@ void setup_configure_metadata(void)
     SetupMetaData.RadioScheme_allowed_mask = HW_RADIO_SCHEMES;
     SetupMetaData.Region_allowed_mask = HW_REGIONS;
 
-    power_optstr_from_rfpower_list(SetupMetaData.Tx_Power_optstr, rfpower_list, RFPOWER_LIST_NUM, 67);
+    power_optstr_from_rfpower_list(SetupMetaData.Tx_Power_optstr, rfpower_list, RFPOWER_LIST_NUM);
     SetupMetaData.Tx_SerialPort_allowed_mask = HW_TX_SERIAL_PORT;
     SetupMetaData.Tx_SerialPort2_allowed_mask = HW_TX_SERIAL_PORT2;
     SetupMetaData.Tx_SerialBaudrate2_allowed_mask = (HW_TX_SERIAL_PORT2) ? UINT16_MAX : 0;
     SetupMetaData.Tx_Buzzer_allowed_mask = HW_TX_BUZZER;
     SetupMetaData.Tx_WiFiProt_allowed_mask = HW_TX_WIFI_PROTOCOL;
 
-    power_optstr_from_rfpower_list(SetupMetaData.Rx_Power_optstr, rfpower_list, RFPOWER_LIST_NUM, 67);
+    power_optstr_from_rfpower_list(SetupMetaData.Rx_Power_optstr, rfpower_list, RFPOWER_LIST_NUM);
     SetupMetaData.Rx_SerialPort_allowed_mask = HW_RX_SERIAL_PORT;
     SetupMetaData.Rx_SerialOut2_allowed_mask = HW_RX_SERIAL_OUT2;
 
@@ -60,15 +60,6 @@ void setup_configure_metadata(void)
 // Defaults
 //-------------------------------------------------------
 
-void inc_bindphrase_char(char* const s, uint8_t pos)
-{
-    const char* cptr = strchr(bindphrase_chars, s[pos]);
-    uint8_t n = (cptr) ? cptr - bindphrase_chars + 1 : 0;
-    if (n >= strlen(bindphrase_chars)) n = 0;
-    s[pos] = bindphrase_chars[n];
-}
-
-
 // each config has a phrase of its own, a sort of model match without doing anything for it. The last character also
 // picks the WiFi channel the 2.4 GHz hops leave out: none with the first eight of these
 void setup_default_bindphrase(char* const s, uint8_t config_id, const char* bindphrase_default)
@@ -77,7 +68,7 @@ void setup_default_bindphrase(char* const s, uint8_t config_id, const char* bind
     strcpy(s, bindphrase_default);
     if (config_id == 0 || config_id >= sizeof(last) - 1) return;
     s[5] = last[config_id];
-    if (s[5] == bindphrase_default[5]) inc_bindphrase_char(s, 5);
+    if (s[5] == bindphrase_default[5]) s[5] = bindphrase_char_step(s[5], 1);
 }
 
 

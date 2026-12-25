@@ -32,13 +32,11 @@
 #define DEVICE_HAS_FAN_ONOFF
 
 // Note on SERIAL_OR_COM:
-// The com uart is not initialized, the serial uart is, So, buffers are set as by the RX/TXBUFSIZE defines for serial.
-// The TXBUFSIZE setting for the com affects however the CLI's chunkenizer behavior.
+// The com uart is not initialized, the serial uart is. So, buffers are set as by the RX/TXBUFSIZE defines for serial.
 
 
 //-- UARTS
 // UARTB = serial port
-// UARTC (or USB) = com (CLI) port
 // UARTD = serial2 port or wireless bridge port
 // UARTF or SWUART = debug port
 
@@ -48,13 +46,6 @@
 #define UARTB_USE_RX_IO           IO_P3
 #define UARTB_TXBUFSIZE           TX_SERIAL_TXBUFSIZE
 #define UARTB_RXBUFSIZE           TX_SERIAL_RXBUFSIZE
-
-/* #define UARTC_USE_SERIAL // com
-#define UARTC_BAUD                115200
-#define UARTC_USE_TX_IO           IO_P1
-#define UARTC_USE_RX_IO           IO_P3
-#define UARTC_TXBUFSIZE           0  // TX FIFO = 128
-#define UARTC_RXBUFSIZE           TX_COM_RXBUFSIZE */
 
 
 //-- SX1: SX12xx & SPI

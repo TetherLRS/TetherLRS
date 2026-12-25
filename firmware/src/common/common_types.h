@@ -3,8 +3,9 @@
 // GPL3
 // https://www.gnu.org/licenses/gpl-3.0.de.html
 // OlliW @ www.olliw.eu
+// TetherLRS changes: Copyright (c) TetherLRS project
 //*******************************************************
-// COMMON TYPES
+// Common Types
 //*******************************************************
 #ifndef COMMON_TYPES_H
 #define COMMON_TYPES_H
@@ -146,13 +147,14 @@ uint8_t msp_rssi_positive(int8_t rssi_i8);
 uint8_t msp_rssi_percent(int8_t rssi_i8, int16_t receiver_sensitivity_dbm);
 
 #define CRC8_DVB_S2_INIT  0
-uint8_t crc8_dvb_s2_calc(uint8_t crc, uint8_t data);
 uint8_t crc8_dvb_s2_update(uint8_t crc, const void* buf, uint16_t len);
 
 
-//-- DroneCAN
+//-- power
 
 uint16_t cvt_power(int8_t power_dbm);
+void power_optstr_from_power_list(char* const optstr, const int16_t* const power_list, uint8_t num);
+void power_optstr_from_rfpower_list(char* const optstr, const rfpower_t* const rfpower_list, uint8_t num);
 
 
 //-- modes and so on
@@ -161,25 +163,19 @@ void frequency_band_str_to_strbuf(char* const s, uint8_t frequency_band, uint8_t
 void mode_str_to_strbuf(char* const s, uint8_t mode, uint8_t len);
 
 
-//-- bind phrase & power & version
-
-const char bindphrase_chars[] = "abcdefghijklmnopqrstuvwxyz0123456789_#-.";
-
-#define BINDPHRASE_CHARS_LEN  (sizeof(bindphrase_chars) - 1)  // -1 since it's a null-terminated string
+//-- bind phrase & version
 
 bool is_valid_bindphrase_char(char c);
+char bindphrase_char_step(char c, int8_t step);
 void sanitize_bindphrase(char* const bindphrase, const char* const bindphrase_default);
-uint32_t u32_from_bindphrase(char* const bindphrase);
-uint8_t except_from_bindphrase(char* const bindphrase);
-void bindphrase_from_u32(char* const bindphrase, uint32_t bindphrase_u32);
-
-void power_optstr_from_power_list(char* const Power_optstr, int16_t* const power_list, uint8_t num, uint8_t slen);
-void power_optstr_from_rfpower_list(char* const Power_optstr, const rfpower_t* const rfpower_list, uint8_t num, uint8_t slen);
+uint32_t u32_from_bindphrase(const char* const bindphrase);
+uint8_t except_from_bindphrase(const char* const bindphrase);
+void bindphrase_from_u32(char* const bindphrase, uint32_t v);
 
 uint16_t version_to_u16(uint32_t version);
 uint32_t version_from_u16(uint16_t version_u16);
 void version_to_str(char* const s, uint32_t version);
-uint32_t version_from_str(char* const s);
+uint32_t version_from_str(const char* s);
 
 
 //-- display & keys

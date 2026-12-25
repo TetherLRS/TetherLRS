@@ -353,7 +353,7 @@ void tTxDisplay::keys_do(void)
             tasks.Set(action(sub)->task, (action(sub)->task == TASK_BIND_START) ? BIND_SLOT_KEEP : 0);
             break;
         default:
-            if (sub < items() && param_get_allowed_opt_num(param_at(sub)) > 1) { editing = true; edit_pos = 0; }
+            if (sub < items() && params.Choices(param_at(sub)) > 1) { editing = true; edit_pos = 0; }
         }
     }
 }
@@ -369,43 +369,29 @@ void tTxDisplay::go_to(int8_t _page)
 
 bool tTxDisplay::edit_next(void) // false: that was all
 {
-    return (SetupParameter[param_at(sub)].type == SETUP_PARAM_TYPE_STR6 && ++edit_pos < 6);
+    return (param_table[param_at(sub)].kind == PARAM_PHRASE && ++edit_pos < 6);
 }
 
 
 void tTxDisplay::edit_step(int8_t step)
 {
     uint8_t param_idx = param_at(sub);
-    const tSetupParameterItem* const p = &SetupParameter[param_idx];
-    tParamValue v;
+    uint8_t* const value = params.Value(param_idx);
 
-    switch (p->type) {
-    case SETUP_PARAM_TYPE_INT8: {
-        int16_t n = *(int8_t*)SetupParameterPtr(param_idx) + step;
-        if (n < p->min.INT8_value || n > p->max.INT8_value) return;
-        v.i8 = n;
-        break; }
-    case SETUP_PARAM_TYPE_LIST: {
-        int16_t n = *(uint8_t*)SetupParameterPtr(param_idx);
-        uint16_t mask = param_get_allowed_mask(param_idx);
-        do {
-            n += step;
-            if (n < 0 || n >= param_get_opt_num(param_idx)) return; // no further one
-        } while (!(mask & (1 << n)));
-        v.u8 = n;
-        break; }
-    case SETUP_PARAM_TYPE_STR6: {
-        char* const c = (char*)SetupParameterPtr(param_idx) + edit_pos;
-        const char* at = strchr(bindphrase_chars, *c);
-        int16_t n = (at && *c) ? at - bindphrase_chars + step : 0;
-        *c = bindphrase_chars[(n + BINDPHRASE_CHARS_LEN) % BINDPHRASE_CHARS_LEN];
+    if (param_table[param_idx].kind == PARAM_PHRASE) {
+        char* const c = (char*)value + edit_pos;
+        *c = bindphrase_char_step(*c, step);
         edit_rx = true;
-        return; }
-    default:
         return;
     }
 
-    if (setup_set_param(param_idx, v)) edit_rx = true;
+    uint16_t allowed = params.Allowed(param_idx);
+    int8_t n = *value;
+    do {
+        n += step;
+        if (n < 0 || n > 15) return; // no further one
+    } while (!(allowed & (1 << n)));
+    if (params.Set(param_idx, n) == PARAM_CHANGED && !params.IsTx(param_idx)) edit_rx = true;
 }
 
 
@@ -416,10 +402,10 @@ void tTxDisplay::edit_step(int8_t step)
 bool tTxDisplay::in_page(uint8_t param_idx) const
 {
     switch (page) {
-    case PAGE_TX: return setup_param_is_tx(param_idx);
-    case PAGE_RX: return setup_param_is_rx(param_idx);
+    case PAGE_TX: return params.IsTx(param_idx);
+    case PAGE_RX: return params.IsRx(param_idx);
     case PAGE_COMMON: // RF Ortho only where there is one
-        return !setup_param_is_tx(param_idx) && !setup_param_is_rx(param_idx) && param_get_allowed_mask(param_idx);
+        return !params.IsTx(param_idx) && !params.IsRx(param_idx) && params.Allowed(param_idx);
     }
     return false;
 }
@@ -428,14 +414,14 @@ bool tTxDisplay::in_page(uint8_t param_idx) const
 uint8_t tTxDisplay::param_num(void) const
 {
     uint8_t n = 0;
-    for (uint8_t idx = 0; idx < SETUP_PARAMETER_NUM; idx++) n += in_page(idx);
+    for (uint8_t idx = 0; idx < PARAMS_NUM; idx++) n += in_page(idx);
     return n;
 }
 
 
 uint8_t tTxDisplay::param_at(uint8_t i) const
 {
-    for (uint8_t idx = 0; idx < SETUP_PARAMETER_NUM; idx++) {
+    for (uint8_t idx = 0; idx < PARAMS_NUM; idx++) {
         if (in_page(idx) && !i--) return idx;
     }
     return 0;
@@ -542,9 +528,9 @@ void tTxDisplay::put_time(uint32_t sec) // h:mm:ss, m:ss below an hour
 
 void tTxDisplay::put_param(uint8_t param_idx)
 {
-    char s[32];
-    if (!param_get_allowed_opt_num(param_idx)) { picture.Put('-'); return; }
-    param_get_val_formattedstr(s, param_idx, PARAM_FORMAT_DISPLAY);
+    char s[PARAM_OPTION_LEN];
+    if (!params.Choices(param_idx)) { picture.Put('-'); return; }
+    params.Text(s, param_idx, PARAM_TEXT_SHORT);
     picture.Text(s, 7); // there is no room for more
 }
 
@@ -600,7 +586,7 @@ void tTxDisplay::draw_link(void)
     char s[32];
 
     header("Link");
-    _param_get_listval_fromoptstr(s, PARAM_INDEX_MODE, Config.Mode, PARAM_FORMAT_DISPLAY); // with Mode = Auto the one in use
+    params.Option(s, PARAM_OF(Common[0].Mode), Config.Mode, PARAM_TEXT_SHORT); // with Mode = Auto the one in use
     picture.Right(PICTURE_WIDTH, 6, s);
 
     picture.At(tx_right - 9 * 6, head_y);
@@ -793,7 +779,7 @@ void tTxDisplay::draw_radio(void)
 
     header("Radio");
     line(0, "Mode");
-    _param_get_listval_fromoptstr(s, PARAM_INDEX_MODE, Config.Mode, PARAM_FORMAT_DISPLAY);
+    params.Option(s, PARAM_OF(Common[0].Mode), Config.Mode, PARAM_TEXT_SHORT);
     line(0, s, tx_x);
     if (Setup.Common[Config.ConfigId].Mode == MODE_AUTO) line(0, "Auto", rx_x);
     line(1, "Sens.");
@@ -930,12 +916,12 @@ void tTxDisplay::draw_params(void)
 
         line(i - first);
         picture.Inverted(picked);
-        picture.Text(SetupParameter[param_idx].name + ((page == PAGE_COMMON) ? 0 : 3), 13); // without the 'Tx '
-        picture.Inverted(picked && editing && SetupParameter[param_idx].type != SETUP_PARAM_TYPE_STR6);
+        picture.Text(param_table[param_idx].name + ((page == PAGE_COMMON) ? 0 : 3), 13); // without the 'Tx '
+        picture.Inverted(picked && editing && param_table[param_idx].kind != PARAM_PHRASE);
         line(i - first, "", 84);
         put_param(param_idx);
         picture.Inverted(false);
-        if (picked && editing && SetupParameter[param_idx].type == SETUP_PARAM_TYPE_STR6) {
+        if (picked && editing && param_table[param_idx].kind == PARAM_PHRASE) {
             picture.Box(84 - 3 + 6 * edit_pos, DISPLAY_CONTENT_Y + (i - first) * DISPLAY_LINE_H - 9, 11, 13);
         }
     }

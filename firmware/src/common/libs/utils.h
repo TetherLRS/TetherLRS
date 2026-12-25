@@ -1,9 +1,9 @@
 //*******************************************************
-// Copyright (c) MLRS project
+// Copyright (c) TetherLRS project
 // GPL3
-// https://www.gnu.org/licenses/gpl-3.0.de.html
+// https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// Some Utilities
+// Texts
 //*******************************************************
 #ifndef UTILS_H
 #define UTILS_H
@@ -13,14 +13,12 @@
 #include <inttypes.h>
 
 
-//-- string functions
+// a field of a message has len characters, and no end when all of them are used
+void strbufstrcpy(char* const field, const char* const s, uint16_t len);
+void strstrbufcpy(char* const s, const char* const field, uint16_t len); // s has room for one more
 
-void strbufstrcpy(char* const res, const char* const src, uint16_t len);
-void strstrbufcpy(char* const res, const char* const src, uint16_t len);
-bool strbufeq(char* const s1, const char* const s2, uint16_t len);
-bool optstr_is(const char* opt, const char* name);
-
-void remove_leading_zeros(char* const s);
+bool same_text(const char* a, const char* b);
+bool text_to_number(uint32_t* const n, const char* s);
 
 
 #endif // UTILS_H

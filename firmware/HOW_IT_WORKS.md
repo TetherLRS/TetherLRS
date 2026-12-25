@@ -39,7 +39,9 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `common/hardware.h` | what a board runs: its radios, bands and modes, and the options its settings have |
 | `common/fhss.h` | the channels of the bands, and the hop sequence of each radio |
 | `common/regulatory.h` | what a region allows on a channel: listening first, time on air |
-| `common/setup.h`, `common/setup_list.h` | the parameters: defaults, and what takes the place of a value the board has not |
+| `common/params.h` | the parameters: names, options, which of them the board has; for the command line, the display and MAVLink |
+| `common/setup.h` | their defaults, how they are kept, and what takes the place of a value the board has not |
+| `common/cli_base.h`, `tx/cli.h`, `rx/rx_cli.h` | the command line: what both ends share, and the commands of each |
 | `common/config.h` | what the link is set up to from the parameters |
 | `common/link_stats.h` | LQ, RSSI, bytes per second |
 | `common/event_log.h` | what happened lately, kept through a restart: what `log` prints |
@@ -271,11 +273,22 @@ Before it starts the new firmware the receiver checks that it is whole, for this
 new one then has a minute to hear the ground radio. If it does not, or does not start at all, the one before comes back.
 The receiver does not know what it is used for just then: that nobody needs the link is up to who presses the button.
 
+## Parameters and the command line
+
+A parameter is a row of the lists in `common/params.h`: its place in the setup, its kind, its names, its options and the mask
+that says which of them the board has. The command line, the receiver's own one, the display and MAVLink all go through
+`tParams`, so a new row is everywhere at once; `test/test_params.cpp` checks the table.
+
+A command of the ground radio is a row of `commands[]` in `tx/cli.h`: its name, what it takes, the function, and its line of
+`help`. An answer longer than the port's queue is printed in parts, one per cycle, so no answer stops the link. The tool
+reads the answers (`cli-parse.ts`), so their form does not change. The simulation's `commands` types them all, right and
+wrong, with a link that is busy.
+
 ## A new mode, band or chip
 
 A mode is a value of `MODE_ENUM` and a row of `mode_table[]`: its cycle, its longest frames, and on each band the modem,
 rate, bandwidth and sensitivity, which the drivers, the airtime and Mode = Auto all take from there. The masks of
-`common/hardware.h` say which chips run it, `common/setup_list.h` and `mode_str_to_strbuf()` how it is called; the tool
+`common/hardware.h` say which chips run it, `common/params.h` and `mode_str_to_strbuf()` how it is called; the tool
 has its name in `cli-parse.ts` and its data rate in `param-meta.ts`. `test/test_airtime.cpp` tells whether two frames fit
 the cycle.
 

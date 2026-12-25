@@ -18,58 +18,17 @@
 #pragma once
 
 
+#include "../common/cli_base.h"
 #include "../common/tlrs_key.h"
-#include <ctype.h>
-#include <string.h>
-#include "../common/setup_list.h"
 
 
 #define TLRS_RXCLI_CMD            31010 // MAV_CMD_USER_1, and the values below on top
 #define TLRS_RXCLI_MAGIC          1234321
 #define TLRS_RXCLI_TMO_MS         10000
 #define TLRS_RXCLI_SILENCE_MS     500 // before a command, with a Tx heard; the tool leaves 1 s
-#define TLRS_RXCLI_LINES_PER_DO   4 // keeps a parameter list well inside the serial's transmit buffer
 
 
-typedef enum {
-    RXCLI_TYPE_INT8 = 0,
-    RXCLI_TYPE_LIST,
-    RXCLI_TYPE_STR6,
-} RXCLI_TYPE_ENUM;
-
-
-typedef struct {
-    void* ptr; // the field in Setup; the session works on the same field of its copy
-    uint8_t type;
-    const char* name;
-    const char* unit;
-    int8_t min;
-    int8_t max;
-    const char* optstr;
-    uint16_t* allowed_mask_ptr;
-} tRxCliParam;
-
-
-const tRxCliParam RxCliParam[] = {
-    #define X(p,t, n,mn, d,mi,ma,u, s, amp) { \
-                .ptr = (void*)&(p), \
-                .type = RXCLI_TYPE_##t, \
-                .name = n, \
-                .unit = u, \
-                .min = mi, \
-                .max = ma, \
-                .optstr = s, \
-                .allowed_mask_ptr = amp },
-    SETUP_PARAMETER_LIST_COMMON_BINDPHRASE \
-    SETUP_PARAMETER_LIST_COMMON_FURTHER \
-    SETUP_PARAMETER_LIST_RX
-    #undef X
-};
-
-#define RXCLI_PARAM_NUM  (sizeof(RxCliParam)/sizeof(tRxCliParam))
-
-
-class tRxCli
+class tRxCli : public tCliBase
 {
   public:
     void Init(void);
@@ -93,22 +52,11 @@ class tRxCli
     void open(void);
     void close(void);
     void session(void);
+    bool print_line(void);
     void send_ack(int32_t param2);
     void command(void);
-    void linkkey(void);
-
-    uint8_t* copy_ptr(uint8_t idx) { return (uint8_t*)&copy + ((uint8_t*)RxCliParam[idx].ptr - (uint8_t*)&Setup); }
-    uint16_t allowed_mask(uint8_t idx);
-    uint8_t opt_num(uint8_t idx);
-    bool opt_str(char* const s, uint8_t idx, uint8_t value);
-    bool find(uint8_t* const idx, const char* const name);
-    void print_param(uint8_t idx);
-    void print_options(uint8_t idx);
-    bool set_param(uint8_t idx, const char* const svalue);
-
-    void puts(const char* s) { serial->puts(s); }
-    void putsn(const char* s) { serial->puts(s); serial->puts("\r\n"); }
-    void putnum(uint8_t n) { if (n >= 10) serial->putc('0' + n / 10); serial->putc('0' + n % 10); } // of an option
+    void link_key(const char* const text);
+    void param(char* const text);
 
     bool active;
     bool allowed;
@@ -123,10 +71,13 @@ class tRxCli
 
     tSetup copy;
 
-    char buf[80]; // a link key line is 74 characters
-    uint8_t pos;
-    int8_t list_idx; // next parameter of a "pl" being printed, -1 when none
-    int8_t log_idx; // next line of a "log" being printed, -1 when none
+    typedef enum : uint8_t {
+        PRINT_NOTHING = 0,
+        PRINT_PARAMS,
+        PRINT_LOG,
+    } PRINT_ENUM;
+    PRINT_ENUM printing; // as the port has room for it
+    uint8_t index; // of its line
 
     tMavlinkParserOf<FASTMAVLINK_MSG_COMMAND_LONG_FRAME_LEN_MAX> parser; // for the tool's commands in the transparent and MSP modes
 };
@@ -141,8 +92,8 @@ void tRxCli::Init(void)
     store_requested = false;
     listening = false;
     listen_tlast_ms = millis32();
-    pos = 0;
-    list_idx = log_idx = -1;
+    com = serial;
+    params.setup = &copy;
     parser.Init();
 }
 
@@ -228,8 +179,8 @@ void tRxCli::open(void)
     active = true;
     store_requested = false;
     memcpy(&copy, &Setup, sizeof(tSetup));
-    pos = 0;
-    list_idx = log_idx = -1;
+    printing = PRINT_NOTHING;
+    LineClear();
     tlast_ms = millis32();
     sx_serial.flush(); // repeats of the unlock and half parsed frames of the other parsers go
     send_ack(TLRS_RXCLI_MAGIC + 1);
@@ -240,8 +191,6 @@ void tRxCli::close(void)
 {
     active = false;
     store_requested = false;
-    list_idx = log_idx = -1;
-    pos = 0;
     sx_serial.flush(); // CLI leftovers must not reach the MAVLink or MSP parsers
     parser.Init();
 }
@@ -268,260 +217,96 @@ void tRxCli::session(void)
 
     if (store_requested) return; // main is writing the copy and restarts
 
-    if (list_idx >= 0) { // "pl" in chunks
-        for (uint8_t n = 0; n < TLRS_RXCLI_LINES_PER_DO && list_idx < (int8_t)RXCLI_PARAM_NUM; n++) {
-            print_param(list_idx++);
-        }
-        if (list_idx >= (int8_t)RXCLI_PARAM_NUM) list_idx = -1;
-        tlast_ms = tnow_ms;
-        return;
-    }
-
-    if (log_idx >= 0) {
-        char s[EVENT_TEXT_LEN];
-        tEventCounts* counts = event_log.Counts();
-        for (uint8_t n = 0; n < TLRS_RXCLI_LINES_PER_DO && log_idx < EVENT_COUNTS_LINES + counts->num; n++, log_idx++) {
-            if (log_idx < EVENT_COUNTS_LINES) event_counts_text(s, log_idx, counts); else event_text(s, event_log.Get(log_idx - EVENT_COUNTS_LINES));
-            putsn(s);
-        }
-        if (log_idx >= EVENT_COUNTS_LINES + counts->num) log_idx = -1;
+    if (printing) {
+        while (printing && com->tx_room() >= CLI_LINE_ROOM) if (!print_line()) printing = PRINT_NOTHING;
         tlast_ms = tnow_ms;
         return;
     }
 
     if (tnow_ms - tlast_ms > TLRS_RXCLI_TMO_MS) { close(); return; }
 
-    while (serial->available()) {
-        char c = serial->getc();
+    char c;
+    while (active && !printing && !store_requested && CharTake(&c)) {
         tlast_ms = tnow_ms;
-
-        if (c == '\r' || c == '\n') {
-            if (!pos) continue;
-            buf[pos] = '\0';
-            putsn(">");
-            command();
-            pos = 0;
-            if (!active || list_idx >= 0 || log_idx >= 0 || store_requested) return;
-            continue;
-        }
-        if (c < 0x20 || c > 0x7E) continue; // a repeat of the binary unlock, never part of a command
-        if (pos >= sizeof(buf) - 1) continue;
-        buf[pos++] = c;
-        serial->putc(c);
+        if (!LineTake(c)) continue;
+        if (len) command();
+        LineClear();
     }
 }
 
 
-// linkkey, linkkey = <64 hex digits>, linkkey = none: into the copy, pstore keeps it
-void tRxCli::linkkey(void)
+bool tRxCli::print_line(void) // false: that was all
 {
-    const char* s = buf + 7;
-    while (*s == ' ') s++;
-    if (*s == '\0') {
-        putsn(tlrs_key_is_set(copy.LinkKey) ? "  link key: set" : "  link key: not set");
-        return;
+    if (printing == PRINT_PARAMS) {
+        while (index < PARAMS_NUM && params.IsTx(index)) index++;
+        if (index >= PARAMS_NUM) return false;
+        PrintParam(index++);
+        return true;
     }
-    if (*s != '=') { putsn("err: invalid command"); return; }
-    s++;
-    while (*s == ' ') s++;
-    if (!tlrs_key_from_text(s, copy.LinkKey)) { putsn("err: 64 hex digits, or none"); return; }
-    putsn(tlrs_key_is_set(copy.LinkKey) ? "  link key: set, pstore keeps it" : "  link key: cleared, pstore keeps it");
-    if (tlrs_key_is_set(copy.LinkKey) && copy.Common[0].Privacy == PRIVACY_NONE) putsn("  warn: not used while Privacy is off");
+
+    tEventCounts* const counts = event_log.Counts();
+    if (index >= EVENT_COUNTS_LINES + counts->num) return false;
+    char s[EVENT_TEXT_LEN];
+    if (index < EVENT_COUNTS_LINES) event_counts_text(s, index, counts); else event_text(s, event_log.Get(index - EVENT_COUNTS_LINES));
+    putsn(s);
+    index++;
+    return true;
 }
 
 
 void tRxCli::command(void)
 {
-    if (!strcmp(buf, "v")) {
+    char* text;
+
+    putsn(">");
+    index = 0;
+    if (!LineOk()) {
+        putsn("err: the line is too long");
+    } else if (Is("v")) {
         putsn("  Rx: " DEVICE_NAME ", " VERSIONONLYSTR);
-        return;
-    }
-    if (!strcmp(buf, "pl")) {
-        list_idx = 0;
-        return;
-    }
-    if (!strcmp(buf, "log")) {
-        log_idx = 0;
-        return;
-    }
-    if (!strcmp(buf, "pstore")) {
+    } else if (Is("pl")) {
+        printing = PRINT_PARAMS;
+    } else if (Is("log")) {
+        printing = PRINT_LOG;
+    } else if (Is("pstore")) {
         putsn("  parameters stored");
         store_requested = true;
-        return;
-    }
-    if (!strcmp(buf, "exit")) {
+    } else if (Is("exit")) {
         putsn("  back to data");
         close();
+    } else if ((text = After("linkkey"))) {
+        link_key(text);
+    } else if ((text = After("p"))) {
+        param(text);
+    } else {
+        putsn("err: invalid command");
+    }
+}
+
+
+// linkkey, linkkey = <64 hex digits>, linkkey = none: into the copy, pstore keeps it
+void tRxCli::link_key(const char* const text)
+{
+    if (!*text) {
+        putsn(tlrs_key_is_set(copy.LinkKey) ? "  link key: set" : "  link key: not set");
         return;
     }
-    if (!strncmp(buf, "linkkey", 7)) { linkkey(); return; }
+    const char* const value = Value(text);
+    if (!value || !tlrs_key_from_text(value, copy.LinkKey)) { putsn("err: 64 hex digits, or none"); return; }
+    putsn(tlrs_key_is_set(copy.LinkKey) ? "  link key: set, pstore keeps it" : "  link key: cleared, pstore keeps it");
+    if (tlrs_key_is_set(copy.LinkKey) && copy.Common[0].Privacy == PRIVACY_NONE) putsn("  warn: not used while Privacy is off");
+}
 
-    // p name = value, p name = ?
-    if (buf[0] != 'p' || buf[1] != ' ') { putsn("err: invalid command"); return; }
 
-    char name[40], svalue[24];
-    uint8_t n = 0, v = 0;
-    bool value_part = false;
-    for (uint8_t i = 2; buf[i] != '\0'; i++) {
-        if (buf[i] == ' ') continue;
-        if (buf[i] == '=' && !value_part) { value_part = true; continue; }
-        if (value_part) {
-            if (v < sizeof(svalue) - 1) svalue[v++] = buf[i]; // as typed: a bind phrase is lower case
-        } else {
-            if (n < sizeof(name) - 1) name[n++] = toupper(buf[i]);
-        }
-    }
-    name[n] = '\0';
-    svalue[v] = '\0';
-    if (!value_part) strcpy(svalue, "?");
-
+void tRxCli::param(char* const text)
+{
     uint8_t idx;
-    if (!find(&idx, name)) { putsn("err: invalid parameter name"); return; }
-    if (svalue[0] == '?') {
-        print_param(idx);
-        print_options(idx);
-        return;
-    }
-    if (svalue[0] == '\0') { putsn("err: no value specified"); return; }
-    if (!set_param(idx, svalue)) { putsn("err: invalid value"); return; }
-    print_param(idx);
-}
-
-
-uint16_t tRxCli::allowed_mask(uint8_t idx)
-{
-    return (RxCliParam[idx].allowed_mask_ptr) ? *RxCliParam[idx].allowed_mask_ptr : UINT16_MAX;
-}
-
-
-uint8_t tRxCli::opt_num(uint8_t idx)
-{
-    uint8_t num = 1;
-    for (const char* c = RxCliParam[idx].optstr; *c; c++) if (*c == ',') num++;
-    return num;
-}
-
-
-// the value's text in the option string, the CLI wording for band and diversity as the Tx prints them
-bool tRxCli::opt_str(char* const s, uint8_t idx, uint8_t value)
-{
-    const char* optstr = RxCliParam[idx].optstr;
-    if (RxCliParam[idx].ptr == &(Setup.Common[0].FrequencyBand)) optstr = SETUP_OPT_RF_BAND_CLI;
-    if (RxCliParam[idx].ptr == &(Setup.Rx.Diversity)) optstr = SETUP_OPT_DIVERSITY_CLI;
-
-    uint8_t i = 0, n = 0;
-    for (const char* c = optstr; ; c++) {
-        if (*c == ',' || *c == '\0') {
-            if (i == value) { s[n] = '\0'; return true; }
-            if (*c == '\0') break;
-            i++;
-            n = 0;
-            continue;
-        }
-        if (i == value && n < 30) s[n++] = *c;
-    }
-    s[0] = '\0';
-    return false;
-}
-
-
-bool tRxCli::find(uint8_t* const idx, const char* const name)
-{
-    char s[40];
-
-    for (uint8_t i = 0; i < RXCLI_PARAM_NUM; i++) {
-        uint8_t n = 0;
-        for (const char* c = RxCliParam[i].name; *c && n < sizeof(s) - 1; c++) s[n++] = (*c == ' ') ? '_' : toupper(*c);
-        s[n] = '\0';
-        if (!strcmp(s, name)) { *idx = i; return true; }
-    }
-    return false;
-}
-
-
-void tRxCli::print_param(uint8_t idx)
-{
-    char s[32];
-    uint8_t* p = copy_ptr(idx);
-
-    puts("  ");
-    puts(RxCliParam[idx].name);
-    puts(" = ");
-    switch (RxCliParam[idx].type) {
-    case RXCLI_TYPE_INT8:
-        stoBCDstr(*(int8_t*)p, s);
-        puts(s);
-        if (RxCliParam[idx].unit[0] != '\0') { puts(" "); puts(RxCliParam[idx].unit); }
-        break;
-    case RXCLI_TYPE_LIST: {
-        uint16_t mask = allowed_mask(idx);
-        uint8_t allowed_num = 0;
-        for (uint8_t i = 0; i < opt_num(idx); i++) if (mask & (1 << i)) allowed_num++;
-        if (allowed_num == 0) { putsn("- (unavailable)"); return; }
-        opt_str(s, idx, *p);
-        puts(s);
-        puts(" [");
-        putnum(*p);
-        puts("]");
-        if (allowed_num == 1) puts("(unchangeable)");
-        }break;
-    case RXCLI_TYPE_STR6:
-        strstrbufcpy(s, (char*)p, 6);
-        puts(s);
-        break;
-    }
-    putsn("");
-}
-
-
-void tRxCli::print_options(uint8_t idx)
-{
-    char s[32];
-
-    switch (RxCliParam[idx].type) {
-    case RXCLI_TYPE_INT8:
-        puts("  min: "); stoBCDstr(RxCliParam[idx].min, s); putsn(s);
-        puts("  max: "); stoBCDstr(RxCliParam[idx].max, s); putsn(s);
-        break;
-    case RXCLI_TYPE_LIST: {
-        uint16_t mask = allowed_mask(idx);
-        for (uint8_t i = 0; opt_str(s, idx, i); i++) {
-            if (!(mask & (1 << i))) continue;
-            puts("  "); putnum(i); puts(" = "); putsn(s);
-        }
-        }break;
-    case RXCLI_TYPE_STR6:
-        putsn("  [a-z0-9#-._]");
-        break;
-    }
-}
-
-
-bool tRxCli::set_param(uint8_t idx, const char* const svalue)
-{
-    uint8_t* p = copy_ptr(idx);
-
-    switch (RxCliParam[idx].type) {
-    case RXCLI_TYPE_INT8: {
-        int32_t v = atoi(svalue);
-        if (v < RxCliParam[idx].min || v > RxCliParam[idx].max) return false;
-        *(int8_t*)p = v;
-        return true; }
-    case RXCLI_TYPE_LIST: {
-        int32_t v; // an option's name first, as Rx Count's 3 is a name and not option 3
-        char s[32];
-        for (v = 0; opt_str(s, idx, v) && !optstr_is(s, svalue); v++) {}
-        if (isdigit(svalue[0]) && !opt_str(s, idx, v)) v = atoi(svalue);
-        if (v < 0 || v >= opt_num(idx) || v > 15 || !(allowed_mask(idx) & (1 << v))) return false;
-        *p = v;
-        return true; }
-    case RXCLI_TYPE_STR6:
-        if (strlen(svalue) != 6) return false;
-        for (uint8_t i = 0; i < 6; i++) if (!is_valid_bindphrase_char(svalue[i])) return false;
-        memcpy(p, svalue, 6);
-        return true;
-    }
-    return false;
+    const char* const value = ParamValue(&idx, text);
+    if (!value) return;
+    bool asked = (*value == '?');
+    if (!asked && ParamSet(idx, value) == PARAM_REFUSED) return;
+    PrintParam(idx);
+    if (asked) PrintOptions(idx);
 }
 
 

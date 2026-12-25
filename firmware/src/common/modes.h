@@ -75,7 +75,7 @@ uint8_t mode_rate_hz(uint8_t mode) // cycles a second
 }
 
 
-// another band's or region's mode with the same name for the user, see SETUP_OPT_MODE
+// another band's or region's mode with the same name for the user, see PARAMS_MODES
 uint8_t mode_same_name(uint8_t mode)
 {
     switch (mode) {

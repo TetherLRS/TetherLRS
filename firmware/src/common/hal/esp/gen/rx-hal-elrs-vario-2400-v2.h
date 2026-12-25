@@ -37,7 +37,7 @@
 #define SX_USE_REGULATOR_MODE_DCDC
 #define SX_LNA_GAIN_DB            11 // ELRS power_lna_gain, for the EU listen before talk thresholds
 
-// antenna switch, driven by Common/antenna_switch.h (ELRS single radio diversity); antenna 0 is low
+// antenna switch, driven by common/diversity.h (ELRS single radio diversity); antenna 0 is low
 #define DEVICE_HAS_ANTENNA_SWITCH
 #define SX_ANT_CTRL               IO_P5
 

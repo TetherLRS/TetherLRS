@@ -923,6 +923,62 @@ static void s_settings(void) // changed over the air, from the ground radio's co
 }
 
 
+// what a command gives; CLI_OUT=<file> keeps all of it, to compare with another version's
+static std::string command(const char* text, int ms = 1000)
+{
+    std::string s = type(0, (std::string(text) + "\r").c_str(), ms);
+    if (getenv("CLI_OUT")) {
+        FILE* f = fopen(getenv("CLI_OUT"), "ab");
+        fprintf(f, "=== %s\n%s\n", text, s.c_str());
+        fclose(f);
+    }
+    return s;
+}
+
+
+static void s_commands(void) // the ground radio's command line
+{
+    world_init(1, 88);
+    for (int linked = 0; linked < 2; linked++) {
+        if (linked) bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Radio Scheme", "single" } }); else power_on(0);
+        run_ms(3000);
+        check(has(type(0, "+++", 1500), "OK"), (linked) ? "+++ with a receiver" : "+++ without a receiver");
+        for (const char* c : { "v", "pl", "pl c", "pl tx", "pl rx", "p mode = ?", "p tx_power", "p rf_band = ?", "p rx_ser_link_mode", "p tx_diversity = ?",
+                               "p bind_phrase = ?", "p nothing", "p mode =", "p mode = nonsense", "p mode = 25", "p mode = 12", "p mode = 5", "p mode = Fast",
+                               "p rf_band = 868", "p privacy = strong", "p privacy = 0", "p bind_phrase = short", "p bind_phrase = simulb", "p bind_phrase = simula",
+                               "p rx_ser_link_mode = MAVLINK", "p rx_ser_link_mode = transp.", "p rx_count = 3", "p rx_count = 0", "p tx_ser_baudrate = auto", "p tx_ser_baudrate = 1",
+                               "linkkey", "linkkey = 12", "linkkey = 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1eff", "linkkey", "linkkey = none",
+                               "customplan", "customplan = 2440000/3300/1/10", "customplan = 2440000 / 3300 / 0 / 20", "customplan = 1/2/3", "customplan = 868000/200/1/10",
+                               "setconfigid = 0", "setconfigid = 12", "setrx = 0", "setrx = 4", "rxlist", "listfreqs", "log", "log rx", "timing", "history", "history 77", "bind = 5",
+                               "nonsense", "", "AT", "ATI", "ATI5", "RTI5", "ATS2?", "ATS3=77", "ATS3?", "ATS1=57", "ATS1=115", "ATS2=64", "ATS4=20", "ATS16?", "ATX", "reload" }) command(c, 2500);
+        if (linked) command("stats", 2200); else type(0, "stats\r", 2200);
+        command(" ", 500);
+
+        // what a line can be
+        check(has(command("p tx_power = 1"), "  Tx Power = ") && has(command("P  Tx Power=0"), " [0]"), "names as they are typed");
+        check(has(command("p rf_band = 2.4"), "RF Band = 2.4 GHz [0]") && has(command("p mode = 1.5"), "err: invalid value"), "an option or its number, nothing that begins like one");
+        check(has(command("p mode = medium"), "Mode = Medium [5]") && has(command("p mode = fast"), "Mode = Fast [3]"), "two options have a name, the one of this band is taken");
+        std::string s = type(0, "p modd\be = ?\r", 500);
+        check(has(s, "Mode = Fast [3]") && has(s, "  5 = Medium"), "a character is taken back");
+        for (int len : { 80, 91, 120, 300 }) {
+            s = command(("p mode = " + std::string(len, '5')).c_str(), 1000);
+            check(has(s, (len < 81) ? "err: invalid value" : "err: the line is too long"), "a long line does no harm");
+        }
+        check(has(type(0, "p ab", 3500), "timeout") && has(command("v"), "Tx:"), "half a line is forgotten");
+        s = type(0, "pl tx\r\nv\r\npl c;v,", 4000);
+        check(s.find("Tx Downlink") < s.find("Tx: ") && s.find("Bind Phrase") < s.rfind("Tx: ") && s.find("Bind Phrase") > s.find("Tx: ") && !has(s, "empty"), "several at once, one after the other");
+        check(has(type(0, "stats\r\n", 1700), ";") && has(type(0, "\r\n", 300), "stats stopped") && !has(type(0, "", 1000), ";"), "stats go on after CR LF, and end with a key");
+        s = command("h", 1500);
+        check(has(s, "  p name [= value]       -> ") && has(s, "systemboot") == false && has(s, "scan"), "the help");
+        if (getenv("SHOW")) printf("%s", s.c_str());
+        check(has(command("p mode = medium"), "Medium") && has(command("reload"), "reloaded"), "back to what is stored");
+        command("exit");
+        run_ms(1500);
+        if (linked) { check(all_up(), "the link did not notice"); data_both_ways(300, 400, 5, "data"); } else power_off(0);
+    }
+}
+
+
 static void s_custom(void) // a frequency plan of one's own, set on the ground radio
 {
     world_init(1, 87);
@@ -1885,7 +1941,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
-    { "display", s_display }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
+    { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };
 
 

@@ -103,13 +103,13 @@ class tTxMavlink
         STORE_TX,
     } COMPONENT_STORE_ENUM;
 
-    // the parameters: three of its own, then those of SetupParameter[] but for its first one, the bind phrase as a text
+    // the parameters: three of its own, then those of param_table[] but for its first one, the bind phrase as a text
     typedef enum {
         PARAM_PSTORE = 0,
         PARAM_CONFIG_ID,
         PARAM_BINDPHRASE,
         PARAM_OWN_NUM,
-        PARAM_NUM = SETUP_PARAMETER_NUM + PARAM_OWN_NUM - 1,
+        PARAM_NUM = PARAMS_NUM + PARAM_OWN_NUM - 1,
     } COMPONENT_PARAM_ENUM;
 
     bool component_on(void) const { return Setup.Tx[Config.ConfigId].MavlinkComponent == TX_MAVLINK_COMPONENT_ENABLED; }
@@ -444,7 +444,7 @@ const char* tTxMavlink::param_name(uint8_t param) const
     case PARAM_CONFIG_ID: return "CONFIG ID";
     case PARAM_BINDPHRASE: return "BIND_PHRASE_U32";
     }
-    return SetupParameter[setup_idx(param)].m_name;
+    return param_table[setup_idx(param)].mav_name;
 }
 
 
@@ -457,9 +457,7 @@ int16_t tTxMavlink::param_find(const char* const name) const
 
 uint8_t tTxMavlink::param_type(uint8_t param) const
 {
-    if (param == PARAM_BINDPHRASE) return MAV_PARAM_TYPE_UINT32;
-    if (param < PARAM_OWN_NUM || SetupParameter[setup_idx(param)].type == SETUP_PARAM_TYPE_LIST) return MAV_PARAM_TYPE_UINT8;
-    return MAV_PARAM_TYPE_INT8;
+    return (param == PARAM_BINDPHRASE) ? MAV_PARAM_TYPE_UINT32 : MAV_PARAM_TYPE_UINT8;
 }
 
 
@@ -482,11 +480,8 @@ bool tTxMavlink::param_set(uint8_t param, float value)
         memcpy(&phrase, v, 4);
         bindphrase_from_u32(Setup.Common[Config.ConfigId].BindPhrase, phrase);
         break; }
-    default: {
-        bool rx_changed;
-        int32_t i = (param_type(param) == MAV_PARAM_TYPE_INT8) ? (int8_t)v[0] : v[0];
-        if (!param_set_val_fromint(&rx_changed, i, setup_idx(param))) return false;
-        }
+    default:
+        if (params.Set(setup_idx(param), v[0]) == PARAM_REFUSED) return false;
     }
 
     setup_sanitize_config(Config.ConfigId);
@@ -508,7 +503,7 @@ void tTxMavlink::send_param(uint8_t param)
         uint32_t phrase = u32_from_bindphrase(Setup.Common[Config.ConfigId].BindPhrase);
         memcpy(v, &phrase, 4);
         break; }
-    default: v[0] = *(uint8_t*)SetupParameterPtr(setup_idx(param));
+    default: v[0] = *params.Value(setup_idx(param));
     }
     memcpy(&p.param_value, v, 4);
     p.param_type = param_type(param);

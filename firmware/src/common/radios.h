@@ -17,14 +17,11 @@
 
 
 #include "diversity.h"
-#ifdef DEVICE_HAS_ANTENNA_SWITCH
-#include "antenna_switch.h"
-#endif
 
 
-tTDiversity tdiversity; // the antenna to send with
+tAntennaChoice tdiversity; // the antenna to send with
 #ifdef DEVICE_HAS_ANTENNA_SWITCH
-tAntennaSwitch antsw;
+tAntennaChoice antsw; // where one radio has a switch for two
 #endif
 
 uint8_t link_rx_status[2]; // RX_STATUS_ENUM, the best this cycle by antenna
@@ -197,7 +194,8 @@ void antennas_init(void)
     rx_status_clear();
     tdiversity.Init(Config.frame_rate_ms);
 #ifdef DEVICE_HAS_ANTENNA_SWITCH
-    antsw.Init();
+    antsw.Init(Config.frame_rate_ms);
+    sx_antenna_switch_set(antsw.Antenna());
 #endif
 }
 
@@ -218,10 +216,11 @@ uint8_t receive_antenna(void)
 void antennas_update(bool valid)
 {
 #ifdef DEVICE_HAS_ANTENNA_SWITCH
-    antsw.Update(valid, stats.last_rssi1);
+    antsw.One(valid, stats.last_rssi1);
+    sx_antenna_switch_set(antsw.Antenna());
 #endif
     if (TRANSMIT_USE_ANTENNA1 && TRANSMIT_USE_ANTENNA2) {
-        tdiversity.DoEstimate(link_rx_status[ANTENNA_1], link_rx_status[ANTENNA_2], stats.last_rssi1, stats.last_rssi2);
+        tdiversity.Both(link_rx_status[ANTENNA_1] == RX_STATUS_VALID, link_rx_status[ANTENNA_2] == RX_STATUS_VALID, stats.last_rssi1, stats.last_rssi2);
     } else {
         tdiversity.SetAntenna((TRANSMIT_USE_ANTENNA2) ? ANTENNA_2 : ANTENNA_1);
     }

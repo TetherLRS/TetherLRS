@@ -295,7 +295,7 @@ def radio_block(plat, radio, hw, n):
     L += radio_options(radio, hw, sx)
     ant = not n and hw.get('ant_ctrl') is not None and 'radio_nss_2' not in hw
     if ant:
-        L += ['', '// antenna switch, driven by Common/antenna_switch.h (ELRS single radio diversity); antenna 0 is low',
+        L += ['', '// antenna switch, driven by common/diversity.h (ELRS single radio diversity); antenna 0 is low',
               '#define DEVICE_HAS_ANTENNA_SWITCH', f'#define SX_ANT_CTRL               {io(hw["ant_ctrl"])}']
     low = sx.lower()
     L += ['', f'IRQHANDLER(void {sx}_DIO_EXTI_IRQHandler(void);)', '', f'void {low}_init_gpio(void)', '{']

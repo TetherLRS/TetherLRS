@@ -143,7 +143,7 @@ int main(void)
             for (size_t i = 0; i < sizeof(tTxSetup); i++) ((uint8_t*)s.Tx)[i] = rnd();
             for (size_t i = 0; i < sizeof(tRxSetup); i++) ((uint8_t*)&s.Rx)[i] = rnd();
         } else {
-            c.BindPhrase[5] = bindphrase_chars[rnd() % 40];
+            c.BindPhrase[5] = bindphrase_char_step('a', rnd() % 40);
             c.FrequencyBand = (SETUP_FREQUENCY_BAND_ENUM)(rnd() % SETUP_FREQUENCY_BAND_NUM); c.Mode = rnd() % MODE_NUM; c.Region = rnd() % REGION_NUM;
             c.Ortho = (rnd() & 1) ? rnd() % ORTHO_NUM : 0; c.Privacy = rnd() % PRIVACY_NUM; c.RadioScheme = rnd() % RADIO_SCHEME_NUM;
             c.RxCount = (rnd() & 1) ? rnd() % RX_SLOT_NUM : 0; c.PeerRadioCount = 1 + rnd() % 2; c.Band2 = rnd() % (FREQUENCY_BAND_NUM + 1);

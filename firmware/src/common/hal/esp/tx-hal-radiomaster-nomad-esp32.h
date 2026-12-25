@@ -34,7 +34,6 @@
 
 //-- UARTS
 // UARTB = serial port
-// UARTC (or USB) = com (CLI) port
 // UARTD = serial2 port or wireless bridge port
 // UARTF or SWUART = debug port
 
@@ -44,13 +43,6 @@
 #define UARTB_USE_RX_IO           IO_P3
 #define UARTB_TXBUFSIZE           TX_SERIAL_TXBUFSIZE
 #define UARTB_RXBUFSIZE           TX_SERIAL_RXBUFSIZE
-
-/* #define UARTC_USE_SERIAL // com, is connected to USB-C via USB<>UART
-#define UARTC_BAUD                115200
-#define UARTC_USE_TX_IO           IO_P1
-#define UARTC_USE_RX_IO           IO_P3
-#define UARTC_TXBUFSIZE           0  // TX FIFO = 128
-#define UARTC_RXBUFSIZE           TX_COM_RXBUFSIZE */
 
 #define UARTD_USE_SERIAL2 // serial2 or wireless bridge, connected to ESP32C3 backpack
 #define UARTD_BAUD                TX_SERIAL_BAUDRATE

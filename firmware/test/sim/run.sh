@@ -21,13 +21,12 @@ obj() { # tx or rx, source
 export -f obj
 {
     for end in tx rx; do
-        for f in common/common_types.cpp common/diversity.cpp common/libs/utils.cpp common/crypto.cpp \
+        for f in common/common_types.cpp common/libs/utils.cpp common/crypto.cpp \
                  common/thirdparty/monocypher/src/monocypher.c modules/stm32ll-lib/src/stdstm32.c modules/sx12xx-lib/src/sx128x.cpp; do
             printf '%s\0%s\0' $end $SRC/$f
         done
         printf '%s\0%s\0' $end node.cpp
     done
-    for f in tx/config_id.cpp common/thirdparty/thirdparty.cpp; do printf '%s\0%s\0' tx $SRC/$f; done
 } | xargs -0 -n2 -P $JOBS bash -c 'obj "$1" "$2"' _ || exit 1
 g++ -shared -Wl,-Bsymbolic -o "$OUT/tx.so" "$OUT"/tx/*.o || exit 1
 g++ -shared -Wl,-Bsymbolic -o "$OUT/rx.so" "$OUT"/rx/*.o || exit 1

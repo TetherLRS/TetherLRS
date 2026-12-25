@@ -276,14 +276,14 @@ tRxCmdFrameRxSetupData* rx_setupdata = (tRxCmdFrameRxSetupData*)data;
 
     _copy_cmdframerxparameters_to_rxsetup(&(rx_setupdata->RxParams));
 
-    // TetherLRS: the Tx offers only the bands and modes the receiver can take too, see param_get_allowed_mask()
+    // TetherLRS: the Tx offers only the bands and modes the receiver can take too, see tParams::Allowed()
     SetupMetaData.rx_FrequencyBand_allowed_mask = rx_setupdata->FrequencyBand_allowed_mask;
     SetupMetaData.rx_Mode_allowed_mask = rx_setupdata->Mode_allowed_mask;
 
     int16_t power_list[8];
     for (uint8_t i = 0; i < 8; i++) power_list[i] = rx_setupdata->Power_list[i]; // to avoid unaligned warning
     for (uint8_t i = 0; i < 8; i++) SetupMetaData.rx_power_mw[i] = power_list[i];
-    power_optstr_from_power_list(SetupMetaData.Rx_Power_optstr, power_list, 8, 67);
+    power_optstr_from_power_list(SetupMetaData.Rx_Power_optstr, power_list, 8);
     SetupMetaData.Rx_Diversity_allowed_mask = rx_setupdata->Diversity_allowed_mask;
     SetupMetaData.Rx_SerialPort_allowed_mask = rx_setupdata->SerialPort_allowed_mask;
     SetupMetaData.Rx_SerialOut2_allowed_mask = rx_setupdata->SerialOut2_allowed_mask;

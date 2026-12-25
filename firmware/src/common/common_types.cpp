@@ -1,14 +1,11 @@
 //*******************************************************
-// Copyright (c) MLRS project
+// Copyright (c) TetherLRS project
 // GPL3
-// https://www.gnu.org/licenses/gpl-3.0.de.html
-// OlliW @ www.olliw.eu
-// TetherLRS changes: Copyright (c) TetherLRS project
+// https://www.gnu.org/licenses/gpl-3.0.html
 //*******************************************************
-// COMMON TYPES
+// Common Types: signals, power, names, the bind phrase and versions, as numbers and as text
 //*******************************************************
 
-#include <stdlib.h>
 #include <string.h>
 #include "common_types.h"
 #include "../modules/stm32ll-lib/src/stdstm32.h"
@@ -16,24 +13,16 @@
 
 //-- rssi & snr
 
-uint8_t rssi_u7_from_i8(int8_t rssi_i8)
+uint8_t rssi_u7_from_i8(int8_t rssi_i8) // -1 ... -127
 {
     if (rssi_i8 == RSSI_INVALID) return RSSI_U7_INVALID;
-
-    // constrain to -1...-127
     if (rssi_i8 > RSSI_MAX) return RSSI_U7_MAX;
     if (rssi_i8 < RSSI_MIN) return RSSI_U7_MIN;
-
     return -rssi_i8;
 }
 
 
-int8_t rssi_i8_from_u7(uint8_t rssi_u7)
-{
-    if (rssi_u7 == RSSI_U7_INVALID) return RSSI_INVALID;
-
-    return -rssi_u7;
-}
+int8_t rssi_i8_from_u7(uint8_t rssi_u7) { return (rssi_u7 == RSSI_U7_INVALID) ? (int8_t)RSSI_INVALID : -rssi_u7; }
 
 
 // 0 ... 100 in fewer bits: 0 and 100 stay what they say, no link and the best, and a poor link does not become none
@@ -52,17 +41,19 @@ uint8_t lq_from_bits(uint8_t v, uint8_t bits)
 }
 
 
+// where a signal is between two others, 0 ... full
+static uint8_t rssi_part(int8_t rssi, int16_t from, int16_t to, uint8_t full)
+{
+    if (rssi >= to) return full;
+    if (rssi <= from) return 0;
+    return ((rssi - from) * full + (to - from) / 2) / (to - from);
+}
+
+
 // -120 ... -50 dBm -> 0 ... 254, as ArduPilot has it for CRSF: it scales 0 ... 254 to 0.0 ... 1.0, 255 gets 0.0
 uint8_t rssi_i8_to_ap(int8_t rssi_i8)
 {
-    if (rssi_i8 == RSSI_INVALID) return UINT8_MAX;
-    if (rssi_i8 > -50) return 254; // max value
-    if (rssi_i8 < -120) return 0;
-
-    int32_t r = (int32_t)rssi_i8 - (-120);
-    constexpr int32_t m = (int32_t)(-50) - (-120);
-
-    return (r * 254 + m/2) / m;
+    return (rssi_i8 == RSSI_INVALID) ? UINT8_MAX : rssi_part(rssi_i8, -120, -50, 254);
 }
 
 
@@ -71,399 +62,233 @@ uint8_t rssi_i8_to_mavradio(int8_t rssi_i8, bool connected)
 {
     if (rssi_i8 == RSSI_INVALID) return UINT8_MAX;
     if (!connected) return 254;
-    if (rssi_i8 >= 0) return 0; // max rssi value
-    return -rssi_i8;
+    return (rssi_i8 < 0) ? -rssi_i8 : 0;
 }
 
 
-// receiver side: flight control stacks appear to expect rssi as positive value
-uint8_t msp_rssi_positive(int8_t rssi_i8)
-{
-    if (rssi_i8 == RSSI_INVALID) return 0;
-    return -rssi_i8;
-}
+// the autopilots expect it without its sign
+uint8_t msp_rssi_positive(int8_t rssi_i8) { return (rssi_i8 == RSSI_INVALID) ? 0 : -rssi_i8; }
 
 
 uint8_t msp_rssi_percent(int8_t rssi_i8, int16_t receiver_sensitivity_dbm)
 {
-    if (rssi_i8 == RSSI_INVALID) return 255;
-    if (rssi_i8 >= -50) return 100;
-    if (rssi_i8 <= receiver_sensitivity_dbm) return 0;
-
-    int32_t r = (int32_t)rssi_i8 - receiver_sensitivity_dbm;
-    int32_t m = (int32_t)(-50) - receiver_sensitivity_dbm;
-
-    return (100 * r + 49)/m;
+    return (rssi_i8 == RSSI_INVALID) ? 255 : rssi_part(rssi_i8, receiver_sensitivity_dbm, -50, 100);
 }
 
 
-// CRC-8/DVB-S2, MSP v2's: poly 0xD5, init 0x00, not inverted; from a table, for speed
-// see https://crccalc.com/
-#pragma GCC push_options
-#pragma GCC optimize ("O3")
-
-const uint8_t crc8_dvb_s2_table[256] = {
-    0x00 , 0xd5 , 0x7f , 0xaa , 0xfe , 0x2b , 0x81 , 0x54,
-    0x29 , 0xfc , 0x56 , 0x83 , 0xd7 , 0x02 , 0xa8 , 0x7d,
-    0x52 , 0x87 , 0x2d , 0xf8 , 0xac , 0x79 , 0xd3 , 0x06,
-    0x7b , 0xae , 0x04 , 0xd1 , 0x85 , 0x50 , 0xfa , 0x2f,
-    0xa4 , 0x71 , 0xdb , 0x0e , 0x5a , 0x8f , 0x25 , 0xf0,
-    0x8d , 0x58 , 0xf2 , 0x27 , 0x73 , 0xa6 , 0x0c , 0xd9,
-    0xf6 , 0x23 , 0x89 , 0x5c , 0x08 , 0xdd , 0x77 , 0xa2,
-    0xdf , 0x0a , 0xa0 , 0x75 , 0x21 , 0xf4 , 0x5e , 0x8b,
-    0x9d , 0x48 , 0xe2 , 0x37 , 0x63 , 0xb6 , 0x1c , 0xc9,
-    0xb4 , 0x61 , 0xcb , 0x1e , 0x4a , 0x9f , 0x35 , 0xe0,
-    0xcf , 0x1a , 0xb0 , 0x65 , 0x31 , 0xe4 , 0x4e , 0x9b,
-    0xe6 , 0x33 , 0x99 , 0x4c , 0x18 , 0xcd , 0x67 , 0xb2,
-    0x39 , 0xec , 0x46 , 0x93 , 0xc7 , 0x12 , 0xb8 , 0x6d,
-    0x10 , 0xc5 , 0x6f , 0xba , 0xee , 0x3b , 0x91 , 0x44,
-    0x6b , 0xbe , 0x14 , 0xc1 , 0x95 , 0x40 , 0xea , 0x3f,
-    0x42 , 0x97 , 0x3d , 0xe8 , 0xbc , 0x69 , 0xc3 , 0x16,
-    0xef , 0x3a , 0x90 , 0x45 , 0x11 , 0xc4 , 0x6e , 0xbb,
-    0xc6 , 0x13 , 0xb9 , 0x6c , 0x38 , 0xed , 0x47 , 0x92,
-    0xbd , 0x68 , 0xc2 , 0x17 , 0x43 , 0x96 , 0x3c , 0xe9,
-    0x94 , 0x41 , 0xeb , 0x3e , 0x6a , 0xbf , 0x15 , 0xc0,
-    0x4b , 0x9e , 0x34 , 0xe1 , 0xb5 , 0x60 , 0xca , 0x1f,
-    0x62 , 0xb7 , 0x1d , 0xc8 , 0x9c , 0x49 , 0xe3 , 0x36,
-    0x19 , 0xcc , 0x66 , 0xb3 , 0xe7 , 0x32 , 0x98 , 0x4d,
-    0x30 , 0xe5 , 0x4f , 0x9a , 0xce , 0x1b , 0xb1 , 0x64,
-    0x72 , 0xa7 , 0x0d , 0xd8 , 0x8c , 0x59 , 0xf3 , 0x26,
-    0x5b , 0x8e , 0x24 , 0xf1 , 0xa5 , 0x70 , 0xda , 0x0f,
-    0x20 , 0xf5 , 0x5f , 0x8a , 0xde , 0x0b , 0xa1 , 0x74,
-    0x09 , 0xdc , 0x76 , 0xa3 , 0xf7 , 0x22 , 0x88 , 0x5d,
-    0xd6 , 0x03 , 0xa9 , 0x7c , 0x28 , 0xfd , 0x57 , 0x82,
-    0xff , 0x2a , 0x80 , 0x55 , 0x01 , 0xd4 , 0x7e , 0xab,
-    0x84 , 0x51 , 0xfb , 0x2e , 0x7a , 0xaf , 0x05 , 0xd0,
-    0xad , 0x78 , 0xd2 , 0x07 , 0x53 , 0x86 , 0x2c , 0xf9,
-};
-
-
-uint8_t crc8_dvb_s2_calc(uint8_t crc, uint8_t data)
-{
-    return crc8_dvb_s2_table[crc ^ data];
-}
-
-
+// CRC-8/DVB-S2, MSP v2's: poly 0xD5, starts with 0; half a byte at a time
 uint8_t crc8_dvb_s2_update(uint8_t crc, const void* buf, uint16_t len)
 {
-    const uint8_t* pbuf = (const uint8_t*)buf; // to avoid warning ISO C++ forbids incrementing a pointer of type 'const void*'
+    static const uint8_t table[16] = {
+        0x00, 0xD5, 0x7F, 0xAA, 0xFE, 0x2B, 0x81, 0x54, 0x29, 0xFC, 0x56, 0x83, 0xD7, 0x02, 0xA8, 0x7D,
+    };
+    const uint8_t* b = (const uint8_t*)buf;
     while (len--) {
-        crc = crc8_dvb_s2_table[crc ^ *pbuf++];
+        crc ^= *b++;
+        crc = (crc << 4) ^ table[crc >> 4];
+        crc = (crc << 4) ^ table[crc >> 4];
     }
     return crc;
 }
 
-#pragma GCC pop_options
 
+//-- power
 
-//-- DroneCAN
-
-const uint16_t power_table_dBm_to_mW[] = {
-    1, // 0 dBm
-    1, // 1 dBm
-    2, // 2 dBm
-    2, // 3 dBm
-    2, // 4 dBm
-    3, // 5 dBm
-    4, // 6 dBm
-    5, // 7 dBm
-    6, // 8 dBm
-    8, // 9 dBm
-    10, // 10 dBm
-    12, // 11 dBm
-    16, // 12 dBm
-    20, // 13 dBm
-    25, // 14 dBm
-    32, // 15 dBm
-    40, // 16 dBm
-    50, // 17 dBm
-    63, // 18 dBm
-    80, // 19 dBm
-    100, // 20 dBm
-    125, // 21 dBm
-    158, // 22 dBm
-    200, // 23 dBm
-    250, // 24 dBm
-    316, // 25 dBm
-    400, // 26 dBm
-    500, // 27 dBm
-    630, // 28 dBm
-    800, // 29 dBm
-    1000, // 30 dBm
-    1250, // 31 dBm
-    1500, // 32 dBm
-    2000, // 33 dBm
-};
-
-
-uint16_t cvt_power(int8_t power_dbm)
+uint16_t cvt_power(int8_t power_dbm) // in mW, as it is usually written
 {
+    static const uint16_t mw[] = {
+        1, 1, 2, 2, 2, 3, 4, 5, 6, 8, // from 0 dBm on
+        10, 12, 16, 20, 25, 32, 40, 50, 63, 80,
+        100, 125, 158, 200, 250, 316, 400, 500, 630, 800,
+        1000, 1250, 1500, 2000,
+    };
     if (power_dbm < 0) return 0;
-    if (power_dbm > 33) return 2000;
-    return power_table_dBm_to_mW[power_dbm];
+    return mw[(power_dbm < 33) ? power_dbm : 33];
+}
+
+
+// "10 mW,100 mW"; INT16_MAX is none. A power under 1 mW comes as its dBm, shown as "0.02 mW"
+void power_optstr_from_power_list(char* const optstr, const int16_t* const power_list, uint8_t num)
+{
+    char* s = optstr;
+    *s = '\0';
+    for (uint8_t i = 0; i < num && power_list[i] != INT16_MAX; i++) {
+        if (s + POWER_OPTION_LEN > optstr + POWER_OPTSTR_LEN) return;
+        if (i) *s++ = ',';
+        int16_t mw = power_list[i];
+        if (mw <= 0) {
+            uint32_t x = 100000; // 1 mW
+            for (; mw < 0; mw++) x = (x * 794 + 500) / 1000; // -1 dB each
+            uint16_t centi = (x + 500) / 1000;
+            if (!centi) centi = 1;
+            if (centi < 100) {
+                strcpy(s, "0.0");
+                s[2] += centi / 10;
+                s += 3;
+                if (centi % 10) *s++ = '0' + centi % 10;
+            } else {
+                *s++ = '1';
+            }
+        } else {
+            utoBCDstr(mw, s);
+            s += strlen(s);
+        }
+        strcpy(s, " mW");
+        s += 3;
+    }
+}
+
+
+void power_optstr_from_rfpower_list(char* const optstr, const rfpower_t* const rfpower_list, uint8_t num)
+{
+    int16_t power_list[8];
+    if (num > ARRAY_LEN(power_list)) num = ARRAY_LEN(power_list);
+    for (uint8_t i = 0; i < num; i++) power_list[i] = rfpower_list[i].mW;
+    power_optstr_from_power_list(optstr, power_list, num);
 }
 
 
 //-- modes and so on
-// ATTENTION: must not be longer than FREQUENCY_BAND_STR_LEN, MODE_STR_LEN, w/o terminating NULL character!
+// 6 characters at most, 4 for a band: MAVLink and MSP messages have no room for more
 
-// MLRS_RADIO_LINK_INFORMATION_FIELD_BAND_STR: 6 chars max
-// MSP2_COMMON_SET_MSP_RC_INFO: 4 chars max
 void frequency_band_str_to_strbuf(char* const s, uint8_t frequency_band, uint8_t len)
 {
+    const char* name = "?";
     switch (frequency_band) {
-        case SETUP_FREQUENCY_BAND_2P4_GHZ: strbufstrcpy(s, "2.4G", len); break;
-        case SETUP_FREQUENCY_BAND_915_MHZ_FCC: strbufstrcpy(s, "915M", len); break;
-        case SETUP_FREQUENCY_BAND_868_MHZ: strbufstrcpy(s, "868M", len); break;
-        case SETUP_FREQUENCY_BAND_433_MHZ: strbufstrcpy(s, "433M", len); break;
-        case SETUP_FREQUENCY_BAND_70_CM_HAM: strbufstrcpy(s, "430M", len); break;
-        case SETUP_FREQUENCY_BAND_866_MHZ_IN: strbufstrcpy(s, "866M", len); break;
-        case SETUP_FREQUENCY_DUAL_BAND_915_MHZ_2P4_GHZ: strbufstrcpy(s, "DUAL", len); break;
-        case SETUP_FREQUENCY_DUAL_BAND_868_MHZ_2P4_GHZ: strbufstrcpy(s, "DUAL", len); break;
-        default: strbufstrcpy(s, "?", len);
+        case SETUP_FREQUENCY_BAND_2P4_GHZ: name = "2.4G"; break;
+        case SETUP_FREQUENCY_BAND_915_MHZ_FCC: name = "915M"; break;
+        case SETUP_FREQUENCY_BAND_868_MHZ: name = "868M"; break;
+        case SETUP_FREQUENCY_BAND_433_MHZ: name = "433M"; break;
+        case SETUP_FREQUENCY_BAND_70_CM_HAM: name = "430M"; break;
+        case SETUP_FREQUENCY_BAND_866_MHZ_IN: name = "866M"; break;
+        case SETUP_FREQUENCY_DUAL_BAND_915_MHZ_2P4_GHZ:
+        case SETUP_FREQUENCY_DUAL_BAND_868_MHZ_2P4_GHZ: name = "DUAL"; break;
     }
+    strbufstrcpy(s, name, len);
 }
 
 
-// MLRS_RADIO_LINK_INFORMATION_FIELD_MODE_STR: 6 chars max
-// MSP2_COMMON_SET_MSP_RC_INFO: 6 chars max
 void mode_str_to_strbuf(char* const s, uint8_t mode, uint8_t len)
 {
+    const char* name = "?";
     switch (mode) {
-        case MODE_TURBO_PLUS: strbufstrcpy(s, "Turbo+", len); break;
-        case MODE_TURBO: strbufstrcpy(s, "Turbo", len); break;
-        case MODE_FAST_PLUS: strbufstrcpy(s, "Fast+", len); break;
+        case MODE_TURBO_PLUS: name = "Turbo+"; break;
+        case MODE_TURBO: name = "Turbo"; break;
+        case MODE_FAST_PLUS: name = "Fast+"; break;
         case MODE_FAST:
-        case MODE_FAST_FSK: strbufstrcpy(s, "Fast", len); break;
-        case MODE_MEDIUM: strbufstrcpy(s, "Medium", len); break;
+        case MODE_FAST_FSK: name = "Fast"; break;
+        case MODE_MEDIUM: name = "Medium"; break;
         case MODE_LONG:
-        case MODE_LONG_EU: strbufstrcpy(s, "Long", len); break;
-        case MODE_LONG_7X: strbufstrcpy(s, "Long7x", len); break;
-        case MODE_LONG_PLUS: strbufstrcpy(s, "Long+", len); break;
+        case MODE_LONG_EU: name = "Long"; break;
+        case MODE_LONG_7X: name = "Long7x"; break;
+        case MODE_LONG_PLUS: name = "Long+"; break;
         case MODE_XLONG_EU:
-        case MODE_XLONG: strbufstrcpy(s, "XLong", len); break;
-        default: strbufstrcpy(s, "?", len);
+        case MODE_XLONG: name = "XLong"; break;
     }
+    strbufstrcpy(s, name, len);
 }
 
 
-//-- bind phrase & power & version
+//-- bind phrase
+// six characters of forty, which makes a number of 32 bits
 
-bool is_valid_bindphrase_char(char c)
+static const char bindphrase_chars[] = "abcdefghijklmnopqrstuvwxyz0123456789_#-.";
+
+#define BINDPHRASE_CHARS_NUM  40
+
+
+static uint8_t bindphrase_idx(char c) // BINDPHRASE_CHARS_NUM: not one of them
 {
-    return ((c >= 'a' && c <= 'z') ||
-            (c >= '0' && c <= '9') ||
-            (c == '_') || (c == '#') || (c == '-') || (c == '.'));
+    uint8_t n = 0;
+    while (n < BINDPHRASE_CHARS_NUM && bindphrase_chars[n] != c) n++;
+    return n;
 }
 
 
+char bindphrase_char_step(char c, int8_t step) // the next one, or the one before; one that is no such character: the first
+{
+    uint8_t n = bindphrase_idx(c);
+    return bindphrase_chars[(n < BINDPHRASE_CHARS_NUM) ? (n + BINDPHRASE_CHARS_NUM + step) % BINDPHRASE_CHARS_NUM : 0];
+}
+
+
+bool is_valid_bindphrase_char(char c) { return bindphrase_idx(c) < BINDPHRASE_CHARS_NUM; }
+
+
+// one that was never set, a flash that is empty, becomes the default
 void sanitize_bindphrase(char* const bindphrase, const char* const bindphrase_default)
 {
-    uint8_t invalid_cnt = 0;
+    uint8_t empty = 0;
     for (uint8_t i = 0; i < 6; i++) {
-        if (bindphrase[i] == 0xFF) invalid_cnt++;
+        if ((uint8_t)bindphrase[i] == 0xFF) empty++;
         if (!is_valid_bindphrase_char(bindphrase[i])) bindphrase[i] = '_';
     }
-
-    if (invalid_cnt == 6 && bindphrase_default != nullptr) {
-        memcpy(bindphrase, bindphrase_default, 6);
-    }
-
+    if (empty == 6 && bindphrase_default) memcpy(bindphrase, bindphrase_default, 6);
     bindphrase[6] = '\0';
 }
 
 
-uint32_t u32_from_bindphrase(char* const bindphrase)
+uint32_t u32_from_bindphrase(const char* const bindphrase)
 {
-    uint64_t v = 0;
-    uint64_t base = 1;
+    uint32_t v = 0;
+    for (uint8_t i = 6; i > 0; i--) v = BINDPHRASE_CHARS_NUM * v + bindphrase_idx(bindphrase[i - 1]) % BINDPHRASE_CHARS_NUM;
+    return v;
+}
 
+
+void bindphrase_from_u32(char* const bindphrase, uint32_t v)
+{
     for (uint8_t i = 0; i < 6; i++) {
-
-        const char* cptr = strchr(bindphrase_chars, bindphrase[i]);
-        uint8_t n = (cptr) ? cptr - bindphrase_chars : 0; // must not happen that c is not found, but play it safe
-
-        v += n * base;
-        base *= 40;
+        bindphrase[i] = bindphrase_chars[v % BINDPHRASE_CHARS_NUM];
+        v /= BINDPHRASE_CHARS_NUM;
     }
-
-    return (uint32_t)v;
 }
 
 
-uint8_t except_from_bindphrase(char* const bindphrase)
+// the last character says which WiFi channel is left out: EXCEPT_ENUM, by turns
+uint8_t except_from_bindphrase(const char* const bindphrase)
 {
-    char c = bindphrase[5]; // take last char
-
-    if (c >= '0' && c <= '9') {
-        return (c - '0') % 5; // no, #1, #6, #11, #13 = 5 cases = EXCEPT_NUM
-    }
-
-    const char* cptr = strchr(bindphrase_chars, c);
-    uint8_t n = (cptr) ? cptr - bindphrase_chars : 0; // must not happen that c is not found, but play it safe
-
-    return n % 5; // no, #1, #6, #11, #13 = 5 cases = EXCEPT_NUM
+    char c = bindphrase[5];
+    return ((c >= '0' && c <= '9') ? c - '0' : bindphrase_idx(c) % BINDPHRASE_CHARS_NUM) % EXCEPT_NUM;
 }
 
 
-void bindphrase_from_u32(char* const bindphrase, uint32_t bindphrase_u32)
-{
-    uint32_t base = 40*40*40*40*40; // 40^5
-
-    for (uint8_t i = 0; i < 6; i++) {
-
-        uint32_t v = bindphrase_u32 / base;
-        bindphrase[5 - i] = (v < 40) ? bindphrase_chars[v] : '0'; // must not happen, but play it safe
-
-        bindphrase_u32 -= v * base;
-        base /= 40;
-    }
-}
-
-
-
-void power_optstr_from_power_list(char* const Power_optstr, int16_t* const power_list, uint8_t num, uint8_t slen)
-{
-    if (slen > 67) slen = 67; // should not happen, but play it safe
-
-    memset(Power_optstr, 0, slen);
-
-    char optstr[67+2] = {};
-
-    for (uint8_t i = 0; i < num; i++) {
-        char s[16]; // single entry, e.g. "2000 mW,"
-        if (power_list[i] == INT16_MAX) break;
-
-        if (power_list[i] <= 0) { // a power under 1 mW comes as its dBm (-18): shown in mW too, as "0.02 mW"
-            uint32_t x = 100000; // 1 mW in units of 1/100000 mW
-            for (int16_t d = power_list[i]; d < 0; d++) x = (x * 794 + 500) / 1000; // -1 dB each
-            uint16_t centi = (x + 500) / 1000;
-            if (centi == 0) centi = 1;
-            if (centi >= 100) {
-                strcpy(s, "1 mW,");
-            } else {
-                s[0] = '0'; s[1] = '.'; s[2] = '0' + centi / 10; s[3] = '0' + centi % 10;
-                strcpy(s + ((centi % 10) ? 4 : 3), " mW,"); // 0.1 mW, not 0.10 mW
-            }
-        } else {
-            u16toBCDstr(power_list[i], s);
-            remove_leading_zeros(s);
-            strcat(s, " mW,");
-        }
-        if (strlen(optstr) + strlen(s) <= slen) { // we are going to cut off the last char, hence <=
-            strcat(optstr, s);
-        }
-    }
-
-    uint16_t len = strlen(optstr);
-    if (len > 0) {
-        optstr[len - 1] = '\0'; // cut off last ','
-    }
-
-    strcpy(Power_optstr, optstr);
-}
-
-
-void power_optstr_from_rfpower_list(char* const Power_optstr, const rfpower_t* const rfpower_list, uint8_t num, uint8_t slen)
-{
-int16_t power_list[16];
-
-    for (uint8_t i = 0; i < num; i++) power_list[i] = rfpower_list[i].mW;
-
-    power_optstr_from_power_list(Power_optstr, power_list, num, slen);
-}
-
-
-// u16 firmware version format is: 4.6.6  = 16.64.64
+//-- version
+// 2.0.1 is 20001. The link has 16 bits for it, 4.6.6
 
 uint16_t version_to_u16(uint32_t version)
 {
-    uint32_t major = version / 10000;
-    version -= major * 10000;
-    uint32_t minor = version / 100;
-    version -= minor * 100;
-    uint32_t patch = version;
-
-    return (major << 12) + (minor << 6) + patch;
+    return ((version / 10000) << 12) + (((version / 100) % 100) << 6) + version % 100;
 }
 
 
-uint32_t version_from_u16(uint16_t version_u16)
+uint32_t version_from_u16(uint16_t v)
 {
-    uint32_t major = (version_u16 & 0xF000) >> 12;
-    uint32_t minor = (version_u16 & 0x0FC0) >> 6;
-    uint32_t patch = (version_u16 & 0x003F);
-
-    return major * 10000 + minor * 100 + patch;
+    return (v >> 12) * 10000 + ((v >> 6) & 0x3F) * 100 + (v & 0x3F);
 }
 
 
+// "v2.0.1"; a patch above 50 is a release candidate, "v2.0-RC1", see common_conf.h
 void version_to_str(char* const s, uint32_t version)
 {
-char ss[32];
-
-    uint32_t major = version / 10000;
-    version -= major * 10000;
-    uint32_t minor = version / 100;
-    version -= minor * 100;
-    uint32_t patch = version;
-
+    uint8_t patch = version % 100;
     strcpy(s, "v");
-    u8toBCDstr(major, ss);
-    remove_leading_zeros(ss);
-    strcat(s, ss);
+    utoBCDstr(version / 10000, s + 1);
     strcat(s, ".");
-    u8toBCDstr(minor, ss);
-    remove_leading_zeros(ss);
-    strcat(s, ss);
-    if (patch > 50) { // TetherLRS release candidate, see common_conf.h
-        strcat(s, "-RC");
-        u8toBCDstr(patch - 50, ss);
-        remove_leading_zeros(ss);
-        strcat(s, ss);
-        return;
-    }
-    strcat(s, ".");
-    u8toBCDstr(patch, ss);
-    ss[0] = ss[1]; ss[1] = ss[2]; ss[2] = '\0'; // remove_leading_zeros(ss);
-    strcat(s, ss);
+    utoBCDstr((version / 100) % 100, s + strlen(s));
+    strcat(s, (patch > 50) ? "-RC" : ".");
+    utoBCDstr((patch > 50) ? patch - 50 : patch, s + strlen(s));
 }
 
 
-uint32_t version_from_str(char* const s)
+// the first three numbers in it
+uint32_t version_from_str(const char* s)
 {
-char ss[32];
-
-    uint32_t major = 0;
-    uint32_t minor = 0;
-    uint32_t patch = 0;
-
-    uint8_t pos = 0;
-    uint8_t state = 0;
-    for (uint8_t i = 0; i < strlen(s) + 1; i++) { // +1 to handle end of string
-        switch (state) {
-        case 0: case 2: case 4:
-            if (s[i] >= '0' && s[i] <= '9') {
-                 pos = 0;
-                 ss[pos++] = s[i];
-                 ss[pos] = '\0';
-                 state++;
-            }
-            break;
-        case 1: case 3: case 5:
-            if (s[i] >= '0' && s[i] <= '9') {
-                 ss[pos++] = s[i];
-                 ss[pos] = '\0';
-            } else {
-                switch (state) {
-                case 1: major = atoi(ss); break;
-                case 3: minor = atoi(ss); break;
-                case 5: patch = atoi(ss); break;
-                }
-                state++;
-            }
-            break;
-        }
+    uint32_t n[3] = {};
+    for (uint8_t i = 0; *s && i < 3; s++) {
+        if (*s < '0' || *s > '9') continue;
+        n[i] = 10 * n[i] + (*s - '0');
+        if (s[1] < '0' || s[1] > '9') i++;
     }
-    return major * 10000 + minor * 100 + patch;
+    return n[0] * 10000 + n[1] * 100 + n[2];
 }

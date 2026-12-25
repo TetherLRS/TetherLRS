@@ -80,15 +80,8 @@ tRxSerialOut2 serial_out2;
 #include "../src/rx/sx_serial_interface_rx.h"
 tRxSxSerial sx_serial;
 
-#define SETUP_LIST_H // two settings are enough here, the full list needs a board
-#define SETUP_PARAMETER_LIST_COMMON_BINDPHRASE
-#define SETUP_PARAMETER_LIST_COMMON_FURTHER
-#define SETUP_PARAMETER_LIST_RX \
-  X( Setup.Rx.Power, LIST, "Rx Power", "RX_POWER", 0,0,0, "", "min,max", nullptr) \
-  X( Setup.Rx.SerialLinkMode, LIST, "Rx Ser Link Mode", "RX_SER_LNK_MODE", 0,0,0, "", "transp.,mavlink,mavlinkX,mspX", nullptr) \
-  X( Setup.Common[0].RxCount, LIST, "Rx Count", "RX_COUNT", 0,0,0, "", "1,2,3,4", nullptr)
-#define SETUP_OPT_RF_BAND_CLI ""
-#define SETUP_OPT_DIVERSITY_CLI ""
+tSetupMetaData SetupMetaData; // of a board with nothing to choose but what is set in start()
+uint8_t mode_auto_base(uint16_t) { return MODE_LONG; }
 #include "../src/rx/rx_cli.h"
 tRxCli rxcli;
 void rxcli_handle_command(const fmav_command_long_t* const cmd, uint8_t sysid, uint8_t compid) { rxcli.HandleCommand(cmd, sysid, compid); }

@@ -426,10 +426,8 @@ SOURCES_MODULES = [
     ]
 
 SOURCES_COMMON = [
-    os.path.join('common','thirdparty','thirdparty.cpp'),
     os.path.join('common','libs','utils.cpp'),
     os.path.join('common','common_types.cpp'),
-    os.path.join('common','diversity.cpp'),
     os.path.join('common','crypto.cpp'),
     os.path.join('common','thirdparty','monocypher','src','monocypher.c'),
     os.path.join('common','thirdparty','monocypher','src','optional','monocypher-ed25519.c'),
@@ -447,7 +445,6 @@ SOURCES_RX = [
     ]
 
 SOURCES_TX = [
-    os.path.join('tx','config_id.cpp'),
     os.path.join('tx','tx_main.cpp'),
     ]
 
