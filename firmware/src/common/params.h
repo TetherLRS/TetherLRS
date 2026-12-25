@@ -174,8 +174,10 @@ typedef enum : uint8_t {
 
 #ifdef DEVICE_IS_TRANSMITTER
 extern bool key_shared(void); // tx_slots.h
+extern void receivers_can(uint16_t* const bands, uint16_t* const modes, uint16_t* const regions);
 #else
 bool key_shared(void) { return true; } // nobody is connected while a receiver is set up
+void receivers_can(uint16_t* const, uint16_t* const, uint16_t* const) {}
 #endif
 
 
@@ -215,15 +217,14 @@ uint16_t tParams::Allowed(uint8_t idx) const
     const uint16_t* const allowed = param_table[idx].allowed;
     uint16_t mask = (allowed) ? *allowed : UINT16_MAX;
 
-    // with a receiver connected only the bands and modes it can take as well: anything else would be sent to it, refused, and
+    // of the bands, modes and regions only those the receivers there can take as well: anything else would be sent to them, refused, and
     // the link lost until a bind. Without one the Tx cannot know which one comes
-    if (SetupMetaData.rx_available) {
-        const uint16_t bands = SetupMetaData.rx_FrequencyBand_allowed_mask;
-        const uint16_t modes = SetupMetaData.rx_Mode_allowed_mask;
-        if (idx == PARAM_OF(Common[0].FrequencyBand) && bands) mask &= bands;
-        if (idx == PARAM_OF(Common[0].Mode) && modes) mask &= modes;
-        if (idx == PARAM_OF(Common[0].Band2) && bands) mask &= (bands << 1) | 0x01; // option b+1 is band b
-    }
+    uint16_t bands = UINT16_MAX, modes = UINT16_MAX, regions = UINT16_MAX;
+    receivers_can(&bands, &modes, &regions);
+    if (idx == PARAM_OF(Common[0].Region)) mask &= regions;
+    if (idx == PARAM_OF(Common[0].FrequencyBand)) mask &= bands;
+    if (idx == PARAM_OF(Common[0].Mode)) mask &= modes;
+    if (idx == PARAM_OF(Common[0].Band2)) mask &= (bands << 1) | 0x01; // option b+1 is band b
     // Mode = auto takes one receiver
     if (idx == PARAM_OF(Common[0].Mode) && *Value(PARAM_OF(Common[0].RxCount))) mask &= ~(1 << MODE_AUTO);
 

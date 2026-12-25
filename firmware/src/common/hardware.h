@@ -112,9 +112,6 @@ const uint8_t HW_BAND_DEFAULT = (HW_BANDS & BAND_BIT(BAND_868_MHZ)) ? SETUP_FREQ
 #endif
 
 
-const bool HW_ONLY_7X = (HW_MODES_SUB_GHZ == MODE_BIT(LONG_7X)); // an SX127x
-
-
 // without auto, which is a choice among these; in a custom plan those it is wide enough for, or the narrowest
 uint16_t mode_mask_for_band(uint8_t band, uint8_t region, uint16_t custom_span_khz = UINT16_MAX)
 {
@@ -129,6 +126,14 @@ uint16_t mode_mask_for_band(uint8_t band, uint8_t region, uint16_t custom_span_k
     limit = MAX(limit, custom_span_khz);
     for (uint8_t m = 0; m < MODE_AUTO; m++) if (mode_radio(m, is_2p4)->bw_khz > limit) modes &= ~(1 << m);
     return modes;
+}
+
+
+// with auto, which needs two to choose from, and one receiver, as a change restarts the link
+uint16_t mode_mask_for_setup(const tCommonSetup* const common)
+{
+    uint16_t modes = mode_mask_for_band(common->FrequencyBand, common->Region, common->CustomSpanKHz);
+    return ((modes & (modes - 1)) && common->RxCount == 0) ? modes | MODE_BIT(AUTO) : modes;
 }
 
 

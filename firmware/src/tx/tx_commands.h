@@ -208,8 +208,12 @@ void receive_command_answer(tFrame* const frame, uint8_t slot)
     }
     if (data[0] != FRAME_CMD_RX_SETUPDATA) return;
 
+    const tRxCmdFrameRxSetupData* const rx_setupdata = (tRxCmdFrameRxSetupData*)data;
     rxslot[slot].setup_known = true;
-    rxslot[slot].key_tag = ((tRxCmdFrameRxSetupData*)data)->key_tag;
+    rxslot[slot].key_tag = rx_setupdata->key_tag;
+    rxslot[slot].bands = rx_setupdata->FrequencyBand_allowed_mask;
+    rxslot[slot].modes = rx_setupdata->Mode_allowed_mask;
+    rxslot[slot].regions = rx_setupdata->regions;
     if (slot == rx_selected) {
         unpack_rxcmdframe_rxsetupdata(data);
         strbufstrcpy(rxslot[slot].device_name, SetupMetaData.rx_device_name, 21);

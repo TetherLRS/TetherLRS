@@ -73,6 +73,17 @@ uint8_t mode_auto_base(uint16_t modes)
 }
 
 
+// the mode, or where it is not among these the next slower one, else the base
+uint8_t mode_nearest(uint8_t mode, uint16_t modes)
+{
+    for (uint8_t m = mode; m < MODE_NUM; m++) {
+        if (m == MODE_AUTO && mode != MODE_AUTO) break; // it was fixed, and stays so
+        if (modes & (1 << m)) return m;
+    }
+    return mode_auto_base(modes);
+}
+
+
 // adds a candidate step, keeping them in order: rate down, then budget down; among equals the first added stays first
 void auto_ladder_add(tAutoStep* const all, uint8_t* const n, tAutoStep st)
 {

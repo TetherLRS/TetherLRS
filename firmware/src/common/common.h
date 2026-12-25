@@ -70,6 +70,7 @@ STATIC_ASSERT(sizeof(tFrame) == FRAME_LEN_MAX + 2, "tFrame len missmatch")
 STATIC_ASSERT(FRAME_HALF_LEN_MAX <= FRAME_LEN_MAX || FRAME_LEN_MAX == FRAME_TX_RX_LEN, "the fastest mode's frame does not fit")
 
 STATIC_ASSERT(sizeof(tTxBindFrame) == FRAME_TX_RX_LEN, "tTxBindFrame len missmatch")
+STATIC_ASSERT(REGION_NUM <= 3 && DIVERSITY_NUM <= 8, "tRxCmdFrameRxSetupData has no more bits for them")
 STATIC_ASSERT(sizeof(tRxBindFrame) == FRAME_TX_RX_LEN, "tRxBindFrame len missmatch")
 
 STATIC_ASSERT(sizeof(tTxCmdFrameRxParams) <= FRAME_CMD_PAYLOAD_LEN, "tTxCmdFrameRxParams len missmatch")

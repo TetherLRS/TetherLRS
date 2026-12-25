@@ -151,6 +151,13 @@ int main(void)
     check("  the EU's on 868 MHz, not Fast", mode_auto_base(B(MODE_FAST_FSK) | B(MODE_LONG_EU) | B(MODE_XLONG_EU)) == MODE_LONG_EU);
     check("  an SX127x has Long 7x", mode_auto_base(B(MODE_LONG_7X)) == MODE_LONG_7X);
 
+    //-- a bind with a receiver of another chip
+    const uint16_t sx128 = B(MODE_TURBO_PLUS) | B(MODE_TURBO) | B(MODE_FAST) | B(MODE_MEDIUM) | B(MODE_LONG) | B(MODE_AUTO);
+    const uint16_t lr11 = B(MODE_FAST_PLUS) | B(MODE_FAST) | B(MODE_MEDIUM) | B(MODE_LONG) | B(MODE_AUTO);
+    check("a mode both have stays", mode_nearest(MODE_MEDIUM, sx128 & lr11) == MODE_MEDIUM && mode_nearest(MODE_AUTO, sx128 & lr11) == MODE_AUTO);
+    check("  else the next slower one", mode_nearest(MODE_FAST_PLUS, sx128 & lr11) == MODE_FAST && mode_nearest(MODE_TURBO_PLUS, lr11) == MODE_FAST_PLUS);
+    check("  or the base, a fixed one never gets auto", mode_nearest(MODE_XLONG, lr11) == MODE_LONG && mode_nearest(MODE_AUTO, B(MODE_LONG_7X)) == MODE_LONG_7X);
+
     //-- the changes: Turbo+, Turbo, Fast, Medium and Long on 2.4 GHz
 
     char text[120];

@@ -87,7 +87,8 @@ The Tx sends in every cycle, whoever hears it. The receiver answers right after.
 `timing` on the ground radio's command line prints how long the steps took at most, the receiver's answer too: a period
 can only be as short as the slowest board allows.
 
-With several receivers the cycle grows by a slot for each one beyond the first, and they answer one after the other.
+With several receivers the cycle grows by a slot for each one beyond the first, and they answer one after the other. Of the
+bands, modes and regions the Tx offers only what every connected receiver told it can take (`receivers_can()`).
 
 ## A frame
 
@@ -171,7 +172,9 @@ With Privacy off everything is in plain text and only the bind phrase keeps link
 A bind has a channel of its own and the lowest power, in Long (`common/bind.h`). Both ends send one frame each again and
 again: the Tx its settings and its half of the key, by turns with the link's key sealed for this receiver, the receiver
 what it is and its half. The receiver that has everything says so for six cycles, stores and starts over; the Tx does when
-it hears that, or when the link of the bind ends after it has sent everything.
+it hears that, or when the link of the bind ends after it has sent everything. The receiver also tells the modes it can run
+with the Tx's settings: a Tx in one the receiver does not have goes on to the next slower one both have, unless other
+receivers are connected in it.
 
 There is no link without a key from a bind or a link key, as one made from the phrase alone could be guessed. Two radios that
 never bound still link while Privacy is off, so the receiver tells with its settings which key it has (a tag of one

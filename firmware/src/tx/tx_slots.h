@@ -39,6 +39,9 @@ typedef struct {
     bool key_fresh; // its receive key was drawn since it last asked for one
     bool setup_known; // it answered a setup request since it connected
     uint8_t key_tag; // it told there, crypto_key_tag()
+    uint16_t bands; // and what it can take
+    uint16_t modes;
+    uint8_t regions;
     char device_name[20+1];
     uint32_t firmware_version;
     tStatsLQ lq; // its valid frames
@@ -84,6 +87,18 @@ bool key_shared(void)
         if (slot_connected(s) && rxslot[s].setup_known && (!tag || rxslot[s].key_tag != tag)) return false;
     }
     return true;
+}
+
+
+// what all of them can take
+void receivers_can(uint16_t* const bands, uint16_t* const modes, uint16_t* const regions)
+{
+    for (uint8_t s = 0; s < Config.RxCount; s++) {
+        if (!slot_connected(s) || !rxslot[s].setup_known) continue;
+        *bands &= rxslot[s].bands;
+        *modes &= rxslot[s].modes;
+        *regions &= rxslot[s].regions;
+    }
 }
 
 

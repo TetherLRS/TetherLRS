@@ -24,6 +24,8 @@ uint8_t crypto_key_tag(const uint8_t* const bind_key, const uint8_t* const) { re
 #include "../src/common/params.h"
 static bool shared = true;
 bool key_shared(void) { return shared; }
+static uint16_t rx_bands = UINT16_MAX, rx_modes = UINT16_MAX, rx_regions = UINT16_MAX; // nobody there
+void receivers_can(uint16_t* const bands, uint16_t* const modes, uint16_t* const regions) { *bands &= rx_bands; *modes &= rx_modes; *regions &= rx_regions; }
 uint8_t mode_auto_base(uint16_t) { return MODE_LONG; }
 
 static int fails = 0;
@@ -132,14 +134,16 @@ int main(void)
           params.Choices(PARAM_OF(Tx[0].Power)) == 3 && params.Choices(PARAM_OF(Common[0].RxCount)) == 4);
 
     //-- with a receiver
-    SetupMetaData.rx_available = true;
-    SetupMetaData.rx_FrequencyBand_allowed_mask = 1 << SETUP_FREQUENCY_BAND_915_MHZ_FCC;
-    SetupMetaData.rx_Mode_allowed_mask = 1 << MODE_LONG | 1 << MODE_AUTO | 1 << MODE_TURBO;
+    rx_bands = 1 << SETUP_FREQUENCY_BAND_915_MHZ_FCC;
+    rx_modes = 1 << MODE_LONG | 1 << MODE_AUTO | 1 << MODE_TURBO;
     check("with a receiver only what it can take too", set("RF Band", "868") == PARAM_REFUSED && set("Mode", "Medium") == PARAM_REFUSED && set("Mode", "Long") == PARAM_CHANGED &&
           set("Mode", "Turbo") == PARAM_REFUSED && set("RF Band 2", "2.4") == PARAM_REFUSED && set("RF Band 2", "off") == PARAM_AS_IT_WAS);
-    SetupMetaData.rx_FrequencyBand_allowed_mask |= 1 << SETUP_FREQUENCY_BAND_2P4_GHZ;
+    rx_bands |= 1 << SETUP_FREQUENCY_BAND_2P4_GHZ;
     check("a second band both have", set("RF Band 2", "2.4") == PARAM_CHANGED && Setup.Common[0].Band2 == SETUP_FREQUENCY_BAND_2P4_GHZ + 1);
-    SetupMetaData.rx_available = false;
+    SetupMetaData.Region_allowed_mask = 1 << REGION_FREE | 1 << REGION_EU;
+    rx_regions = 1 << REGION_FREE;
+    check("a region it does not have", set("Region", "EU") == PARAM_REFUSED && set("Region", "free") == PARAM_AS_IT_WAS);
+    rx_bands = rx_modes = rx_regions = UINT16_MAX;
 
     //-- the key
     SetupMetaData.Privacy_allowed_mask = 0x1F;

@@ -181,12 +181,12 @@ typedef struct
 
     uint8_t radio_count; // 1 or 2
     uint8_t radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
-    uint8_t only_7x; // 1: an SX127x
+    uint16_t modes; // bit per MODE_ENUM it can run with the Tx's settings, 0: it has not heard them yet
 
     uint8_t key_kind; // BIND_KEY_PUBLIC once it has heard the Tx's
     uint8_t key[32];
 
-    uint8_t spare2[44];
+    uint8_t spare2[43];
 
     uint16_t crc;
 }) tRxBindFrame; // 91 bytes
@@ -266,8 +266,9 @@ typedef struct
     uint16_t setup_layout_u16; // 16.64.64
     char device_name_20[20];
     int8_t actual_power_dbm;
-    uint8_t actual_diversity : 4;
-    uint8_t radio_count : 4; // radios the receiver has, 1 or 2
+    uint8_t actual_diversity : 3;
+    uint8_t radio_count : 2; // radios the receiver has, 1 or 2
+    uint8_t regions : 3; // a bit per REGION_ENUM it has
     // rx parameter values
     // BindPhrase, FrequencyBand, Mode must be equal to Tx, otherwise Rx wouldn't connect, so don't have to be send
     tCmdFrameRxParameters RxParams; // 7 bytes

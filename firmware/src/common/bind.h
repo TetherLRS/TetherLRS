@@ -100,11 +100,15 @@ class tBind
 
     tBindKey key;
 #ifdef DEVICE_IS_TRANSMITTER
+    void take_modes(uint16_t modes);
     uint8_t slot;
+    bool others; // receivers are there, which stay in the mode they have
+    bool modes_known; // the receiver told its
     bool key_turn; // the public half and the sealed key go by turns
     bool all_sent; // the receiver may have it all: a link that ends now is the end of the bind
 #else
     void key_stir(void);
+    uint16_t modes; // it can run with the Tx's settings
     uint8_t stir_pool[32];
     uint8_t stirred;
     bool key_done; // the link's key is here, or there is none
@@ -160,6 +164,9 @@ uint8_t tBind::Do(void)
         if (!wanted) return BIND_TASK_NONE;
         wanted = false;
         in_bind = true;
+#ifdef DEVICE_IS_TRANSMITTER
+        others = (Config.RxCount > 1 && connected());
+#endif
         return BIND_TASK_START;
     }
 
@@ -201,8 +208,10 @@ void tBind::ConfigForBind(void)
 #ifdef DEVICE_IS_TRANSMITTER
     key_turn = false;
     all_sent = false;
+    modes_known = false;
 #else
     done_cycles = 0;
+    modes = 0;
     next_7x_mask = (is_7x) ? ~(1 << Config.FrequencyBand) : (1 << Config.FrequencyBand);
 #endif
     key_start();
@@ -287,7 +296,7 @@ void tBind::MakeFrame(void)
 {
     frame = {};
     memcpy(frame.signature, BIND_SIGNATURE, BIND_SIGNATURE_LEN);
-    frame.connected = connected();
+    frame.connected = connected() && modes_known;
     frame.common = Setup.Common[Config.ConfigId];
     frame.common.PeerRadioCount = HW_RADIO_COUNT; // of this end: the receiver's peer
     frame.common.PeerRadioBands = HW_RADIO_BANDS;
@@ -308,13 +317,24 @@ void tBind::MakeFrame(void)
 }
 
 
+// a receiver that does not have the mode: the next slower one that both have, or there would be no link after the bind
+void tBind::take_modes(uint16_t modes)
+{
+    if (!modes) return;
+    modes_known = true;
+    tCommonSetup* const common = &Setup.Common[Config.ConfigId];
+    modes &= mode_mask_for_setup(common);
+    if (modes && !others) common->Mode = mode_nearest(common->Mode, modes);
+}
+
+
 void tBind::frame_taken(void)
 {
     tCommonSetup* const common = &Setup.Common[Config.ConfigId];
     if (HW_PRIVACY && peer.key_kind == BIND_KEY_PUBLIC) key.Peer(peer.key, true);
     common->PeerRadioCount = peer.radio_count;
     common->PeerRadioBands = peer.radio_bands;
-    if (peer.only_7x) common->Mode = MODE_LONG_7X; // the one mode it has, where this Tx has it
+    take_modes(peer.modes);
     if (peer.done) ended = true;
 }
 
@@ -354,7 +374,7 @@ void tBind::MakeFrame(void)
     frame.done = (done_cycles > 0);
     frame.radio_count = HW_RADIO_COUNT;
     frame.radio_bands = HW_RADIO_BANDS;
-    frame.only_7x = HW_ONLY_7X;
+    frame.modes = modes;
     if (key.Agreed()) {
         frame.key_kind = BIND_KEY_PUBLIC;
         memcpy(frame.key, key.Public(), 32);
@@ -367,6 +387,7 @@ void tBind::frame_taken(void)
 {
     Setup.Common[0] = peer.common;
     Setup.Common[0].BindPhrase[6] = '\0';
+    modes = mode_mask_for_setup(&Setup.Common[0]);
     if (peer.slot < RX_SLOT_NUM) {
         Setup.Rx.Slot = peer.slot;
     } else if (Setup.Rx.Slot > peer.common.RxCount) { // kept, but the Tx has no such slot: it would never answer

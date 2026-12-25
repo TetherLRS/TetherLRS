@@ -421,8 +421,6 @@ typedef struct
     char rx_device_name[20+1];
     int8_t rx_actual_power_dbm;
     uint8_t rx_actual_diversity;
-    uint16_t rx_FrequencyBand_allowed_mask; // what the connected receiver can take
-    uint16_t rx_Mode_allowed_mask;
     uint8_t rx_radio_count; // radios the connected receiver has
     uint8_t rx_radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
     uint16_t rx_Mode_allowed_mask_band2; // the modes the receiver can run on RF Band 2
