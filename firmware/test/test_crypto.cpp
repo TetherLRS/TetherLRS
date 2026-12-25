@@ -22,6 +22,13 @@ static void check(const char* name, bool ok)
     if (!ok) fails++;
 }
 
+// an end with the memory for what is made ahead, as a board with two radios has it
+struct tEnd : tCrypto
+{
+    tAhead store[4];
+    tEnd(void) { Store(store, 2, 2); }
+};
+
 static char phrase[7] = "tlrs.0";
 static uint8_t bind_key[16] = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};
 static uint8_t no_key[32] = {};
@@ -85,7 +92,7 @@ static uint8_t take(tCrypto& rx, tStartup s, uint8_t slot) // slot: the receiver
 // what someone who recorded the air can do with it
 static void recordings(uint8_t level)
 {
-    tCrypto tx, rx;
+    tEnd tx, rx;
     tx.Init(tCrypto::TX, phrase, bind_key, no_key, level);
     rx.Init(tCrypto::RX, phrase, bind_key, no_key, level);
     tx.SetTransmitKey(0xAAAA000011112222ULL);
@@ -125,7 +132,7 @@ static void recordings(uint8_t level)
     check("  which goes on", opens(tx, 0, sealed(rx, "still here"), "still here") && opens(rx, 0, sealed(tx, "me too"), "me too"));
 
     // one way: the Tx cannot hear the random, its sessions are counted
-    tCrypto rx1;
+    tEnd rx1;
     rx1.Init(tCrypto::RX, phrase, bind_key, no_key, level);
     rx1.one_way_count = 6;
     tStartup seven = startup(tx, 0, tx.OneWayHello(7));
@@ -148,9 +155,10 @@ static void recordings(uint8_t level)
 
 
 // the key stream made ahead, in part or whole, gives the frames that are made without it
-static void ahead(uint8_t level)
+static void ahead(uint8_t level, bool one_radio) // which has the memory for one lane
 {
-    tCrypto tx, rx, plain_tx;
+    tEnd tx, rx, plain_tx;
+    if (one_radio) { tx.Store(tx.store, 1, 2); rx.Store(rx.store, 1, 1); }
     for (tCrypto* t : { &tx, &plain_tx }) {
         t->Init(tCrypto::TX, phrase, bind_key, no_key, level);
         t->SetTransmitKey(0xAAAA000011112222ULL);
@@ -183,7 +191,7 @@ static void ahead(uint8_t level)
     opens(tx, 0, sealed_in(cycle, rx, "ways"), "ways");
     int n = 0;
     while (tx.Ahead(cycle, cycle + 1, false, 1, 161)) n++; // both of this cycle are through: it is the next one's
-    check("there is an end to it", n == ((level == SIGNED) ? 2 : 8) && !tx.Ahead(cycle, cycle + 1, false, 1, 161));
+    check("there is an end to it", n == ((level == SIGNED) ? 2 : 6) && !tx.Ahead(cycle, cycle + 1, false, 1, 161));
     tx.SetTransmitKey(0xDDDD000011112222ULL);
     plain_tx.SetTransmitKey(0xDDDD000011112222ULL);
     tAir down = sealed(tx, "new key"), without = sealed_in(cycle, plain_tx, "new key");
@@ -191,14 +199,50 @@ static void ahead(uint8_t level)
 }
 
 
+static bool is(const uint8_t* const bytes, uint8_t len, const char* const hex)
+{
+    char s[2 * 64 + 1];
+    for (uint8_t i = 0; i < len; i++) snprintf(s + 2 * i, 3, "%02x", bytes[i]);
+    return !strcmp(s, hex);
+}
+
+
+// the library's functions that are shorter here than it has them, against others' of the same
+static void library(void)
+{
+    uint8_t in[200], out[64], secret[32], theirs[32];
+    crypto_blake2b(out, 64, (const uint8_t*)"abc", 3); // RFC 7693
+    check("BLAKE2b", is(out, 64, "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923"));
+    for (uint8_t i = 0; i < 200; i++) in[i] = i;
+    crypto_blake2b(out, 32, in, 200);
+    check("  of more than a block", is(out, 32, "63c3d97a9f8894d5e043a707b0fee7f7ec4c049a23bbf1079df20b4165f9e22d"));
+    crypto_x25519_public_key(theirs, in + 33);
+    crypto_x25519(secret, in + 1, theirs);
+    check("X25519", is(secret, 32, "a84dc7c3c8f058b1b2dc4cd1e9b5dc0a7987f88b6a9564cde3391fc421159e77"));
+    bool wiped = true;
+    for (uint8_t from = 0; from < 8; from++) {
+        for (uint8_t len = 0; len < 24; len++) {
+            uint32_t words[10];
+            uint8_t* const b = (uint8_t*)words;
+            memset(b, 0xA5, sizeof(words));
+            crypto_wipe(b + from, len);
+            for (uint8_t i = 0; i < sizeof(words); i++) if (b[i] != ((i >= from && i < from + len) ? 0 : 0xA5)) wiped = false;
+        }
+    }
+    check("what is wiped, and nothing beside it", wiped);
+}
+
+
 int main(void)
 {
-    tCrypto tx, rx, rx2;
+    library();
+    tEnd tx, rx, rx2;
 
     for (uint8_t level = SIGNED; level <= MAX; level++) {
         printf("privacy %s\n", level_name[level]);
         recordings(level);
-        ahead(level);
+        ahead(level, false);
+        ahead(level, true);
 
         tx.Init(tCrypto::TX, phrase, bind_key, no_key, level);
         rx.Init(tCrypto::RX, phrase, bind_key, no_key, level);

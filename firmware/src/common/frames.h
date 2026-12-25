@@ -120,6 +120,19 @@ uint32_t frame_cycle(tFrame* const frame)
 }
 
 
+// as fmav_crc_calculate(), which has the CRC in memory all the time: twice as fast, and the answer waits for it
+uint16_t frame_crc(const uint8_t* buf, uint16_t len)
+{
+    uint32_t crc = 0xFFFF;
+    while (len--) {
+        uint32_t c = (*buf++ ^ crc) & 0xFF;
+        c = (c ^ (c << 4)) & 0xFF;
+        crc = (crc >> 8) ^ (c << 8) ^ (c << 3) ^ (c >> 4);
+    }
+    return crc;
+}
+
+
 // the status, the link header and the data are in place: seals them and closes the frame. False: nothing can go out in
 // this cycle, one has already
 bool frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
@@ -156,7 +169,7 @@ bool frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
         crypto.PlainMac(data + data_len, fhss.Time_ms(), header, header_len, data, data_len);
     }
 
-    uint16_t crc = fmav_crc_calculate(FRAME_AIR(frame), frame->len - FRAME_CRC_LEN);
+    uint16_t crc = frame_crc(FRAME_AIR(frame), frame->len - FRAME_CRC_LEN);
     memcpy(FRAME_AIR(frame) + frame->len - FRAME_CRC_LEN, &crc, FRAME_CRC_LEN);
     return ok;
 }
@@ -183,7 +196,7 @@ bool frame_check(tFrame* const frame, uint8_t len)
 
     uint16_t crc;
     memcpy(&crc, FRAME_AIR(frame) + len - FRAME_CRC_LEN, FRAME_CRC_LEN);
-    return (crc == fmav_crc_calculate(FRAME_AIR(frame), len - FRAME_CRC_LEN));
+    return (crc == frame_crc(FRAME_AIR(frame), len - FRAME_CRC_LEN));
 }
 
 

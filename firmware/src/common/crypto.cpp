@@ -134,7 +134,7 @@ void tCrypto::SetTransmitKey(uint64_t random)
     _derive_key(_key_tx, "link", random);
     _key_tx_set = (random != UINT64_MAX);
     _sealed.clear(); // no key comes back once it was left
-    _ahead_tx[0].blocks = _ahead_tx[1].blocks = 0;
+    for (uint8_t i = 0; i < _ahead_tx_num; i++) _ahead_tx[i].blocks = 0;
 }
 
 
@@ -145,7 +145,7 @@ void tCrypto::SetReceiveKey(uint8_t slot, uint64_t random)
     _derive_key(_key_rx[slot], "link", random);
     _key_rx_set[slot] = (random != UINT64_MAX);
     _opened[slot].clear();
-    _ahead_rx[0].blocks = _ahead_rx[1].blocks = 0;
+    for (uint8_t i = 0; i < _ahead_rx_num; i++) _ahead_rx[i].blocks = 0;
 }
 
 
@@ -289,9 +289,9 @@ bool tCrypto::Ahead(uint32_t cycle, uint32_t next, bool lanes, uint8_t receivers
     for (uint8_t i = 0; i < 2; i++) {
         uint8_t lane = (lanes) ? i : 0;
         uint8_t slot = (lanes) ? 0 : i;
-        if (i < ((lanes) ? 2 : receivers) && _key_rx_set[slot] &&
+        if (i < _ahead_rx_num && i < ((lanes) ? 2 : receivers) && _key_rx_set[slot] &&
             _ahead_block(&_ahead_rx[i], (_opened[slot].after(lane, cycle)) ? cycle : next, _key_rx[slot], _role == TX, lane, blocks)) return true;
-        if (i < ((lanes) ? 2 : 1) && _key_tx_set &&
+        if (i < _ahead_tx_num && i < ((lanes) ? 2 : 1) && _key_tx_set &&
             _ahead_block(&_ahead_tx[i], (_sealed.after(lane, cycle)) ? cycle : next, _key_tx, _role == RX, lane, blocks)) return true;
     }
     return false;
@@ -315,7 +315,7 @@ const uint8_t* tCrypto::_stream(const tAhead* const ahead, uint32_t cycle, const
 void tCrypto::_stream_data(const uint8_t* const stream, uint8_t blocks, const uint8_t key[32], const uint8_t nonce[12], uint8_t* const data, uint8_t len)
 {
     if (!_encrypts) return;
-    uint8_t there = (blocks < 4) ? 64 * blocks - 32 : 224;
+    uint8_t there = 64 * blocks - 32;
     uint8_t n = (len < there) ? len : there;
     for (uint8_t i = 0; i < n; i++) data[i] ^= stream[32 + i];
     if (len > there) crypto_chacha20_ietf(data + there, data + there, len - there, key, nonce, blocks);
@@ -344,7 +344,7 @@ uint8_t mac[16];
 
     _nonce(nonce, cycle, _role == RX, lane);
     uint8_t blocks;
-    const uint8_t* stream = _stream((lane < 2) ? &_ahead_tx[lane] : nullptr, cycle, _key_tx, nonce, &blocks);
+    const uint8_t* stream = _stream((lane < _ahead_tx_num) ? &_ahead_tx[lane] : nullptr, cycle, _key_tx, nonce, &blocks);
     _stream_data(stream, blocks, _key_tx, nonce, buf + header_len + _mac_len, data_len);
     _mac(mac, stream, buf, header_len, data_len);
     memcpy(buf + header_len, mac, _mac_len);
@@ -366,7 +366,7 @@ uint8_t mac[16];
 
     _nonce(nonce, cycle, _role == TX, lane);
     uint8_t blocks;
-    const uint8_t* stream = _stream((slot + lane < 2) ? &_ahead_rx[slot + lane] : nullptr, cycle, _key_rx[slot], nonce, &blocks);
+    const uint8_t* stream = _stream((slot + lane < _ahead_rx_num) ? &_ahead_rx[slot + lane] : nullptr, cycle, _key_rx[slot], nonce, &blocks);
     _mac(mac, stream, buf, header_len, data_len);
     if (!same(buf + header_len, mac, _mac_len)) {
         mac_errors++;

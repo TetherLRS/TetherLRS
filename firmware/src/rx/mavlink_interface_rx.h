@@ -151,6 +151,7 @@ class tRxMavlink
     tRxFlowControl flow;
     bool coalesced; // the setting can change at any time, then both queues begin empty
 
+    uint32_t done_ms;
     uint32_t stats_ms;
     uint32_t information_ms;
     int8_t information_power_dbm;
@@ -181,7 +182,7 @@ void tRxMavlink::Init(tRxMavlinkMemory* const _mem)
     autopilot.Init();
     flow.Init(millis32());
     command = {};
-    stats_ms = information_ms = 0;
+    done_ms = stats_ms = information_ms = 0;
     information_power_dbm = INT8_MAX;
 }
 
@@ -215,6 +216,8 @@ void tRxMavlink::Do(void)
     }
 
     port_do();
+    if (now_ms == done_ms) return; // the rest goes by the time
+    done_ms = now_ms;
     tell_txbuf(now_ms);
     if (autopilot.Do(now_ms)) ask_version();
     if (connected() && autopilot.HasRadioLinkStats() && now_ms - stats_ms >= 100) {

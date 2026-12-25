@@ -91,6 +91,7 @@ class tMavlinkCoalesce
     bool HasSpace(uint16_t len)
     {
         if (n < MAVLINK_COALESCE_FRAMES && used + len <= MAVLINK_COALESCE_BUF_SIZE) return true;
+        if (used == live || live + len > MAVLINK_COALESCE_BUF_SIZE) return false; // nothing to gain, or too little
         compact();
         return (n < MAVLINK_COALESCE_FRAMES && used + len <= MAVLINK_COALESCE_BUF_SIZE);
     }
@@ -103,14 +104,14 @@ class tMavlinkCoalesce
         if (coalesce) {
             for (uint8_t i = 0; i < n; i++) {
                 if (f[i].dead || f[i].started || !f[i].coalesce) continue;
-                if (f[i].msgid != msgid || f[i].sender != sender) continue;
+                if (f[i].msgid != (uint16_t)msgid || f[i].sender != sender) continue;
                 f[i].dead = 1;
                 live -= f[i].len;
                 dropped++;
             }
         }
         memcpy(buf + used, frame, len);
-        f[n] = { .pos = used, .len = len, .msgid = msgid, .sender = sender, .coalesce = coalesce, .started = 0, .dead = 0 };
+        f[n] = { .pos = used, .len = len, .coalesce = coalesce, .started = 0, .dead = 0, .msgid = (uint16_t)msgid, .sender = sender };
         n++;
         used += len;
         live += len;
@@ -170,12 +171,12 @@ class tMavlinkCoalesce
 
     typedef struct {
         uint16_t pos;
-        uint16_t len;
-        uint32_t msgid;
+        uint16_t len : 13;
+        uint16_t coalesce : 1;
+        uint16_t started : 1;
+        uint16_t dead : 1;
+        uint16_t msgid; // of those that coalesce none is longer
         uint16_t sender;
-        uint8_t coalesce;
-        uint8_t started;
-        uint8_t dead;
     } tFrame;
 
     uint8_t buf[MAVLINK_COALESCE_BUF_SIZE];

@@ -171,6 +171,7 @@ class tLinkHistory
     void Start(void); // once, after the event log's
     void Cycle(bool heard, uint8_t frame_ms) // each cycle of the link
     {
+        if (!HISTORY_THERE) return;
         gap_ms = (heard) ? 0 : (gap_ms < 60000) ? gap_ms + frame_ms : gap_ms;
         if (gap_ms > gap_max_ms) gap_max_ms = gap_ms;
     }

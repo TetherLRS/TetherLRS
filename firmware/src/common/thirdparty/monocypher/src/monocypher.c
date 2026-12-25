@@ -163,6 +163,12 @@ int crypto_verify64(const u8 a[64], const u8 b[64]){ return neq0(x64(a, b)); }
 
 void crypto_wipe(void *secret, size_t size)
 {
+	if ((((size_t)secret | size) & 3) == 0) { // TetherLRS: by words, every frame's MAC ends with it
+		typedef u32 __attribute__((may_alias)) word;
+		volatile word *v_words = (word*)secret;
+		ZERO(v_words, size / 4);
+		return;
+	}
 	volatile u8 *v_secret = (u8*)secret;
 	ZERO(v_secret, size);
 }
@@ -484,48 +490,30 @@ static void blake2b_compress(crypto_blake2b_ctx *ctx, int is_last_block)
 		x[1]++;
 	}
 
-	// init work vector
-	u64 v0 = ctx->hash[0];  u64 v8  = iv[0];
-	u64 v1 = ctx->hash[1];  u64 v9  = iv[1];
-	u64 v2 = ctx->hash[2];  u64 v10 = iv[2];
-	u64 v3 = ctx->hash[3];  u64 v11 = iv[3];
-	u64 v4 = ctx->hash[4];  u64 v12 = iv[4] ^ ctx->input_offset[0];
-	u64 v5 = ctx->hash[5];  u64 v13 = iv[5] ^ ctx->input_offset[1];
-	u64 v6 = ctx->hash[6];  u64 v14 = iv[6] ^ (u64)~(is_last_block - 1);
-	u64 v7 = ctx->hash[7];  u64 v15 = iv[7];
+	// TetherLRS: the work vector is an array and its one step a loop, 1.4 kB less than all of them written out
+	u64 v[16];
+	FOR (i, 0, 8) { v[i] = ctx->hash[i]; v[i + 8] = iv[i]; }
+	v[12] ^= x[0];
+	v[13] ^= x[1];
+	v[14] ^= (u64)~(is_last_block - 1);
 
-	// mangle work vector
-	u64 *input = ctx->input;
-#define BLAKE2_G(a, b, c, d, x, y)	\
-	a += b + x;  d = rotr64(d ^ a, 32); \
-	c += d;      b = rotr64(b ^ c, 24); \
-	a += b + y;  d = rotr64(d ^ a, 16); \
-	c += d;      b = rotr64(b ^ c, 63)
-#define BLAKE2_ROUND(i)	\
-	BLAKE2_G(v0, v4, v8 , v12, input[sigma[i][ 0]], input[sigma[i][ 1]]); \
-	BLAKE2_G(v1, v5, v9 , v13, input[sigma[i][ 2]], input[sigma[i][ 3]]); \
-	BLAKE2_G(v2, v6, v10, v14, input[sigma[i][ 4]], input[sigma[i][ 5]]); \
-	BLAKE2_G(v3, v7, v11, v15, input[sigma[i][ 6]], input[sigma[i][ 7]]); \
-	BLAKE2_G(v0, v5, v10, v15, input[sigma[i][ 8]], input[sigma[i][ 9]]); \
-	BLAKE2_G(v1, v6, v11, v12, input[sigma[i][10]], input[sigma[i][11]]); \
-	BLAKE2_G(v2, v7, v8 , v13, input[sigma[i][12]], input[sigma[i][13]]); \
-	BLAKE2_G(v3, v4, v9 , v14, input[sigma[i][14]], input[sigma[i][15]])
-
-#ifdef BLAKE2_NO_UNROLLING
 	FOR (i, 0, 12) {
-		BLAKE2_ROUND(i);
+		FOR (j, 0, 8) { // the columns, then the diagonals
+			u64 *pa = &v[     (j                 & 3)];
+			u64 *pb = &v[ 4 + ((j + (j >> 2)    ) & 3)];
+			u64 *pc = &v[ 8 + ((j + (j >> 2) * 2) & 3)];
+			u64 *pd = &v[12 + ((j + (j >> 2) * 3) & 3)];
+			u64 a = *pa;  u64 b = *pb;  u64 c = *pc;  u64 d = *pd;
+			a += b + ctx->input[sigma[i][2*j    ]];  d = rotr64(d ^ a, 32);
+			c += d;                                  b = rotr64(b ^ c, 24);
+			a += b + ctx->input[sigma[i][2*j + 1]];  d = rotr64(d ^ a, 16);
+			c += d;                                  b = rotr64(b ^ c, 63);
+			*pa = a;  *pb = b;  *pc = c;  *pd = d;
+		}
 	}
-#else
-	BLAKE2_ROUND(0);  BLAKE2_ROUND(1);  BLAKE2_ROUND(2);  BLAKE2_ROUND(3);
-	BLAKE2_ROUND(4);  BLAKE2_ROUND(5);  BLAKE2_ROUND(6);  BLAKE2_ROUND(7);
-	BLAKE2_ROUND(8);  BLAKE2_ROUND(9);  BLAKE2_ROUND(10); BLAKE2_ROUND(11);
-#endif
 
 	// update hash
-	ctx->hash[0] ^= v0 ^ v8;   ctx->hash[1] ^= v1 ^ v9;
-	ctx->hash[2] ^= v2 ^ v10;  ctx->hash[3] ^= v3 ^ v11;
-	ctx->hash[4] ^= v4 ^ v12;  ctx->hash[5] ^= v5 ^ v13;
-	ctx->hash[6] ^= v6 ^ v14;  ctx->hash[7] ^= v7 ^ v15;
+	FOR (i, 0, 8) { ctx->hash[i] ^= v[i] ^ v[i + 8]; }
 }
 
 void crypto_blake2b_keyed_init(crypto_blake2b_ctx *ctx, size_t hash_size,
@@ -1309,52 +1297,8 @@ static void fe_mul(fe h, const fe f, const fe g)
 //   |f0|, |f2|, |f4|, |f6|, |f8|  <  1.65 * 2^26
 //   |f1|, |f3|, |f5|, |f7|, |f9|  <  1.65 * 2^25
 //
-// Note: we could use fe_mul() for this, but this is significantly faster
-static void fe_sq(fe h, const fe f)
-{
-	i32 f0 = f[0]; i32 f1 = f[1]; i32 f2 = f[2]; i32 f3 = f[3]; i32 f4 = f[4];
-	i32 f5 = f[5]; i32 f6 = f[6]; i32 f7 = f[7]; i32 f8 = f[8]; i32 f9 = f[9];
-	i32 f0_2  = f0*2;   i32 f1_2  = f1*2;   i32 f2_2  = f2*2;   i32 f3_2 = f3*2;
-	i32 f4_2  = f4*2;   i32 f5_2  = f5*2;   i32 f6_2  = f6*2;   i32 f7_2 = f7*2;
-	i32 f5_38 = f5*38;  i32 f6_19 = f6*19;  i32 f7_38 = f7*38;
-	i32 f8_19 = f8*19;  i32 f9_38 = f9*38;
-	// |f0_2| , |f2_2| , |f4_2| , |f6_2| , |f8_2|  <  1.65 * 2^27
-	// |f1_2| , |f3_2| , |f5_2| , |f7_2| , |f9_2|  <  1.65 * 2^26
-	// |f5_38|, |f6_19|, |f7_38|, |f8_19|, |f9_38| <  2^31
-
-	i64 t0 = f0  *(i64)f0    + f1_2*(i64)f9_38 + f2_2*(i64)f8_19
-	       + f3_2*(i64)f7_38 + f4_2*(i64)f6_19 + f5  *(i64)f5_38;
-	i64 t1 = f0_2*(i64)f1    + f2  *(i64)f9_38 + f3_2*(i64)f8_19
-	       + f4  *(i64)f7_38 + f5_2*(i64)f6_19;
-	i64 t2 = f0_2*(i64)f2    + f1_2*(i64)f1    + f3_2*(i64)f9_38
-	       + f4_2*(i64)f8_19 + f5_2*(i64)f7_38 + f6  *(i64)f6_19;
-	i64 t3 = f0_2*(i64)f3    + f1_2*(i64)f2    + f4  *(i64)f9_38
-	       + f5_2*(i64)f8_19 + f6  *(i64)f7_38;
-	i64 t4 = f0_2*(i64)f4    + f1_2*(i64)f3_2  + f2  *(i64)f2
-	       + f5_2*(i64)f9_38 + f6_2*(i64)f8_19 + f7  *(i64)f7_38;
-	i64 t5 = f0_2*(i64)f5    + f1_2*(i64)f4    + f2_2*(i64)f3
-	       + f6  *(i64)f9_38 + f7_2*(i64)f8_19;
-	i64 t6 = f0_2*(i64)f6    + f1_2*(i64)f5_2  + f2_2*(i64)f4
-	       + f3_2*(i64)f3    + f7_2*(i64)f9_38 + f8  *(i64)f8_19;
-	i64 t7 = f0_2*(i64)f7    + f1_2*(i64)f6    + f2_2*(i64)f5
-	       + f3_2*(i64)f4    + f8  *(i64)f9_38;
-	i64 t8 = f0_2*(i64)f8    + f1_2*(i64)f7_2  + f2_2*(i64)f6
-	       + f3_2*(i64)f5_2  + f4  *(i64)f4    + f9  *(i64)f9_38;
-	i64 t9 = f0_2*(i64)f9    + f1_2*(i64)f8    + f2_2*(i64)f7
-	       + f3_2*(i64)f6    + f4  *(i64)f5_2;
-	// t0 < 0.67 * 2^61
-	// t1 < 0.41 * 2^61
-	// t2 < 0.52 * 2^61
-	// t3 < 0.32 * 2^61
-	// t4 < 0.38 * 2^61
-	// t5 < 0.22 * 2^61
-	// t6 < 0.23 * 2^61
-	// t7 < 0.13 * 2^61
-	// t8 < 0.09 * 2^61
-	// t9 < 0.03 * 2^61
-
-	FE_CARRY;
-}
+// TetherLRS: the squaring of its own was 0.9 kB, and saves 2 to 8 ms of the 10 to 45 of a bind
+static void fe_sq(fe h, const fe f) { fe_mul(h, f, f); }
 
 //  Parity check.  Returns 0 if even, 1 if odd
 static int fe_isodd(const fe f)

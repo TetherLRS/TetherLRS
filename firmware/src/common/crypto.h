@@ -53,11 +53,7 @@ Key handling:
 #define CRYPTO_HELLO_LEN      8
 #define CRYPTO_PLAIN_MAC_LEN  8 // of the STARTUP and the HELLO, at the end of their data
 #define CRYPTO_MAC_MAX_LEN    16
-#ifdef STM32F103xB // the RAM is short. STM32F1 comes from ST's headers, which crypto.cpp does not see
-#define CRYPTO_AHEAD_BLOCKS   1
-#else
-#define CRYPTO_AHEAD_BLOCKS   4 // of 64 bytes, the first 32 are the MAC's
-#endif
+#define CRYPTO_AHEAD_BLOCKS   3 // of 64 bytes: the MAC's 32, and up to 160 of data
 #define CRYPTO_SLOT_NUM  4 // receivers a Tx holds a receive key for; the same on both roles, this header is one TU's view
 
 typedef enum {
@@ -82,6 +78,17 @@ class tCrypto
         TX = 0,
         RX,
     } ROLE_ENUM;
+
+    struct tAhead
+    {
+        uint32_t cycle;
+        uint8_t blocks; // done
+        uint8_t stream[64 * CRYPTO_AHEAD_BLOCKS];
+    };
+
+    // before anything else: the memory for what is made ahead, of so many lanes this end sends, and of so many lanes or
+    // receivers it hears
+    void Store(tAhead* const store, uint8_t tx, uint8_t rx) { _ahead_tx = store; _ahead_rx = store + tx; _ahead_tx_num = tx; _ahead_rx_num = rx; }
 
     // bind_key, link_key: crypto_key_there() tells whether there is one
     void Init(uint8_t role, const char* const bind_phrase, const uint8_t bind_key[CRYPTO_BIND_KEY_LEN], const uint8_t link_key[32],
@@ -138,13 +145,6 @@ class tCrypto
         void clear(void) { any[0] = any[1] = false; }
     };
 
-    struct tAhead
-    {
-        uint32_t cycle;
-        uint8_t blocks; // done
-        uint8_t stream[64 * CRYPTO_AHEAD_BLOCKS];
-    };
-
     uint8_t _role;
     uint8_t _level;
     uint8_t _mac_len;
@@ -169,8 +169,10 @@ class tCrypto
     bool _key_rx_set[CRYPTO_SLOT_NUM];
     tLast _opened[CRYPTO_SLOT_NUM];
 
-    tAhead _ahead_tx[2]; // the lanes
-    tAhead _ahead_rx[2]; // the lanes, or the first two receivers
+    tAhead* _ahead_tx; // the lanes
+    tAhead* _ahead_rx; // the lanes, or the first receivers
+    uint8_t _ahead_tx_num;
+    uint8_t _ahead_rx_num;
 
     void _derive_key(uint8_t key[32], const char* const label, uint64_t random);
     static void _nonce(uint8_t nonce[12], uint32_t cycle, bool from_rx, uint8_t lane);
