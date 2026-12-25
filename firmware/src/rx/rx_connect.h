@@ -354,6 +354,7 @@ void link_cycle(void)
         bond.Drop();
         if (Config.Bonded) stream.Break();
     }
+    stream.may_round = Setup.Rx.MavRound;
     stream.Cycle(connected() && !bind.IsInBind(), rx_stream_wanted(), rx_link_data_max(), Config.frame_rate_ms);
     stats.bytes_transmitted.Add(stream.Sent());
     stats.bytes_received.Add(stream.Received());

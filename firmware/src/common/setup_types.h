@@ -335,8 +335,9 @@ typedef struct
     uint8_t SerialBaudrate2;
     uint8_t Test; // RX_TEST_ENUM
     uint8_t Slot; // this receiver's reply slot, 0 .. RxCount
+    uint8_t MavRound; // with the link full, telemetry's floats with fewer digits, see stream_round.h
 
-    uint8_t spare[3];
+    uint8_t spare[2];
 } tRxSetup; // 16 bytes
 
 

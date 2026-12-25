@@ -129,36 +129,41 @@ version and settings until they have arrived: the ground radio would go on with 
 ## Compression
 
 With data both ways allowed, what goes over the air is compressed in every serial mode. Of real
-telemetry 35 to 41 % is left, of what a ground station sends 5 to 11 %; data that has nothing to guess, such as encrypted
+telemetry 31 to 36 % is left, of what a ground station sends 6 to 10 %; data that has nothing to guess, such as encrypted
 or already compressed data, stays as long as it was.
 
 Both ends keep the same guess of the next byte (`common/stream_model.h`): what stood at this place of the last message of
 this kind, for the messages of MAVLink and MSP, whose headers, lengths and checksums it knows; what followed the last two
 bytes for anything else. The coder (`common/stream_coder.h`) spends the fewer bits the better the guess was, a fraction of
-one when it is sure. The guess learns from every byte, so both ends have to see the same bytes: compressed payloads go until
-they arrive, in every mode. A check byte every 1024 bytes tells an end that has lost step, by a spoiled frame that got past
+one when it is sure. Where a message's byte did change it writes how far it is from the guess, which costs the less the more
+the change is like the last one of that place. The guess learns from every byte, so both ends have to see the same bytes:
+compressed payloads go until they arrive, in every mode. A check byte every 1024 bytes tells an end that has lost step, by a spoiled frame that got past
 its CRC, and it asks for a start. An end that was switched on again asks with its own first payload. When only one end
 loses the link the stream goes on where it was, as the other one still holds the payload that did not arrive.
 
 Nothing is agreed on. An end sends its data as it is until a frame of the other one says that it can read compressed data, so
-boards without the 8 kB of RAM it takes work with the others. The coder runs in the main loop's spare time, 40 us at a
-time (`common/stream_link.h`): an ESP32-C3 needs about 2 us per byte, 5 % of its time for a full port at 230400. It keeps
-only two cycles' data ahead, since what waits before it can still be replaced by a newer message.
+boards without the 10 kB of RAM it takes work with the others. The coder runs in the main loop's spare time, 40 us at a
+time (`common/stream_link.h`): an ESP32-C3 needs 3.3 us per byte that goes out and 5.1 per byte that comes in, an ESP8285
+4.6 and 6.3, 8 to 15 % of its time for a full port at 230400. It keeps only two cycles' data ahead, since what waits before it can still be replaced by a newer message.
 
 With several receivers only what comes from them is compressed, each one's in a stream of its own. What goes to them is one
 payload for all, given up when one of them does not get it, and a stream may miss none. As there is no stream to them that
 could ask for theirs, the Tx asks a receiver with a command (`FRAME_CMD_START_STREAM`) when it has told that it compresses,
-and again when its stream makes no sense. A Tx needs 5 kB more for each, so one with an STM32G431 or an STM32F103 does not.
+and again when its stream makes no sense. A Tx needs 6.5 kB more for each, so one with an STM32G431 or an STM32F103 does not.
 
 The two directions have tables of their own: what a vehicle sends has more kinds of messages, and longer ones, than what it
 is sent.
+
+With *Rx Mav Round* on auto the receiver also rounds, while more than two cycles' data waits and for two seconds after, the
+floats of 17 MAVLink messages to 12 bits (`common/stream_round.h`): their last digits are noise, and most of what is left of
+compressed telemetry. 23 to 27 % is left then. It is off from the factory, as it is the one thing that changes the data.
 
 In the MAVLink and MSP modes the messages go in their usual form when the stream is compressed, which leaves less of them
 than of the short form of MAVLink, mavlinkX; that one stays for what goes to several receivers and for boards that do not compress
 (`common/link_messages.h`). The autopilot's flow control counts with what the link has carried lately, not with its bytes.
 
-`test/test_stream_coder.cpp` has the coder on telemetry, on noise and on broken frames, the simulation's
-`compressed`, `compressed_of` and `messages...` the whole of it.
+`test/test_stream_coder.cpp` has the coder on telemetry, on noise and on broken frames, `test/test_stream_round.cpp` the
+rounding, the simulation's `compressed`, `compressed_of`, `rounded` and `messages...` the whole of it.
 
 ## Keys
 

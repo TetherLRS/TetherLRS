@@ -35,6 +35,9 @@ typedef uint16_t (*tPortRoom)(void);
 #ifdef USE_COMPRESSION
 
 #include "stream_coder.h"
+#ifndef DEVICE_IS_TRANSMITTER
+#include "stream_round.h"
+#endif
 
 
 // both ends have to have the same. What a vehicle sends has more kinds of messages, and longer ones, than what it is sent
@@ -60,10 +63,11 @@ typedef uint16_t (*tPortRoom)(void);
 #endif
 
 #define STREAM_SLICE_US   40 // each way, and up to a chunk more
-#define STREAM_CHUNK      16
+#define STREAM_CHUNK      8 // up to 50 us of an ESP8285
 #define STREAM_ASK_MS     300 // so long, and so many cycles, the other end has for a start of its stream
 #define STREAM_ASK_CYCLES 10
 #define STREAM_WORTH_BYTES 2048
+#define STREAM_FULL_MS    2000 // so long after more than two cycles' data waited last, the floats are still rounded
 
 
 class tStreamLink
@@ -82,6 +86,8 @@ class tStreamLink
         wrote = stuck = start_due = false;
         in_sum = out_sum = 0;
         ahead_max = 0;
+        full_ms = 0;
+        may_round = false;
         asked_num = 0;
         turn = 0;
         for (uint8_t s = 0; s < STREAM_IN_NUM; s++) {
@@ -98,6 +104,7 @@ class tStreamLink
         wanted = _wanted;
         frame_ms = _frame_ms;
         ahead_max = 2 * data_max;
+        if (full_ms > frame_ms) full_ms -= frame_ms; else full_ms = 0;
         for (uint8_t s = 0; s < STREAM_IN_NUM; s++) { // what arrived still goes out
             if ((up & ~connected) & (1 << s)) ins[s].takes = ins[s].packs = false; // until it is heard again
             if (ins[s].ask_ms > frame_ms) ins[s].ask_ms -= frame_ms; else ins[s].ask_ms = 0;
@@ -114,6 +121,9 @@ class tStreamLink
             enc.Start(in->dec.Broken());
             if (in->dec.Broken()) Ask(0); // it asks as well
             got = at = 0;
+#ifndef DEVICE_IS_TRANSMITTER
+            round.Init();
+#endif
             in_sum = out_sum = 0;
             start_due = false;
         }
@@ -240,6 +250,7 @@ class tStreamLink
     uint16_t Sent(void) { uint16_t n = sent; sent = 0; return n; }
     uint16_t Received(void) { uint16_t n = received; received = 0; return n; }
 
+    bool may_round; // telemetry's floats, while the link is full
     uint16_t asked_num; // times the other end's stream made no sense: a payload got lost, or came twice
 
   private:
@@ -261,12 +272,27 @@ class tStreamLink
         do {
             if (at >= got) {
                 at = 0;
-                got = (enc_has_room()) ? read(chunk, sizeof(chunk)) : 0;
-                sent += got;
-                in_sum += got;
+                got = (enc_has_room()) ? take() : 0;
             }
             while (at < got && enc_has_room()) enc.Put(chunk[at++]);
+            if (!enc_has_room()) full_ms = STREAM_FULL_MS;
         } while (got && at >= got && (uint16_t)(micros16() - t_us) < STREAM_SLICE_US);
+    }
+
+    uint8_t take(void)
+    {
+#ifdef DEVICE_IS_TRANSMITTER
+        uint8_t n = read(chunk, STREAM_CHUNK);
+        uint8_t len = n;
+#else
+        uint8_t buf[STREAM_CHUNK];
+        uint8_t n = read(buf, sizeof(buf));
+        uint8_t len = 0;
+        for (uint8_t i = 0; i < n; i++) len += round.Put(buf[i], may_round && full_ms, &chunk[len]);
+#endif
+        sent += n;
+        in_sum += n;
+        return len;
     }
 
     // of one end as long as there is something, so that what came together also goes out together
@@ -303,11 +329,15 @@ class tStreamLink
     tStreamEncoder<STREAM_OUT, 512> enc;
     tIn ins[STREAM_IN_NUM];
     uint8_t turn; // whose stream is read
-    uint8_t chunk[STREAM_CHUNK]; // from the port
+#ifndef DEVICE_IS_TRANSMITTER
+    tStreamRound round;
+#endif
+    uint8_t chunk[STREAM_CHUNK + 4]; // from the port, and what is left of a float
     uint8_t got, at;
     uint16_t sent, received;
     uint32_t in_sum, out_sum; // of the last STREAM_WORTH_BYTES or so
     uint16_t ahead_max;
+    uint16_t full_ms;
     uint16_t still_ms; // the port took nothing
     uint16_t frame_ms;
     bool wanted;
@@ -341,6 +371,8 @@ class tStreamLink
     void Do(void) {}
     uint16_t Sent(void) { return 0; }
     uint16_t Received(void) { return 0; }
+
+    bool may_round;
 };
 
 #endif

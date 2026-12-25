@@ -6,8 +6,9 @@
 // Compression, 2nd half: the bytes that go over the air
 //*******************************************************
 // A range coder writes down for each byte whether the model's guess was right, which costs the less the surer the guess
-// was, and the byte itself if not. The result is one long stream, cut into payloads wherever a frame ends. The link
-// delivers it whole and in order while it lasts, or both ends would no longer have the same model.
+// was, and if not the byte itself, or in a payload how far it is from the guess: small changes cost less. The result is
+// one long stream, cut into payloads wherever a frame ends. The link delivers it whole and in order while it lasts, or
+// both ends would no longer have the same model.
 //   - a payload that is not full ends with a flush, so all that went in can be read out
 //   - a start is a mark at the begin of a payload: from there on both begin anew. The sender makes one when the link comes up,
 //     and when the other end asks for it, since what that one hears makes no sense. A start of the link says as well when
@@ -24,11 +25,11 @@
 #include "libs/fifo.h"
 
 
-#define STREAM_VERSION       1 // another one when the model or the coder change: both ends have to run the same
+#define STREAM_VERSION       2 // another one when the model or the coder change: both ends have to run the same
 #define STREAM_START_LEN     4
 #define STREAM_CHECK_BYTES   1024
 
-const uint8_t stream_start[STREAM_START_LEN - 1] = { 0xC5, 0x54, 0x4C }; // and:
+const uint8_t stream_start[STREAM_START_LEN - 1] = { 0xC5, 0x54, 0x4B + STREAM_VERSION }; // and:
 #define STREAM_START_BOTH    0x9E // the other end's stream too
 #define STREAM_START_THIS    0x61
 
@@ -89,8 +90,12 @@ template <uint16_t PLACES, uint8_t KINDS, uint16_t FIFO> class tStreamEncoder
         uint8_t g2 = model.Guess2();
         put_bit(model.Chance(), c == g);
         if (c != g) {
-            if (g2 != g) put_bit(model.Chance2(), c == g2);
-            if (g2 == g || c != g2) put_raw(c ^ g, 8);
+            if (model.HasChange()) {
+                put_change(c - g);
+            } else {
+                if (g2 != g) put_bit(model.Chance2(), c == g2);
+                if (g2 == g || c != g2) put_raw(c ^ g, 8);
+            }
         }
         model.Next(c);
         dirty = true;
@@ -144,10 +149,34 @@ template <uint16_t PLACES, uint8_t KINDS, uint16_t FIFO> class tStreamEncoder
     void escape(uint8_t what)
     {
         put_bit(model.Chance(), false);
-        if (model.Guess2() != model.Guess()) put_bit(model.Chance2(), false);
-        put_raw(0, 8);
+        if (model.HasChange()) {
+            put_change(0);
+        } else {
+            if (model.Guess2() != model.Guess()) put_bit(model.Chance2(), false);
+            put_raw(0, 8);
+        }
         put_raw(what, 2);
         dirty = true;
+    }
+
+    // its size, which way, and what is below its top bit. A size of 8 is -128 only: the other way it is an escape
+    void put_change(uint8_t d)
+    {
+        uint8_t s = (d) ? model.Size(d) : 8;
+        uint16_t* t = model.ChanceSize();
+        uint16_t* way = model.ChanceWay();
+        uint8_t n = 1;
+        for (uint8_t k = 4; k; k >>= 1) {
+            bool b = (s - 1) & k;
+            put_bit(&t[n], b);
+            n = n * 2 + b;
+        }
+        put_bit(way, d & 0x80);
+        if (s < 2 || s == 8) return;
+        uint8_t rest = ((d & 0x80) ? (uint8_t)-d : d) & ((1 << (s - 1)) - 1);
+        bool top = rest >> (s - 2);
+        put_bit(model.ChanceNext(s), top);
+        if (s > 2) put_raw(rest & ((1 << (s - 2)) - 1), s - 2);
     }
 
     void flush(void)
@@ -287,14 +316,25 @@ template <uint16_t PLACES, uint8_t KINDS, uint16_t FIFO> class tStreamDecoder
     // the next byte of the data; false when it is not known yet
     bool Get(uint8_t* const c)
     {
+        while (!next(c)) {
+            if (!has_start || start_in) return false;
+            begin(); // what was before it is read, or makes no byte any more
+        }
+        return true;
+    }
+
+  private:
+    enum { STEP_GUESS = 0, STEP_GUESS2, STEP_BYTE, STEP_SIZE, STEP_WAY, STEP_NEXT, STEP_REST, STEP_ESC, STEP_CHECK };
+
+    bool next(uint8_t* const c)
+    {
         while (1) {
             if (lost) return false;
-            if (has_start && !start_in) begin(); // what was before it is read, or makes no byte any more
-
             switch (step) {
             case STEP_GUESS:
                 if (!get_bit(model.Chance(), &right)) return false;
                 if (right) { *c = model.Guess(); return taken(*c); }
+                if (model.HasChange()) { step = STEP_SIZE; node = 1; break; }
                 step = (model.Guess2() != model.Guess()) ? STEP_GUESS2 : STEP_BYTE;
                 break;
             case STEP_GUESS2:
@@ -307,6 +347,33 @@ template <uint16_t PLACES, uint8_t KINDS, uint16_t FIFO> class tStreamDecoder
                 if (value) { *c = value ^ model.Guess(); return taken(*c); }
                 step = STEP_ESC;
                 break;
+            case STEP_SIZE:
+                if (!get_bit(&model.ChanceSize()[node], &right)) return false;
+                node = node * 2 + right;
+                if (node >= 8) { node -= 7; step = STEP_WAY; }
+                break;
+            case STEP_WAY:
+                if (!get_bit(model.ChanceWay(), &right)) return false;
+                down = right;
+                if (node == 8) {
+                    if (down) { *c = model.Guess() - 128; return taken(*c); }
+                    step = STEP_ESC;
+                    break;
+                }
+                rest = 1;
+                if (node == 1) return changed(c);
+                step = STEP_NEXT;
+                break;
+            case STEP_NEXT:
+                if (!get_bit(model.ChanceNext(node), &right)) return false;
+                rest = 2 + right;
+                if (node == 2) return changed(c);
+                step = STEP_REST;
+                break;
+            case STEP_REST:
+                if (!get_raw(node - 2)) return false;
+                rest = (rest << (node - 2)) | value;
+                return changed(c);
             case STEP_ESC:
                 if (!get_raw(2)) return false;
                 step = STEP_GUESS;
@@ -322,8 +389,7 @@ template <uint16_t PLACES, uint8_t KINDS, uint16_t FIFO> class tStreamDecoder
         }
     }
 
-  private:
-    enum { STEP_GUESS = 0, STEP_GUESS2, STEP_BYTE, STEP_ESC, STEP_CHECK };
+    bool changed(uint8_t* const c) { *c = model.Guess() + ((down) ? (uint8_t)-rest : rest); return taken(*c); }
 
     void begin(void)
     {
@@ -418,6 +484,9 @@ template <uint16_t PLACES, uint8_t KINDS, uint16_t FIFO> class tStreamDecoder
     uint8_t step;
     uint8_t value;
     bool right;
+    uint8_t node; // the size of a change, and where in finding it
+    uint8_t rest;
+    bool down;
     uint8_t sum;
     uint16_t sum_cnt;
     bool lost;

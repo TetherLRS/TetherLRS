@@ -274,6 +274,7 @@ void _copy_rxsetup_to_cmdframerxparameters(tCmdFrameRxParameters* const rx_param
     rx_params->SerialBaudrate2 = Setup.Rx.SerialBaudrate2;
     rx_params->Test = Setup.Rx.Test;
     rx_params->Slot = Setup.Rx.Slot;
+    rx_params->MavRound = Setup.Rx.MavRound;
 }
 
 
@@ -293,6 +294,7 @@ void _copy_cmdframerxparameters_to_rxsetup(tCmdFrameRxParameters* const rx_param
     Setup.Rx.SerialBaudrate2 = rx_params->SerialBaudrate2;
     Setup.Rx.Test = rx_params->Test;
     Setup.Rx.Slot = rx_params->Slot;
+    Setup.Rx.MavRound = rx_params->MavRound;
 }
 
 

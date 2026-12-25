@@ -86,6 +86,7 @@ uint8_t mode_auto_base(uint16_t modes);
   X( Rx.MavlinkSystemID,       LIST,   "Rx Mav System ID", "RX_MAV_SYSTEM_ID", "51,52,53,54,55", "", "", nullptr )\
   X( Rx.SendRadioStatus,       LIST,   "Rx Snd RadioStat", "RX_SND_RADIOSTAT", "off,ardu_1,meth_b,auto", "", "", nullptr )\
   X( Rx.MavCoalesce,           LIST,   "Rx Mav Coalesce",  "RX_MAV_COALESCE",  "off,auto", "", "", nullptr )\
+  X( Rx.MavRound,              LIST,   "Rx Mav Round",     "RX_MAV_ROUND",     "off,auto", "", "", nullptr )\
   X( Rx.Downlink,              LIST,   "Rx Downlink",      "RX_DOWNLINK",      "as Tx,off", "", "", nullptr )\
   X( Rx.SerialOut2,            LIST,   "Rx Ser Out2",      "RX_SER_OUT2",      "off,tx on rx pin,serial 1", "", "off,rx pin,serial1", PARAMS_ALLOWED(Rx_SerialOut2) )\
   X( Rx.SerialBaudrate2,       LIST,   "Rx Ser Baudrate2", "RX_SER_BAUD2",     PARAMS_BAUDS, "", "", PARAMS_ALLOWED(Rx_SerialOut2) )\

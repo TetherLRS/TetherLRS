@@ -106,6 +106,7 @@ void setup_default_rx(void)
     Setup.Rx.SerialBaudrate2 = SERIAL_BAUDRATE_115200;
     Setup.Rx.Test = RX_TEST_OFF;
     Setup.Rx.Slot = 0;
+    Setup.Rx.MavRound = 0; // it changes the data, so only for those who ask for it
 }
 
 
@@ -293,6 +294,7 @@ void setup_sanitize_rx(void)
     rx->SerialBaudrate2 = setup_option(rx->SerialBaudrate2, SERIAL_BAUDRATE_NUM, SERIAL_BAUDRATE_115200);
     rx->Test = setup_option(rx->Test, RX_TEST_NUM, RX_TEST_OFF);
     rx->Slot = setup_option(rx->Slot, RX_SLOT_NUM, 0);
+    rx->MavRound = setup_option(rx->MavRound, 2, 0);
 
     memset(rx->spare, 0xFF, sizeof(rx->spare));
 }

@@ -2020,6 +2020,60 @@ template <int BONDED> static void s_compressed(void)
 }
 
 
+// Rx Mav Round: with the link full telemetry comes with fewer digits, and more of it. Else, and without it, as it was sent
+template <int MODE> static void s_rounded(void)
+{
+    world_init(1, 103 + MODE);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Long" }, { "Radio Scheme", "single" } }, { { "Rx Ser Link Mode", (MODE) ? "mavlink" : "transp." }, { "Rx Mav Round", "auto" } });
+    std::vector<uint8_t> down;
+    for (int n = 0; down.size() < 200000; n++) { // ATTITUDE, LOCAL_POSITION_NED and PARAM_VALUE, whose floats all move
+        tBytes p(4);
+        float f[6] = { 0.1f * sinf(n * 0.01f), 0.2f * cosf(n * 0.013f), n * 0.0001f, sinf(n * 0.02f), cosf(n * 0.02f), 12.3f + sinf(n * 0.03f) };
+        for (float& x : f) x += telemetry_rnd(10000) * 1e-6f; // noise
+        p[0] = n; p[1] = n >> 8;
+        p.insert(p.end(), (uint8_t*)f, (uint8_t*)(f + 6));
+        if (n % 20 == 19) { p.resize(25); mavlink_frame(down, true, n, 1, 22, p, 220); } else mavlink_frame(down, true, n, 1, (n & 1) ? 32 : 30, p, (n & 1) ? 185 : 39);
+    }
+    for (int full = 0; full < 2; full++) {
+        tFeed fc = { 1, 1, 115200, (full) ? 8500u : 500u, 100 };
+        fc.own = down;
+        size_t from = W.node[0].out.size();
+        feeds = { &fc };
+        run_ms(15000);
+        fc.LastWhole();
+        run_ms(4000);
+        feeds.clear();
+        tBytes got;
+        for (size_t i = from; i < W.node[0].out.size(); i++) got.push_back(W.node[0].out[i].c);
+        std::vector<tBytes> a = messages(down), b = messages(got);
+        int same = 0, rounded = 0, wrong = 0, left_out = 0; // the MAVLink modes leave out one that a newer one follows
+        size_t len = 0, other = 0;
+        for (size_t i = 0; i < b.size(); i++) {
+            if (b[i][5] != 1) { other += b[i].size(); b.erase(b.begin() + i--); continue; } // the radio's own
+            len += b[i].size();
+            while (i < a.size() && a[i][4] != b[i][4]) { a.erase(a.begin() + i); left_out++; }
+            if (i >= a.size()) { wrong++; break; }
+            if (a[i] == b[i]) { same++; continue; }
+            uint16_t crc = 0xFFFF;
+            for (size_t k = 1; k + 2 < b[i].size(); k++) crc = crc16(crc, b[i][k]);
+            crc = crc16(crc, (b[i][7] == 32) ? 185 : 39);
+            bool ok = b[i].size() == a[i].size() && (b[i][7] == 30 || b[i][7] == 32) && b[i][b[i].size() - 2] == (uint8_t)crc && b[i].back() == crc >> 8;
+            int first = (b[i][7] == 32) ? 26 : 14; // behind the position, which stays
+            for (size_t k = 0; ok && k + 2 < b[i].size(); k += 1) if (a[i][k] != b[i][k] && (int)k < first) ok = false;
+            for (size_t k = first; ok && k + 4 < b[i].size(); k += 4) {
+                float x, y;
+                memcpy(&x, &a[i][k], 4); memcpy(&y, &b[i][k], 4);
+                if (fabsf(x - y) > fabsf(x) * 0.000125f) ok = false;
+            }
+            if (ok) rounded++; else wrong++;
+        }
+        printf("       %d messages as they were sent, %d rounded, %d wrong, %d left out\n", same, rounded, wrong, left_out);
+        check(len + other == got.size() && len > ((full) ? 115000 : 7000) && !wrong && left_out <= ((MODE) ? (int)b.size() / 10 : 0), (full) ? "whole with the link full" : "whole with the link at ease");
+        check((full) ? rounded > (int)b.size() / 2 : !rounded, (full) ? "most of them rounded" : "none is rounded");
+    }
+}
+
+
 // so do the messages of the MAVLink and MSP modes
 template <int MODE> static void s_messages(void)
 {
@@ -2819,7 +2873,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
     { "lr1121", s_lr1121<0> }, { "lr1121_bonded", s_lr1121<1> }, { "dual_band", s_dual_band }, { "dual_band_single", s_dual_band_single }, { "back_soon", s_back_soon<0> }, { "back_soon_bonded", s_back_soon<1> }, { "back_told", s_back_told }, { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
-    { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
+    { "rounded0", s_rounded<0> }, { "rounded1", s_rounded<1> }, { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> }, { "receivers_set", s_receivers_set },

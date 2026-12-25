@@ -6,9 +6,9 @@
 // Compression, 1st half: which byte comes next
 //*******************************************************
 // Telemetry says the same things again and again: a message is much like the last one of its kind. So for every kind the
-// last payload is kept, and each of its places has a guess, the byte that was there, and a history, whether it was right
+// last payload is kept, and each of its places has a guess, the byte that was there, and a state, whether it was right
 // the last times. The header and the checksum follow from what came before, too. Of a message are left the bytes
-// that did change.
+// that did change, and they do as they did before: of each place the size of the last change is kept, and which way it went.
 // The messages of MAVLink 1 and 2 and of MSP are found in the stream as it goes by. What is none of them is guessed from
 // the two bytes before. The guess may be anything, the data is not changed by it: a wrong one costs a byte.
 // Both ends run the same model over the same bytes, so it must depend on nothing else.
@@ -73,6 +73,9 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
     {
         memset(this, 0, sizeof(*this));
         for (uint16_t i = 0; i < sizeof(chance) / sizeof(chance[0]); i++) chance[i] = 32768;
+        for (uint8_t i = 0; i < 32; i++) for (uint8_t n = 0; n < 8; n++) size_chance[i][n] = 32768;
+        for (uint16_t i = 0; i < sizeof(way_chance) / sizeof(way_chance[0]); i++) way_chance[i] = 32768;
+        for (uint16_t i = 0; i < sizeof(next_chance) / sizeof(next_chance[0]); i++) next_chance[i] = 32768;
         field = FIELD_LOOSE;
         last_kind = MODEL_NONE;
         prepare();
@@ -82,6 +85,19 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
     uint8_t Guess2(void) const { return guess2; } // another one where the first is wrong, the same one when there is none
     uint16_t* Chance(void) { return &chance[context]; }
     uint16_t* Chance2(void) { return &chance[256 + FIELD_NUM * 4]; }
+
+    // a payload's byte that changed: the size of the change, which way, and the bit below its top one
+    bool HasChange(void) const { return place < PLACES; }
+    uint16_t* ChanceSize(void) { return &size_chance[(state[place] >> 5) * 4 + (pos & 3)][0]; }
+    uint16_t* ChanceWay(void) { return &way_chance[(state[place] >> 4) * 4 + (pos & 3)]; }
+    uint16_t* ChanceNext(uint8_t s) { return &next_chance[(s - 1) * 4 + (pos & 3)]; }
+
+    static uint8_t Size(uint8_t d) // its bits: 8 is -128 only
+    {
+        uint8_t n = 0;
+        for (uint8_t a = (d & 0x80) ? -d : d; a; a >>= 1) n++;
+        return n;
+    }
 
     // how sure the guess was grows or falls with every one
     static void Learn(uint16_t* const c, bool right)
@@ -130,7 +146,7 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
     }
 
   private:
-    enum { UNIT = 8 }; // MUST be even, two places share a byte of history
+    enum { UNIT = 8 }; // places are given out in these
 
     typedef struct {
         uint16_t id;
@@ -222,7 +238,7 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
             e->at = at;
             if (room < need) places(e, need);
             memset(&last[e->at], 0, e->room * UNIT);
-            memset(&history[e->at / 2], 0, e->room * UNIT / 2);
+            memset(&state[e->at], 0, e->room * UNIT);
         } else {
             e = &kinds[k];
             if (e->room < need) {
@@ -231,7 +247,7 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
                 places(e, need);
                 for (uint16_t i = 0; i < e->room * UNIT; i++) { // what it had, and nothing yet beyond
                     last[e->at + i] = (i < had) ? last[from + i] : 0;
-                    if (!(i & 1)) history[(e->at + i) / 2] = (i < had) ? history[(from + i) / 2] : 0;
+                    state[e->at + i] = (i < had) ? state[from + i] : 0;
                 }
             }
         }
@@ -278,9 +294,14 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
     {
         if (place >= PLACES) return;
         bool same = (c == last[place]);
-        uint8_t shift = (place & 1) * 4;
-        uint8_t h = ((past(place) << 1) | same) & 0x0F;
-        history[place / 2] = (history[place / 2] & (0xF0 >> shift)) | (h << shift);
+        uint8_t s = state[place];
+        uint8_t how = s & 0xF0;
+        if (!same) {
+            uint8_t d = c - last[place];
+            uint8_t n = Size(d);
+            how = ((n < 8) ? n : 7) << 5 | ((d & 0x80) >> 3);
+        }
+        state[place] = how | (((s << 1) | same) & 0x0F);
         last[place] = c;
         changed2 = changed;
         changed = !same;
@@ -416,10 +437,13 @@ template <uint16_t PLACES, uint8_t KINDS> class tStreamModel
         return t ^ (uint8_t)check;
     }
 
-    uint8_t past(uint16_t place) const { return (history[place / 2] >> ((place & 1) * 4)) & 0x0F; }
+    uint8_t past(uint16_t place) const { return state[place] & 0x0F; }
 
     uint8_t last[PLACES];
-    uint8_t history[PLACES / 2]; // of a place the last four times, 1: the guess was right
+    uint8_t state[PLACES]; // of a place: the last four times, 1: the guess was right, and above how it changed last
+    uint16_t size_chance[32][8];
+    uint16_t way_chance[64];
+    uint16_t next_chance[32];
     uint8_t loose[MODEL_LOOSE_SIZE]; // by the two bytes before
     tKind kinds[KINDS];
     uint16_t chance[256 + FIELD_NUM * 4 + 1];

@@ -252,7 +252,7 @@ typedef struct
     uint8_t SerialBaudrate2 : 4;
     uint8_t Test : 4;
     uint8_t Slot : 4;
-    uint8_t spare1 : 4;
+    uint8_t MavRound : 4;
 }) tCmdFrameRxParameters; // 7 bytes
 
 

@@ -5,7 +5,7 @@ import { optionArg, type Param } from './cli-parse';
 import type { TxSession } from './tx';
 
 // what is each one's own stays: its antennas, its MAVLink system ID, its reply slot
-export const COPIED = ['Rx Power', 'Rx Ser Port', 'Rx Ser Baudrate', 'Rx Ser Link Mode', 'Rx Snd RadioStat', 'Rx Mav Coalesce'];
+export const COPIED = ['Rx Power', 'Rx Ser Port', 'Rx Ser Baudrate', 'Rx Ser Link Mode', 'Rx Snd RadioStat', 'Rx Mav Coalesce', 'Rx Mav Round'];
 
 export interface CopyResult {
   slot: number;

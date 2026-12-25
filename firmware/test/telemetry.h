@@ -63,7 +63,7 @@ static void msp_frame(tBytes& s, bool v2, uint16_t id, const tBytes& payload)
     s.push_back(ck);
 }
 
-static tBytes telemetry(int kind, size_t size) // 0: MAVLink 2, 1: MAVLink 1, 2: MSP v1, 3: MSP v2, 4: all of them
+[[maybe_unused]] static tBytes telemetry(int kind, size_t size) // 0: MAVLink 2, 1: MAVLink 1, 2: MSP v1, 3: MSP v2, 4: all of them
 {
     // HEARTBEAT, ATTITUDE, GPS_RAW_INT, STATUSTEXT, GLOBAL_POSITION_INT, SERVO_OUTPUT_RAW, VFR_HUD, SYS_STATUS,
     // FILE_TRANSFER_PROTOCOL, PARAM_VALUE
@@ -84,7 +84,7 @@ static tBytes telemetry(int kind, size_t size) // 0: MAVLink 2, 1: MAVLink 1, 2:
 }
 
 
-static tBytes from_ground(bool is_msp, size_t size)
+[[maybe_unused]] static tBytes from_ground(bool is_msp, size_t size)
 {
     // HEARTBEAT, MANUAL_CONTROL, REQUEST_DATA_STREAM, TIMESYNC, SYSTEM_TIME, COMMAND_LONG, PARAM_REQUEST_READ, MISSION_ITEM_INT
     struct { uint32_t id; int len; uint8_t extra; tBytes p; } m[8] = {
@@ -110,7 +110,7 @@ static tBytes from_ground(bool is_msp, size_t size)
 
 
 // the messages in it; what is none is skipped
-static std::vector<tBytes> messages(const tBytes& s)
+[[maybe_unused]] static std::vector<tBytes> messages(const tBytes& s)
 {
     std::vector<tBytes> all;
     for (size_t at = 0; at + 8 < s.size(); ) {

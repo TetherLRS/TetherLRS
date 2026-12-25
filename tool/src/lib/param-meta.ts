@@ -92,6 +92,10 @@ const META: Record<string, ParamMeta> = {
     label: 'Freshest telemetry',
     help: 'MAVLink modes. Auto drops nothing while the link keeps up; when it falls behind, an older copy of attitude, position and other state messages still waiting gives way to the newer one, and GCS link statistics count it as lost. Parameters, missions and messages are never dropped. Off delivers every message, however late.',
   },
+  'Rx Mav Round': {
+    label: 'Rounded telemetry',
+    help: 'Auto: while the link is full, attitude, speeds and vibration in MAVLink go with fewer digits, exact to 0.01 % of their value, and about a third more telemetry gets through. Positions, altitudes, parameters, missions and commands are never touched. Off sends every digit, always.',
+  },
 };
 
 export function paramMeta(name: string): ParamMeta {
