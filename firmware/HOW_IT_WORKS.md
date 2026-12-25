@@ -302,7 +302,8 @@ the mode that reaches furthest and the fastest one that worked take turns, by th
 and three seconds at least. An end that knows no fastest one, or whose chip has not the mode that reaches furthest, waits that
 turn out at the meeting point, or the two would not be in step. A receiver takes them also
 while it hears the Tx, as long as the Tx says that it hears nothing: beside another transmitter its answers may get through
-in one of these modes and never in the other.
+in one of these modes and never in the other. But either end leaves by the clock only after three cycles without a frame
+of the other one: that one may have the link by then, and stay.
 
 ## Beside others
 

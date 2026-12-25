@@ -13,7 +13,8 @@
 //   - one that hears nothing in the mode it was in goes to the meeting point, before the link counts as lost
 //   - without a link the meeting point, the mode that reaches farthest and the fastest one the link had take turns, by the
 //     link's clock too: where others send, long frames may not get through at all while short ones do. A receiver that the
-//     Tx does not hear has no link either, however well it hears the Tx
+//     Tx does not hear has no link either, however well it hears the Tx. But an end leaves by the clock only once it hears
+//     nothing: the other one may have the link already and stay, and this one not know it yet
 #ifndef LINK_MOVE_H
 #define LINK_MOVE_H
 #pragma once
@@ -23,6 +24,7 @@
 #define LINK_MOVE_SOON_MS        1000 // and so long after a change it goes back too, silent for
 #define LINK_MOVE_BACK_MS        50
 #define LINK_MOVE_STAY_MS        250 // there it waits for the other end so long at least
+#define LINK_MOVE_GONE_CYCLES    3 // without a link: so many without a frame, and the other end is elsewhere
 #define LINK_MOVE_SILENT_MS      200 // to the meeting point after this
 #define LINK_MOVE_SILENT_CYCLES  5 // and so many cycles, for either
 #define LINK_MOVE_MS             8 // for the radio to change: out of standby an SX126x waits 4 ms for its TCXO
@@ -32,7 +34,7 @@
 class tLinkMove
 {
   public:
-    void Init(void) { go = failed = false; fast_mode = MODE_AUTO; Rest(); }
+    void Init(void) { go = failed = false; fast_mode = MODE_AUTO; unheard = LINK_MOVE_GONE_CYCLES; Rest(); }
 
     // from that cycle on, as the Tx says
     void Plan(uint8_t _mode, uint8_t _band, uint32_t cycle)
@@ -55,7 +57,12 @@ class tLinkMove
         soon_ms -= (soon_ms > Config.frame_rate_ms) ? Config.frame_rate_ms : soon_ms;
         stay_ms -= (stay_ms > Config.frame_rate_ms) ? Config.frame_rate_ms : stay_ms;
         if (!Config.ModeAuto || bind.IsInBind()) { Init(); return; }
-        if (!linked) { Rest(); TakeTurns(turns); return; }
+        if (heard) unheard = 0; else if (unheard < LINK_MOVE_GONE_CYCLES) unheard++;
+        if (!linked) {
+            Rest();
+            if (unheard >= LINK_MOVE_GONE_CYCLES) TakeTurns(turns);
+            return;
+        }
 
         if (heard) {
             silent_ms = 0;
@@ -147,6 +154,7 @@ class tLinkMove
         go_band = _band;
     }
 
+    uint8_t unheard; // cycles without a frame of the other end
     uint8_t tries; // cycles left to hear something in the new mode
     uint8_t from_mode, from_band; // and else back there
     uint16_t soon_ms; // left of it
