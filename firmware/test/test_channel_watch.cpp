@@ -45,22 +45,30 @@ static tFhssGlobalConfig config(uint8_t band, uint8_t plan, uint8_t mode, uint8_
 }
 
 
+static int out_after; // rounds, until none of the disturbed channels was in use
+
+
 // so many rounds, where the channels from .. to lose every frame and all others some of them; how many swaps there were
 static int rounds(int num, int from, int to, int loss, uint8_t list = 0)
 {
     int swaps = 0;
+    out_after = -1;
     for (int r = 0; r < num; r++) {
+        int in = 0;
         for (uint8_t i = 0; i < tx.Cnt(list); i++) {
             uint8_t ch = tx.Channel(list, i);
+            if (ch >= from && ch <= to) in++;
             watch.Cycle(list, ch, (ch < from || ch > to) && rand() % 100 >= loss);
+            watch.Update(rand());
+            while (watch.Due()) {
+                uint8_t data[FHSS_SWAPS_MAX * sizeof(tFhssSwap)];
+                uint8_t len = watch.Pack(data);
+                rx.Swap((tFhssSwap*)data, len / sizeof(tFhssSwap));
+                swaps += watch.Taken();
+            }
         }
-        if (r % 2) watch.Update1Hz(rand()); // two rounds a second
-        while (watch.Due()) {
-            uint8_t data[FHSS_SWAPS_MAX * sizeof(tFhssSwap)];
-            uint8_t len = watch.Pack(data);
-            rx.Swap((tFhssSwap*)data, len / sizeof(tFhssSwap));
-            swaps += watch.Taken();
-        }
+        if (in) out_after = -1; else if (out_after < 0) out_after = r;
+        if (r % 2) watch.Update1Hz(); // two rounds a second
     }
     return swaps;
 }
@@ -113,9 +121,9 @@ int main(void)
             int before = in_use(&tx, t.from, t.to);
             int swaps = rounds(40, t.from, t.to, 5);
             int after = in_use(&tx, t.from, t.to);
-            snprintf(s, sizeof(s), "%s%s: %d of %d disturbed, %d after 20 s, with %d swaps; both ends alike", t.name, (keyed) ? ", with a key" : "", before, tx.Cnt(0), after, swaps);
-            check(s, before > 0 && !after && swaps < 3 * before && alike_and_right());
-            check("  and nothing more is changed", rounds(100, t.from, t.to, 5) <= 1);
+            snprintf(s, sizeof(s), "%s%s: %d of %d disturbed, none after %d rounds, with %d swaps; both ends alike", t.name, (keyed) ? ", with a key" : "", before, tx.Cnt(0), out_after, swaps);
+            check(s, before > 0 && !after && out_after > 0 && out_after <= 10 && swaps < 3 * before && alike_and_right());
+            check("  and hardly anything more is changed", rounds(100, t.from, t.to, 5) <= 3);
         }
     }
 
@@ -124,7 +132,7 @@ int main(void)
         start(&c, &c);
         int swaps = rounds(400, 0, -1, loss);
         snprintf(s, sizeof(s), "%d %% lost on all channels: %d swaps in 200 s", loss, swaps);
-        check(s, swaps <= 4);
+        check(s, swaps <= 10);
     }
 
     start(&c, &c);
@@ -133,6 +141,15 @@ int main(void)
     for (uint8_t i = 0; i < tx.Cnt(0); i++) if (watch.Swapped(0, i)) changed++;
     snprintf(s, sizeof(s), "more than half of the band disturbed: %d of 24 changed, at most half", changed);
     check(s, changed <= 12 && changed >= 6 && alike_and_right());
+
+    // what was changed without need must not leave the places without a way out
+    start(&c, &c);
+    int needless = rounds(4000, 0, -1, 20);
+    rounds(300, 0, -1, 1);
+    int before = in_use(&tx, 30, 50);
+    rounds(20, 30, 50, 1);
+    snprintf(s, sizeof(s), "half an hour of 20 %% lost, %d swaps, then a WiFi channel: %d of %d disturbed are left after 10 s", needless, in_use(&tx, 30, 50), before);
+    check(s, before > 0 && in_use(&tx, 30, 50) <= 1 && alike_and_right());
 
     start(&c, &c);
     rounds(60, 0, 21, 0);

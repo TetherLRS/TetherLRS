@@ -209,9 +209,10 @@ void spare_do(void)
 {
     if (!spare_cnt || --spare_cnt) return;
 
+    channel_watch.Update(micros16());
     if (channel_watch_due) {
         channel_watch_due = false;
-        channel_watch.Update1Hz(micros16());
+        channel_watch.Update1Hz();
     }
 
     cli.Do();

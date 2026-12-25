@@ -233,8 +233,10 @@ cannot know where the next frame goes, not even after listening for hours. In th
 third of the round, so that it rests as long as the rules want.
 
 Channels that somebody else is on are given up for others (`tx/channel_watch.h`). Each answer says whether the Tx's frame
-of that cycle arrived, so the ground radio knows for every channel how much gets lost, both ways. One that loses more than
-half of its frames while others are good gets a spare channel in its place, as far as possible from the bad ones. The
+of that cycle arrived, so the ground radio knows for every channel how much gets lost, both ways. It weighs a channel's
+last eight rounds, together with those of the channels close by, as a WiFi or a video link covers many at once, against
+what all the others lose in the same time: two rounds, about a second, are enough where all of it is lost. The channel gets
+a spare one in its place, as far as possible from the bad ones, and may come back when it has rested for two minutes. The
 receivers are told with a command, and the ground radio changes when they have acked it. No step of this has to be exact:
 where the two ends differ for a while the channel was bad anyway, and at most half of the places ever change, so two ends
 that know nothing of each other still meet. A signal that is weak loses frames on all channels, and nothing changes. There

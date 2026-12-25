@@ -871,9 +871,9 @@ template <int SCHEME, int WHERE> static void s_disturbed(void)
     run_ms(3000);
     int lq0 = lq_worst(5), in = channels_in(0, mhz1, mhz2);
     W.jammer = { { (WHERE) ? 1 : -1, mhz1 - 0.4, mhz2 + 0.4, -65, 1000 * MS, 1000 * MS } };
-    int lq1 = lq_worst(4);
     int ms = run_until_true(40000, [&] { return !channels_in(0, mhz1, mhz2) && channels_alike(); });
-    check_ms(ms, 40000, "none of the disturbed channels is in use any more");
+    check_ms(ms, 4000, "none of the disturbed channels is in use any more");
+    int lq1 = lq_worst(1);
     run_ms(2000);
     int lq2 = lq_worst(10);
     printf("       LQ at least %d, with %d of %d channels disturbed %d, then %d; %d places changed\n", lq0, in, get(0, "channels"), lq1, lq2, get(0, "swapped"));
@@ -908,7 +908,7 @@ static void s_disturbed2(void) // beside one of two receivers
     W.jammer = { { 2, 2439.6, 2462.4, -65, 1000 * MS, 1000 * MS } };
     int in = channels_in(0, 2440, 2462);
     int ms = run_until_true(60000, [&] { return !channels_in(0, 2440, 2462) && !channels_in(1, 2440, 2462) && !channels_in(2, 2440, 2462) && channels_alike(); });
-    check_ms(ms, 60000, "none of the disturbed channels is in use any more");
+    check_ms(ms, 4000, "none of the disturbed channels is in use any more");
     run_ms(3000);
     int lq = 100;
     for (int s = 0; s < 10; s++) { run_ms(1000); lq = std::min(lq, std::min(get(0, "slot_lq", 0), std::min(get(0, "slot_lq", 1), get(2, "lq")))); }
