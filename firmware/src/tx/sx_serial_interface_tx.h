@@ -34,7 +34,7 @@ class tTxSxSerial : public tSerialBase
 
     // for data that came compressed, it can wait: it goes to the port also when there is no link any more, but a message has to
     // go through the parser, and the port take it whole
-    void put_unpacked(uint8_t* const buf, uint16_t len);
+    void put_unpacked(uint8_t slot, uint8_t* const buf, uint16_t len);
     uint16_t unpacked_room(void);
 
   private:
@@ -81,9 +81,9 @@ void tTxSxSerial::putbuf_from(uint8_t slot, uint8_t* const buf, uint16_t len)
 }
 
 
-void tTxSxSerial::put_unpacked(uint8_t* const buf, uint16_t len)
+void tTxSxSerial::put_unpacked(uint8_t slot, uint8_t* const buf, uint16_t len)
 {
-    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) ser->putmsg(buf, len); else putbuf(buf, len);
+    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) ser->putmsg(buf, len); else putbuf_from(slot, buf, len);
 }
 
 

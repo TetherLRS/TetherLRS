@@ -29,7 +29,7 @@ tStreamLink stream;
 void tx_output(uint8_t slot, uint8_t* const data, uint8_t len, bool packed)
 {
     if (packed) {
-        stream.Put(data, len);
+        stream.Put(slot, data, len);
     } else {
         sx_serial.putbuf_from(slot, data, len);
         stats.bytes_received.Add(len);

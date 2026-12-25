@@ -123,7 +123,7 @@ A frame with no data has no number and is not sent again.
 
 ## Compression
 
-With one receiver, and data both ways allowed, what goes over the air is compressed in every serial mode. Of real
+With data both ways allowed, what goes over the air is compressed in every serial mode. Of real
 telemetry 35 to 41 % is left, of what a ground station sends 5 to 11 %; data that has nothing to guess, such as encrypted
 or already compressed data, stays as long as it was.
 
@@ -140,15 +140,20 @@ boards without the 8 kB of RAM it takes work with the others. The coder runs in 
 time (`common/stream_link.h`): an ESP32-C3 needs about 2 us per byte, 5 % of its time for a full port at 230400. It keeps
 only two cycles' data ahead, since what waits before it can still be replaced by a newer message.
 
+With several receivers only what comes from them is compressed, each one's in a stream of its own. What goes to them is one
+payload for all, given up when one of them does not get it, and a stream may miss none. As there is no stream to them that
+could ask for theirs, the Tx asks a receiver with a command (`FRAME_CMD_START_STREAM`) when it has told that it compresses,
+and again when its stream makes no sense. A Tx needs 5 kB more for each, so one with an STM32G431 or an STM32F103 does not.
+
 The two directions have tables of their own: what a vehicle sends has more kinds of messages, and longer ones, than what it
 is sent.
 
 In the MAVLink and MSP modes the messages go in their usual form when the stream is compressed, which leaves less of them
-than of the short form of MAVLink, mavlinkX; that one stays for several receivers and for boards that do not compress
+than of the short form of MAVLink, mavlinkX; that one stays for what goes to several receivers and for boards that do not compress
 (`common/link_messages.h`). The autopilot's flow control counts with what the link has carried lately, not with its bytes.
 
-`test/test_stream_coder.cpp` has the coder on telemetry, on noise and on broken frames, the simulation's `compressed` and
-`messages...` the whole of it.
+`test/test_stream_coder.cpp` has the coder on telemetry, on noise and on broken frames, the simulation's
+`compressed`, `compressed_of` and `messages...` the whole of it.
 
 ## Keys
 

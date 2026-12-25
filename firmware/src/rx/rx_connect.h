@@ -96,7 +96,7 @@ void link_init(void)
     rx_silent = false;
     tx_hold = rx_hold = false;
     port_hold.Init();
-    stream.Init(rx_port_read, rx_port_write, rx_port_room);
+    stream.Init(rx_port_read, rx_port_unpacked, rx_port_room);
     rx_keys = RX_KEYS_UNPROVEN;
     bond.Init(rx_output);
     cycle_clear();

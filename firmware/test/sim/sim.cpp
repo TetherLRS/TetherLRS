@@ -1641,7 +1641,22 @@ template <int SLOW> static void s_slow_port(void)
 }
 
 
-// telemetry gets compressed: more than twice what the link carries of anything else goes through, whole
+static void s_slow_port_of2(void) // the same at the ground radio, which two receivers fill
+{
+    world_init(2, 106);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Turbo+" }, { "Rx Count", "2" }, { "Tx Ser Baudrate", "57600" } }, { { "Rx Ser Baudrate", "230400" } });
+    tFeed feed[2] = { { 1, 1, 230400, 1500, 1500 }, { 2, 2, 230400, 1500, 1500 } };
+    tTake first(0, &feed[0]), second(0, &feed[1]);
+    feeds = { &feed[0], &feed[1] };
+    run_ms(20000);
+    feed[0].bytes_per_s = feed[1].bytes_per_s = 0;
+    run_ms(3000);
+    feeds.clear();
+    first.Whole("from the first");
+    second.Whole("from the second");
+}
+
+
 template <int BAUD> static void s_fast_port(void) // more than a port at 230400 can take: telemetry, compressed
 {
     char baud[8];
@@ -1664,6 +1679,7 @@ template <int BAUD> static void s_fast_port(void) // more than a port at 230400 
 }
 
 
+// telemetry gets compressed: more than twice what the link carries of anything else goes through, whole
 template <int BONDED> static void s_compressed(void)
 {
     world_init(1, 101 + BONDED);
@@ -1748,7 +1764,7 @@ template <int BONDED> static void s_compressed(void)
 }
 
 
-// so do the messages of the MAVLink and MSP modes, but where several receivers send
+// so do the messages of the MAVLink and MSP modes
 template <int MODE> static void s_messages(void)
 {
     const char* modes[] = { "transparent", "mavlink", "mavlinkX", "mspX" };
@@ -1799,6 +1815,60 @@ template <int MODE> static void s_messages_of2(void)
     at_fc2.Most("from ground to the second", 100);
     of_fc1.Most("to ground from the first", 100);
     of_fc2.Most("to ground from the second", 100);
+}
+
+
+// what each of several receivers sends is compressed too: about twice what its answers carry of anything else
+template <int NUM> static void s_compressed_of(void)
+{
+    static const char* const names[] = { "", "1", "2", "3", "4" };
+    world_init(NUM, 118 + NUM);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", names[NUM] } }, { { "Rx Ser Link Mode", "mavlink" } });
+    int room = get(1, "data_max") * 1000 / get(0, "cycle_ms");
+    std::vector<uint8_t> own[NUM + 1];
+    own[0] = from_ground(false, 50000);
+    for (int n = 1; n <= NUM; n++) own[n] = telemetry(0, 200000);
+
+    auto send = [&](float times, int ms, const char* what, int percent = 100) {
+        std::vector<tFeed> f;
+        for (int n = 0; n <= NUM; n++) {
+            f.push_back({ n, (uint8_t)n, 115200, (uint32_t)((n) ? room * times : 200), 60 });
+            f[n].own = own[n];
+        }
+        std::vector<tTakeMessages> at;
+        for (int n = 1; n <= NUM; n++) { at.push_back(tTakeMessages(n, &f[0])); at.push_back(tTakeMessages(0, &f[n])); }
+        for (auto& k : f) feeds.push_back(&k);
+        run_ms(ms);
+        for (auto& k : f) k.LastWhole();
+        run_ms(2000);
+        feeds.clear();
+        for (size_t i = 0; i < at.size(); i++) {
+            char s[100];
+            snprintf(s, sizeof(s), "%s, receiver %d %s", what, (int)i / 2 + 1, (i & 1) ? "to ground" : "from ground");
+            at[i].Most(s, percent);
+        }
+    };
+
+    printf("       the answers of one receiver have room for %d bytes/s\n", room);
+    float most = (NUM > 2) ? 1.8f : 2.2f; // the shorter the frames, the more of each the coder's ends take
+    const char* most_text = (NUM > 2) ? "1.8 times as much" : "2.2 times as much";
+    send(most, 20000, most_text);
+    set_loss(0.2f);
+    send(1.2f, 20000, "one of 5 frames lost, 1.2 times as much");
+    set_loss(0);
+    for (int n = NUM; n >= 0; n -= NUM) {
+        power_off(n);
+        run_ms((n) ? 4000 : 300);
+        power_on(n);
+        check_ms(run_until_true(20000, all_up), 20000, (n) ? "a receiver was off, all are back" : "the ground radio was off, all are back");
+        run_ms(1000);
+        send(most, 5000, most_text);
+    }
+    int asked = get(0, "stream_asked");
+    get(0, "stream_spoil");
+    send(most, 5000, "a spoiled payload, most of it", 70);
+    send(most, 5000, "after that");
+    check(get(0, "stream_asked") == asked + 1, "the ground radio asked once");
 }
 
 
@@ -2373,7 +2443,7 @@ static void s_display(void)
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
-    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> },
+    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
     { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },

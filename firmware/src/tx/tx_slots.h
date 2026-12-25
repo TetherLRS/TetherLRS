@@ -79,6 +79,14 @@ bool connected(void) // to at least one receiver
 }
 
 
+uint8_t slots_connected(void) // a bit each
+{
+    uint8_t bits = 0;
+    for (uint8_t s = 0; s < Config.RxCount; s++) if (slot_connected(s)) bits |= 1 << s;
+    return bits;
+}
+
+
 // whether the receivers that are connected have the key this radio has: the same phrase is enough to link, but not with Privacy
 bool key_shared(void)
 {

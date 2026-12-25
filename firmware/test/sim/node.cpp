@@ -797,7 +797,7 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "power")) return radios_power_dbm();
     if (!strcmp(what, "starts")) return event_store.starts;
     if (!strcmp(what, "stream_asked")) return stream.asked_num;
-    if (!strcmp(what, "stream_spoil")) { uint8_t b[24]; for (auto& c : b) c = H->random(H); stream.Put(b, sizeof(b)); return 1; }
+    if (!strcmp(what, "stream_spoil")) { uint8_t b[24]; for (auto& c : b) c = H->random(H); stream.Put(0, b, sizeof(b)); return 1; }
     if (!strcmp(what, "slot_running")) return H->slot_running;
     if (!strcmp(what, "stands_still")) { H->now += i * 1000000LL; return 1; } // for so many ms
     if (!strcmp(what, "radio_well")) { chip[i].dead = false; return 1; } // at its next reset

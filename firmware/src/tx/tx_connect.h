@@ -341,7 +341,7 @@ void link_cycle(void)
     lq_serial_counted = 0;
 
     if (serial_data_old()) sx_serial.discard();
-    stream.Cycle(connected() && !bind.IsInBind(), tx_stream_wanted(), tx_link_data_max(), Config.frame_rate_ms);
+    stream.Cycle((bind.IsInBind()) ? 0 : slots_connected(), tx_stream_wanted(), tx_link_data_max(), Config.frame_rate_ms);
     stats.bytes_transmitted.Add(stream.Sent());
     stats.bytes_received.Add(stream.Received());
 

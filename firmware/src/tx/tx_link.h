@@ -50,11 +50,13 @@ bool link_one_way(void) { return (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNL
 //-------------------------------------------------------
 
 uint16_t tx_port_read(uint8_t* const data, uint16_t len_max) { return sx_serial.getbuf(data, len_max); }
-void tx_port_write(uint8_t* const data, uint16_t len) { sx_serial.put_unpacked(data, len); }
+void tx_port_write(uint8_t slot, uint8_t* const data, uint16_t len) { sx_serial.put_unpacked(slot, data, len); }
 uint16_t tx_port_room(void) { return sx_serial.unpacked_room(); }
 
+uint8_t tx_answer_data_max(void) { return share.Conf().cap - share.Conf().empty; }
+
 // the most a cycle carries to one end
-uint16_t tx_link_data_max(void) { return (share.Conf().cap - share.Conf().empty) * link_frames(); }
+uint16_t tx_link_data_max(void) { return tx_answer_data_max() * link_frames(); }
 
 uint8_t tx_read_payload(uint8_t* const payload, uint8_t len_max)
 {
@@ -98,6 +100,15 @@ void load_payload(bool lanes, bool one_way)
         tTxCmdFrameSetChannels* f = (tTxCmdFrameSetChannels*)sender.Data(LINK_LANE_A);
         f->cmd = FRAME_CMD_SET_CHANNELS;
         sender.LoadCmd(lanes, sizeof(tTxCmdFrameSetChannels) + channel_watch.Pack(f->swap), status_slot | LINK_HDR_TX_ALL);
+        acked_slots = 0;
+        return;
+    }
+
+    for (uint8_t s = 0; Config.RxCount > 1 && s < Config.RxCount; s++) {
+        if (!slot_connected(s) || !stream.StartDue(s)) continue;
+        sender.Data(LINK_LANE_A)[0] = FRAME_CMD_START_STREAM;
+        sender.LoadCmd(lanes, 1, s);
+        stream.Ask(s);
         acked_slots = 0;
         return;
     }
@@ -192,9 +203,9 @@ bool prepare_frame(uint8_t antenna)
 
     // what the answers may bring before the next frame would find no room there. Only transparent data is worth waiting for
     uint16_t answers_max = tx_link_data_max();
-    bool hold = (stream.Packed()) ? stream.Hold(answers_max) :
-                (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT &&
-                 port_hold.Update(sx_serial.tx_room(), answers_max, Config.frame_rate_ms));
+    bool hold = stream.Hold((Config.RxCount > 1) ? tx_answer_data_max() : answers_max);
+    if (!stream.Packed() && Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT &&
+        port_hold.Update(sx_serial.tx_room(), answers_max, Config.frame_rate_ms)) hold = true;
 
     bool ok = true;
     for (uint8_t lane = 0; lane < ((lanes) ? LINK_LANE_NUM : 1); lane++) {
@@ -312,7 +323,7 @@ void receive_frame(uint8_t slot, tFrame* const frame)
         stats.received_LQ_serial = rs->received_LQ_serial;
     }
 
-    if (Config.RxCount <= 1) stream.Heard(frame->rx.kind == FRAME_KIND_DATA && frame->data_len, frame->rx.packed);
+    stream.Heard(rx, frame->rx.kind == FRAME_KIND_DATA && frame->data_len, frame->rx.packed);
 
     bool is_cmd = (frame->rx.kind == FRAME_KIND_CMD);
     bool to_the_end = !is_cmd && (frame->rx.packed || Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT);

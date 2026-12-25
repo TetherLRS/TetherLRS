@@ -454,6 +454,15 @@ struct tFeed // a device that sends
             node_->in_free = at;
         }
     }
+
+    void LastWhole(void) // the end, but for the rest of the MAVLink message it is at
+    {
+        size_t end = 0;
+        while (end < sent.size()) end += 12 + own[end % own.size() + 1];
+        bytes_per_s = burst = end - sent.size();
+        Until(next + 1);
+        bytes_per_s = 0;
+    }
 };
 
 static std::vector<tFeed*> feeds;

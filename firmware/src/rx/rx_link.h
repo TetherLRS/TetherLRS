@@ -105,6 +105,9 @@ void rx_port_write(uint8_t* const data, uint16_t len)
 }
 
 
+void rx_port_unpacked(uint8_t slot, uint8_t* const data, uint16_t len) { rx_port_write(data, len); }
+
+
 uint16_t rx_port_room(void)
 {
     return (Setup.Rx.Test == RX_TEST_LOOPBACK) ? LOOP_FIFO_SIZE - 1 - loop_fifo.Available() : sx_serial.unpacked_room();
@@ -125,7 +128,7 @@ uint16_t rx_port_read(uint8_t* const data, uint16_t len_max)
 void rx_output(uint8_t* const data, uint8_t len, bool packed)
 {
     if (packed) {
-        stream.Put(data, len);
+        stream.Put(0, data, len);
     } else {
         rx_port_write(data, len);
         stats.bytes_received.Add(len);
@@ -135,7 +138,7 @@ void rx_output(uint8_t* const data, uint8_t len, bool packed)
 
 bool rx_stream_wanted(void)
 {
-    return Config.RxCount <= 1 && !rx_silent && Setup.Rx.Downlink != RX_DOWNLINK_OFF;
+    return !rx_silent && Setup.Rx.Downlink != RX_DOWNLINK_OFF;
 }
 
 
@@ -252,6 +255,9 @@ void receive_command(tFrame* const frame)
     case FRAME_CMD_UPDATE_RX:
         link_task = LINK_TASK_NONE; // no data frames come meanwhile to tell that the Tx has its answer
         rx_update.Put(data + 1, frame->data_len - 1);
+        break;
+    case FRAME_CMD_START_STREAM:
+        stream.Start();
         break;
     case FRAME_CMD_SET_LINK: { // the Tx only names what this receiver can run, and hears nothing if it does not go there
         tTxCmdFrameSetLink* f = (tTxCmdFrameSetLink*)data;
@@ -537,7 +543,7 @@ void receive_frame(tFrame* const frame, uint8_t lane)
     }
     sender.Answer(lane, sender.arq[lane].Has(ack));
 
-    stream.Heard(frame->tx.kind == FRAME_KIND_DATA && frame->data_len, frame->tx.packed);
+    stream.Heard(0, frame->tx.kind == FRAME_KIND_DATA && frame->data_len, frame->tx.packed);
 
     bool is_cmd = (frame->tx.kind == FRAME_KIND_CMD);
     bool to_the_end = !is_cmd && (frame->tx.packed || (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT && Config.RxCount <= 1 && !rx_silent));

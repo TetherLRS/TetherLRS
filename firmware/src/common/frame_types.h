@@ -230,6 +230,7 @@ typedef enum {
     FRAME_CMD_UPDATE_RX,                // tx -> rx, some of a new firmware for it
     FRAME_CMD_RX_UPDATE,                // rx -> tx, how far that is
     FRAME_CMD_SET_CHANNELS,             // tx -> rx, the link's clock, and the channels in the place of disturbed ones, all there are: tTxCmdFrameSetChannels
+    FRAME_CMD_START_STREAM,             // tx -> rx, several receivers: compress what goes down, from the start of a stream, see stream_link.h
 } FRAME_CMD_ENUM;
 
 
