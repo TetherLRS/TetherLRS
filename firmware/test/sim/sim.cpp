@@ -1158,6 +1158,85 @@ static std::string command(const char* text, int ms = 1000)
 }
 
 
+// a command and all of its answer, and not a moment more
+static std::string ask(const std::string& text, int quiet_ms = 20)
+{
+    tNode* node = &W.node[0];
+    size_t from = node->out.size();
+    put(0, text + "\r");
+    std::string s;
+    run_until_true(3000, [&] {
+        while (from < node->out.size()) s += node->out[from++].c;
+        return has(s, (text + ">").c_str()) && W.now - node->out.back().t > quiet_ms * MS;
+    });
+    return s;
+}
+
+
+static void s_receivers_set(void) // each one's own settings, one receiver right after the other: none is lost, none goes to another
+{
+    static const char* const bauds[] = { "57600", "230400", "460800" };
+    static const char* const modes[] = { "Fast", "Long" };
+    for (int m = 0; m < 2; m++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(3, 61 + m);
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", modes[m] }, { "Rx Count", "3" } });
+        if (m) set_loss(0.1);
+        std::string s;
+        auto select = [&](int slot) {
+            ask("setrx = " + std::to_string(slot));
+            int64_t t = W.now;
+            while (!has(s = ask("v"), "Rx: GENERIC") && W.now - t < 10000 * MS) {}
+        };
+        auto see_all = [&](const char* what) {
+            bool ok = true;
+            for (int slot = 2; slot >= 0; slot--) {
+                select(slot);
+                s = ask("pl rx", 300);
+                if (!has(s, (std::string("Rx Ser Baudrate = ") + bauds[slot]).c_str()) || !has(s, "Rx Ser Link Mode = mavlink [1]") || !has(s, "Rx Snd RadioStat = off") ||
+                    !has(s, ("Rx Slot = " + std::to_string(slot)).c_str())) { ok = false; printf("receiver %d:\n%s", slot, s.c_str()); }
+            }
+            check(ok, what);
+        };
+        run_ms(1100);
+        check(has(type(0, "+++", 1500), "OK"), modes[m]);
+        for (int slot = 0; slot < 3; slot++) {
+            select(slot);
+            for (auto& c : { std::string("p rx_ser_baudrate = ") + bauds[slot], std::string("p rx_ser_link_mode = mavlink"), std::string("p rx_snd_radiostat = off") }) {
+                s = ask(c);
+                if (!has(s, "  Rx S")) { printf("%s", s.c_str()); check(false, c.c_str()); }
+            }
+        }
+        see_all("each has its own, and the slot it had");
+        ask("pstore");
+        run_ms(1000);
+        check_ms(run_until_true(20000, all_up), 20000, "stored, and connected");
+        run_ms(3000);
+        type(0, "+++", 1500);
+        see_all("each has stored them");
+
+        // pasted, without waiting for an answer; with losses the first frame of a change is often not enough
+        if (m) set_loss(0.4);
+        bool right = true, soon = false;
+        for (int i = 0; i < 6; i++) {
+            int slot = i % 3, next = (i + 1) % 3;
+            const char* baud = (i < 3) ? "115200" : bauds[slot];
+            select(slot);
+            s = type(0, ("p rx_ser_baudrate = " + std::string(baud) + "\rp rx_ser_link_mode = " + ((i < 3) ? "mspx" : "mavlink") + "\rsetrx = " + std::to_string(next) + "\rv\r").c_str(), 1500);
+            if (has(s.substr(std::min(s.size(), s.find("setrx"))), "Rx: GENERIC")) soon = true;
+            select(slot);
+            s = ask("pl rx", 300);
+            if (!has(s, (std::string("Rx Ser Baudrate = ") + baud).c_str()) || !has(s, (i < 3) ? "Rx Ser Link Mode = mspX" : "Rx Ser Link Mode = mavlink [1]")) { right = false; printf("receiver %d:\n%s", slot, s.c_str()); }
+        }
+        check(!soon, "another one picked: it is not there before it answered");
+        check(right, "what was set right before still arrived");
+        if (m) set_loss(0.1);
+        see_all("and each has its own");
+        check(run_until_true(5000, all_up) >= 0, "all of them are connected");
+    }
+}
+
+
 static void s_commands(void) // the ground radio's command line
 {
     world_init(1, 88);
@@ -2620,7 +2699,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
-    { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },
+    { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> }, { "receivers_set", s_receivers_set },
     { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "silent_back", s_silent_back }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "old_keys", s_old_keys }, { "old_one_way", s_old_one_way }, { "old_session", s_old_session }, { "short_commands", s_short_commands }, { "held_back", s_held_back }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };
 

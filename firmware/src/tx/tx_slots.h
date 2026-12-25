@@ -50,6 +50,7 @@ typedef struct {
 
 tRxSlot rxslot[RX_SLOT_NUM];
 uint8_t rx_selected; // the slot the parameters, the setup data and the stats are of
+uint8_t rx_wanted; // the one asked for: selected once what the last one is still to get has arrived
 
 
 void slot_init(uint8_t slot)
@@ -112,7 +113,7 @@ void receivers_can(uint16_t* const bands, uint16_t* const modes, uint16_t* const
 
 bool connected_and_rx_setup_available(void)
 {
-    return (slot_connected(rx_selected) && SetupMetaData.rx_available);
+    return (rx_wanted == rx_selected && slot_connected(rx_selected) && SetupMetaData.rx_available);
 }
 
 

@@ -279,6 +279,7 @@ void tTxCli::Do(void)
         if (!LineTake(c)) continue;
         command();
         LineClear();
+        return; // what it asks for is done before the next line
     }
 }
 
@@ -370,7 +371,7 @@ void tTxCli::version(void)
     puts("  Rx: ");
     if (!connected()) {
         putsn("receiver not connected");
-    } else if (!SetupMetaData.rx_available) { // while a link task goes on
+    } else if (!connected_and_rx_setup_available()) { // while a link task goes on, or another receiver was picked
         putsn("- (unexpected error)");
     } else {
         char s[32];

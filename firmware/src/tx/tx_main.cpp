@@ -367,7 +367,7 @@ RESTARTCONTROLLER
     radios_check();
     radios_start();
     bind.Init();
-    rx_selected = 0;
+    rx_selected = rx_wanted = 0;
     crypto.Init(tCrypto::TX, Setup.Common[Config.ConfigId].BindPhrase, Setup.bind_key[Config.ConfigId], Setup.LinkKey,
                 Setup.Common[Config.ConfigId].Privacy);
     link_init();

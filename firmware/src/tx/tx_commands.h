@@ -81,8 +81,8 @@ bool link_task_set(uint8_t task, uint8_t slot = 0xFF) // 0xFF: the selected rece
     case LINK_TASK_TX_STORE_RX_PARAMS: // store rx parameters
         link_task_delay_ms = 500; // we set a delay, the actual store is triggered when it expires
         break;
-    case LINK_TASK_TX_SET_RX_PARAMS: // multipoint: every connected receiver answers it, or it ends here
-        if (Config.RxCount > 1) link_task_delay_ms = 5000;
+    case LINK_TASK_TX_SET_RX_PARAMS: // the receiver, or every connected one, answers it, or it ends here
+        link_task_delay_ms = 5000;
         break;
     }
 
@@ -137,6 +137,15 @@ void link_task_queue_add(uint8_t task)
     for (uint8_t i = 0; i < link_task_queue_len; i++) if (link_task_queue[i] == task) return; // already waiting
     if (link_task_queue_len < sizeof(link_task_queue)) link_task_queue[link_task_queue_len++] = task;
 }
+
+
+// a change of the receiver's settings is on its way, or still to go
+bool link_task_sets(void)
+{
+    for (uint8_t i = 0; i < link_task_queue_len; i++) if (link_task_queue[i] == LINK_TASK_TX_SET_RX_PARAMS) return true;
+    return (link_task == LINK_TASK_TX_SET_RX_PARAMS);
+}
+
 
 void link_task_from_queue(void)
 {
@@ -214,14 +223,21 @@ void receive_command_answer(tFrame* const frame, uint8_t slot)
     rxslot[slot].bands = rx_setupdata->FrequencyBand_allowed_mask;
     rxslot[slot].modes = rx_setupdata->Mode_allowed_mask;
     rxslot[slot].regions = rx_setupdata->regions;
+    bool knows = true;
     if (slot == rx_selected) {
+        tRxSetup wanted = Setup.Rx;
         unpack_rxcmdframe_rxsetupdata(data);
+        if (link_task_sets() && SetupMetaData.rx_setup_layout == SETUPLAYOUT && memcmp(&wanted, &Setup.Rx, sizeof(wanted))) {
+            knows = false; // it answers an earlier command
+            Setup.Rx = wanted;
+        }
         strbufstrcpy(rxslot[slot].device_name, SetupMetaData.rx_device_name, 21);
         rxslot[slot].firmware_version = SetupMetaData.rx_firmware_version;
     } else {
         unpack_rxcmdframe_rxsetupdata_brief(data, rxslot[slot].device_name, &rxslot[slot].firmware_version);
     }
 
+    if (link_task == LINK_TASK_TX_SET_RX_PARAMS && !knows) return;
     if (link_task_to_all()) {
         link_task_answers |= (1 << slot);
         if (link_task_all_answered()) link_task_reset();
@@ -282,6 +298,30 @@ uint8_t pack_txcmd(uint8_t* const data) // returns its length
 }
 
 
+// the receiver whose parameters, setup data and stats the Tx shows and sets
+void tx_select_rx(uint8_t slot)
+{
+    if (slot < Config.RxCount) rx_wanted = slot;
+}
+
+
+// what was asked for the last one goes out first: it would be lost, or go to the new one with the settings of the last
+void rx_select_update(void)
+{
+    if (rx_wanted == rx_selected || link_task_queue_len) return;
+    if (link_task != LINK_TASK_NONE && link_task != LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP) return;
+
+    rx_selected = rx_wanted;
+    SetupMetaData.rx_available = false;
+    rxslot[rx_selected].setup_known = false; // its setup is fetched for the parameters
+    link_task_reset();
+    stats.Clear();
+#ifdef USE_DISPLAY
+    autopilot_info.Init();
+#endif
+}
+
+
 // each cycle, before the next frame is made: the command that is over makes room for the next one
 void link_task_update(void)
 {
@@ -295,6 +335,7 @@ void link_task_update(void)
     if (link_task_to_all() && link_task_sent && link_task_all_answered()) link_task_reset();
 
     link_task_from_queue();
+    rx_select_update();
     link_task_pick();
 }
 
@@ -303,21 +344,6 @@ void link_task_update(void)
 void link_task_request(uint8_t task)
 {
     if (!link_task_set(task)) link_task_queue_add(task);
-}
-
-
-// the receiver whose parameters, setup data and stats the Tx shows and sets
-void tx_select_rx(uint8_t slot)
-{
-    if (slot >= Config.RxCount || slot == rx_selected) return;
-    rx_selected = slot;
-    SetupMetaData.rx_available = false;
-    rxslot[slot].setup_known = false; // its setup is fetched for the parameters
-    link_task_reset();
-    stats.Clear();
-#ifdef USE_DISPLAY
-    autopilot_info.Init();
-#endif
 }
 
 

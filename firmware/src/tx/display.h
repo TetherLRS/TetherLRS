@@ -808,7 +808,7 @@ void tTxDisplay::draw_radio(void)
 void tTxDisplay::draw_data(void)
 {
     const int16_t up_y = DISPLAY_CONTENT_Y + 2 * DISPLAY_LINE_H, down_y = up_y + DISPLAY_LINE_H;
-    bool rx_known = SetupMetaData.rx_available;
+    bool rx_known = connected_and_rx_setup_available();
     uint8_t tx_div = Config.Diversity;
     uint8_t rx_div = SetupMetaData.rx_actual_diversity;
     bool both = Config.IsDualBand; // an antenna for each band
