@@ -145,18 +145,21 @@ int16_t d;
 }
 
 
+// receives again when it had to stop and the buffer has space now
+static void usb_rx_resume(void)
+{
+    if (!usb_rx_nak_pending || usb_rx_bytesavailable() >= USB_RXBUFSIZE - USB_RX_NAK_THRESHOLD) return;
+    usb_rx_nak_pending = 0;
+    USBD_CDC_ReceivePacket(&husbd_CDC);
+}
+
+
 char usb_getc(void)
 {
     usb_rxreadpos = (usb_rxreadpos + 1) & USB_RXBUFSIZEMASK;
     char c = usb_rxbuf[usb_rxreadpos];
 
-    // resume reception if NAK was pending and buffer now has space
-    if (usb_rx_nak_pending) {
-        if (usb_rx_bytesavailable() < USB_RXBUFSIZE - USB_RX_NAK_THRESHOLD) {
-            usb_rx_nak_pending = 0;
-            USBD_CDC_ReceivePacket(&husbd_CDC); // ready to receive again
-        }
-    }
+    usb_rx_resume();
 
     return c;
 }
@@ -169,13 +172,7 @@ void usb_getbuf(uint8_t* const buf, uint16_t len)
         buf[i] = usb_rxbuf[usb_rxreadpos];
     }
 
-    // resume reception if NAK was pending and buffer now has space
-    if (usb_rx_nak_pending) {
-        if (usb_rx_bytesavailable() < USB_RXBUFSIZE - USB_RX_NAK_THRESHOLD) {
-            usb_rx_nak_pending = 0;
-            USBD_CDC_ReceivePacket(&husbd_CDC); // ready to receive again
-        }
-    }
+    usb_rx_resume();
 }
 
 
@@ -229,6 +226,7 @@ void usb_putbuf(uint8_t* const buf, uint16_t len)
 void usb_rx_flush(void)
 {
     usb_rxwritepos = usb_rxreadpos = 0;
+    usb_rx_resume();
 }
 
 
@@ -236,6 +234,7 @@ void usb_flush(void)
 {
     usb_txwritepos = usb_txreadpos = 0;
     usb_rxwritepos = usb_rxreadpos = 0;
+    usb_rx_resume();
 }
 
 
