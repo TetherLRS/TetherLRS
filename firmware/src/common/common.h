@@ -45,6 +45,8 @@ class tUartBPort : public tSerialBase
     void putbuf(uint8_t* const buf, uint16_t len) override { uartb_putbuf(buf, len); }
 #ifdef ESPLIB_UARTB_H
     uint16_t tx_room(void) override { return uartb_tx_room(); }
+#else
+    uint16_t tx_room(void) override { return (uartb_txreadpos - uartb_txwritepos - 1) & UARTB_TXBUFSIZEMASK; }
 #endif
     bool available(void) override { return uartb_rx_available(); }
     char getc(void) override { return uartb_getc(); }
@@ -91,6 +93,8 @@ class tUartCPort : public tSerialBase
     void putbuf(uint8_t* const buf, uint16_t len) override { uartc_putbuf(buf, len); }
 #ifdef ESPLIB_UARTC_H
     uint16_t tx_room(void) override { return uartc_tx_room(); }
+#else
+    uint16_t tx_room(void) override { return (uartc_txreadpos - uartc_txwritepos - 1) & UARTC_TXBUFSIZEMASK; }
 #endif
     bool available(void) override { return uartc_rx_available(); }
     char getc(void) override { return uartc_getc(); }
@@ -106,9 +110,7 @@ class tUsbPort : public tSerialBase
     void InitOnce(void) override { usb_init(); }
     bool full(void) override { return usb_tx_full(); }
     void putbuf(uint8_t* const buf, uint16_t len) override { usb_putbuf(buf, len); }
-#ifdef ESP32
     uint16_t tx_room(void) override { return usb_tx_room(); }
-#endif
     bool available(void) override { return usb_rx_available(); }
     char getc(void) override { return usb_getc(); }
     void flush(void) override { usb_flush(); }
@@ -128,6 +130,8 @@ class tUartDPort : public tSerialBase
     void putbuf(uint8_t* const buf, uint16_t len) override { uartd_putbuf(buf, len); }
 #ifdef ESPLIB_UARTD_H
     uint16_t tx_room(void) override { return uartd_tx_room(); }
+#else
+    uint16_t tx_room(void) override { return (uartd_txreadpos - uartd_txwritepos - 1) & UARTD_TXBUFSIZEMASK; }
 #endif
     bool available(void) override { return uartd_rx_available(); }
     char getc(void) override { return uartd_getc(); }

@@ -28,6 +28,7 @@ class tTxSxSerial : public tSerialBase
     uint16_t getbuf(uint8_t* const buf, uint16_t len_max) override;
     void putbuf(uint8_t* const buf, uint16_t len) override { putbuf_from(0, buf, len); }
     void putbuf_from(uint8_t slot, uint8_t* const buf, uint16_t len); // a receiver's data, its slot keeps its stream apart
+    uint16_t tx_room(void) override { return (serial_link_up()) ? ser->tx_room() : UINT16_MAX; }
     void flush(void) override;
     void discard(void);
 

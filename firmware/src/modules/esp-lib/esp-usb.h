@@ -9,8 +9,14 @@
 #define ESPLIB_USB_H
 
 
+#define USB_RXBUFSIZE  2048
+#define USB_TXBUFSIZE  1024
+
+
 void usb_init(void)
 {
+    USBSerial.setRxBufferSize(USB_RXBUFSIZE); // the core's 256 bytes are full within a millisecond, and drop the rest
+    USBSerial.setTxBufferSize(USB_TXBUFSIZE);
     USBSerial.setTxTimeoutMs(0); // no host, or one not reading: the bytes are dropped, the link never waits
     USBSerial.begin();
 }

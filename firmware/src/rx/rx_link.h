@@ -42,6 +42,9 @@ bool bond_single_rx; // bonded radios: the Tx's last frame said one frame goes o
 // what the cycle brought, taken as it came
 uint8_t lanes_heard; // a bit per lane that had a frame of the Tx
 uint8_t heard_len; // of that, 0: none
+tPortHold port_hold;
+bool rx_hold; // the serial port is full: new data waits at the Tx
+bool tx_hold; // the Tx's is: it waits here
 uint8_t radios_missed; // a bit per radio: its channel brought nothing in the last cycle
 bool in_step; // it was of the cycle this end was in
 bool lq_serial_counted; // once a cycle, bonded lanes bring two frames
@@ -93,6 +96,18 @@ void rx_output(uint8_t* const data, uint8_t len)
 }
 
 
+// whether what comes down with the next cycle may find no room there. Only transparent data is worth waiting for
+void rx_hold_update(void)
+{
+    if (Setup.Rx.Test == RX_TEST_LOOPBACK) {
+        rx_hold = !loop_fifo.HasSpace(rx_link_data_max());
+        return;
+    }
+    rx_hold = Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT &&
+              port_hold.Update(sx_serial.tx_room(), rx_link_data_max(), Config.frame_rate_ms);
+}
+
+
 // the data to send up: from the serial port, or what came down with the loopback test
 uint8_t rx_read_payload(uint8_t* const payload, uint8_t len_max)
 {
@@ -106,7 +121,7 @@ uint8_t rx_read_payload(uint8_t* const payload, uint8_t len_max)
 
 uint16_t rx_payload_waiting(void)
 {
-    if (!connected()) return 0;
+    if (!connected() || tx_hold) return 0;
     return (Setup.Rx.Test == RX_TEST_LOOPBACK) ? loop_fifo.Available() : sx_serial.queued();
 }
 
@@ -237,8 +252,9 @@ void set_transmit_status(tFrame* const frame, uint8_t antenna)
     frame->rx.antenna = stats.last_antenna;
     frame->rx.transmit_antenna = antenna;
     frame->rx.rssi_u7 = rssi_u7_from_i8(stats.GetLastRssi());
-    frame->rx.LQ_link_u6 = lq_to_u6(stats.GetLQ_link());
-    frame->rx.LQ_serial_u6 = lq_to_u6(stats.GetLQ_serial());
+    frame->rx.LQ_link_u5 = lq_to_bits(stats.GetLQ_link(), 5);
+    frame->rx.LQ_serial_u6 = lq_to_bits(stats.GetLQ_serial(), 6);
+    frame->rx.hold = rx_hold;
     frame->rx.missed = radios_missed;
     frame->rx.power_code = rfpower.Code();
     frame->rx.queued = 0;
@@ -274,6 +290,7 @@ bool prepare_frame(uint8_t antenna)
     bool lanes = rx_lanes(); // a frame per lane, as the Tx runs them
 
     stats.last_transmit_antenna = antenna;
+    rx_hold_update();
 
     uint8_t data_room = share.Room() - frame_layout.empty;
     uint8_t len_max = share.Limit();
@@ -308,7 +325,7 @@ bool prepare_frame(uint8_t antenna)
             sender.LoadCmd(lanes, 1 + sizeof(status), status.state);
         } else
         if (connected()) {
-            if (sender.Load(lanes, data_max, rx_read_payload)) {
+            if (!tx_hold && sender.Load(lanes, data_max, rx_read_payload)) {
                 stats.bytes_transmitted.Add(sender.Len(LINK_LANE_A) + ((lanes) ? sender.Len(LINK_LANE_B) : 0));
             }
         } else
@@ -414,7 +431,8 @@ void receive_frame(tFrame* const frame, uint8_t lane)
         stats.received_transmit_antenna = frame->tx.transmit_antenna;
         stats.received_rssi = rssi_i8_from_u7(frame->tx.rssi_u7);
     }
-    stats.received_LQ_serial = frame->tx.LQ_serial;
+    stats.received_LQ_serial = lq_from_bits(frame->tx.LQ_serial_u6, 6);
+    tx_hold = frame->tx.hold;
     rx_silent = frame->tx.rx_silent;
 
     // bonded: the Tx says how its frames go, a lane each or one on both

@@ -198,6 +198,12 @@ uint8_t usb_tx_full(void)
 }
 
 
+uint16_t usb_tx_room(void)
+{
+    return (usb_txreadpos - usb_txwritepos - 1) & USB_TXBUFSIZEMASK;
+}
+
+
 void usb_putc(uint8_t c)
 {
     if (_usb_putc(c)) _cdc_transmit();

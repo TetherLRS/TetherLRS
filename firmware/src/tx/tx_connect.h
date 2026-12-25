@@ -60,6 +60,7 @@ void link_init(void)
     tick_1hz_cycles = 0;
     status_slot = 0;
     acked_slots = 0;
+    port_hold.Init();
 
     for (uint8_t s = 0; s < RX_SLOT_NUM; s++) {
         slot_init(s);

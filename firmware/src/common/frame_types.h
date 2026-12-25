@@ -84,7 +84,8 @@ typedef struct
     uint32_t antenna : 1;
     uint32_t transmit_antenna : 1;
     uint32_t rssi_u7 : 7;
-    uint32_t LQ_serial : 7;
+    uint32_t LQ_serial_u6 : 6;
+    uint32_t hold : 1; // the serial port the answers' data goes to is full: no new data for now
     uint32_t cycle : 8; // what the frame says of its cycle's number, see tFhss
     uint32_t rx_silent : 1; // the receiver does not transmit (Tx Downlink off)
     uint32_t ack_1 : 3; // several receivers: the acks for slots 1 and 2; one frame on both radios: ack_1 is lane B's
@@ -103,7 +104,8 @@ typedef struct
     uint32_t transmit_antenna : 1;
     uint32_t rssi_u7 : 7;
     uint32_t LQ_serial_u6 : 6;
-    uint32_t LQ_link_u6 : 6; // the Rx's link LQ, what the world gets to see
+    uint32_t LQ_link_u5 : 5; // the Rx's link LQ, what the world gets to see
+    uint32_t hold : 1; // as the Tx's, for the data that comes down
     uint32_t missed : 2; // a bit per radio: nothing of the Tx came on its channel this cycle
     uint32_t power_code : 3; // the Rx's power index + 1, 0 = not known
     uint32_t queued : 5; // what the Rx still has to send, in FRAME_QUEUED_UNIT bytes; in an empty frame what did not fit

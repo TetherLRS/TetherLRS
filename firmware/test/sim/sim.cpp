@@ -1196,6 +1196,27 @@ static void s_serial(void) // the ground radio finds the speed of whatever is on
 }
 
 
+// the port at one end is slower than what comes over the air: the burst waits in both radios' queues
+template <int SLOW> static void s_slow_port(void)
+{
+    world_init(1, 98 + SLOW);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Turbo+" }, { "Tx Ser Baudrate", (SLOW) ? "230400" : "57600" } },
+             { { "Rx Ser Baudrate", (SLOW) ? "57600" : "230400" } });
+    check_ms(run_until_true(6000, [] { return get(0, "lanes") == 2; }), 6000, "two lanes");
+    for (float loss : { 0.0f, 0.2f }) {
+        set_loss(loss);
+        tFeed feed = { 1 - SLOW, 1, 230400, 2800, (SLOW) ? 2800u : 2300u }; // as much as the two queues hold
+        tTake take(SLOW, &feed);
+        feeds = { &feed };
+        run_ms(20000);
+        feed.bytes_per_s = 0;
+        run_ms(3000);
+        feeds.clear();
+        take.Whole((loss) ? "bursts at 230400 to a port at 57600, one of 5 frames lost" : "bursts at 230400 to a port at 57600");
+    }
+}
+
+
 static void s_scan(void) // the channel scan shows where the WiFi is, and the link comes back after it
 {
     world_init(1, 95);
@@ -1566,7 +1587,7 @@ static void s_history(void) // the ground radio's link history
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
-    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial },
+    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> },

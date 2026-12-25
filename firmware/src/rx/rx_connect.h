@@ -88,6 +88,8 @@ void link_init(void)
     link_data_up_x8 = 8 * rx_link_data_max();
     bond_single_rx = true;
     rx_silent = false;
+    tx_hold = rx_hold = false;
+    port_hold.Init();
     rx_keys = RX_KEYS_UNPROVEN;
     bond.Init(rx_output);
     cycle_clear();

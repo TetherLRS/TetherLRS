@@ -27,6 +27,7 @@ uint16_t cycle_tick; // counts the cycle down, in sys ticks
 uint16_t cycle_tstamp_us; // when it began
 bool cycle_late; // the loop stood still, and the time of the cycle's frame has passed
 uint8_t status_slot; // the receiver this cycle's frame is about: its reception, its command
+tPortHold port_hold;
 uint8_t acked_slots; // the receivers that have the payload in flight, a bit each
 
 // what the cycle counted: bonded lanes are one receiver's, and the stats are the selected one's
@@ -99,6 +100,7 @@ void load_payload(bool lanes, bool one_way)
     }
 
     if (!connected() && !one_way) return;
+    if (Config.RxCount <= 1 && rxslot[0].hold && !one_way) return; // of several receivers a slow one does not hold up the others
 
     if (sender.Load(lanes, len_max - frame_layout.empty, tx_read_payload)) {
         stats.bytes_transmitted.Add(sender.Len(LINK_LANE_A) + ((lanes) ? sender.Len(LINK_LANE_B) : 0));
@@ -173,13 +175,19 @@ bool prepare_frame(uint8_t antenna)
         lq_serial = (!slot_connected(status_slot)) ? 0 : (lq) ? lq : 1;
     }
 
+    // what the answers may bring before the next frame would find no room there. Only transparent data is worth waiting for
+    uint16_t answers_max = (share.Conf().cap - share.Conf().empty) * link_frames();
+    bool hold = (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT &&
+                 port_hold.Update(sx_serial.tx_room(), answers_max, Config.frame_rate_ms));
+
     bool ok = true;
     for (uint8_t lane = 0; lane < ((lanes) ? LINK_LANE_NUM : 1); lane++) {
         tFrame* frame = &outFrame[lane];
         frame->tx.antenna = rs->antenna;
         frame->tx.transmit_antenna = (lane == LINK_LANE_A) ? antenna : ANTENNA_2;
         frame->tx.rssi_u7 = rssi_u7_from_i8(rs->rssi);
-        frame->tx.LQ_serial = lq_serial;
+        frame->tx.LQ_serial_u6 = lq_to_bits(lq_serial, 6);
+        frame->tx.hold = hold;
         frame->tx.rx_silent = (one_way) ? 1 : 0;
         frame_set_acks(frame, rarq);
         frame_set_link_header(frame, link_header);
@@ -267,13 +275,14 @@ void receive_frame(uint8_t slot, tFrame* const frame)
 
     rs = &rxslot[rx];
     rs->missed = frame->rx.missed;
+    rs->hold = frame->rx.hold;
     rs->received_rssi = rssi_i8_from_u7(frame->rx.rssi_u7);
-    rs->received_LQ_serial = lq_from_u6(frame->rx.LQ_serial_u6);
+    rs->received_LQ_serial = lq_from_bits(frame->rx.LQ_serial_u6, 6);
     if (rx == rx_selected) {
         stats.received_antenna = frame->rx.antenna;
         stats.received_transmit_antenna = frame->rx.transmit_antenna;
         stats.received_rssi = rs->received_rssi;
-        stats.received_LQ_link = lq_from_u6(frame->rx.LQ_link_u6);
+        stats.received_LQ_link = lq_from_bits(frame->rx.LQ_link_u5, 5);
         stats.received_power_code = frame->rx.power_code;
         stats.received_LQ_serial = rs->received_LQ_serial;
     }

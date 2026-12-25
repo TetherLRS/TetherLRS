@@ -36,9 +36,20 @@ int8_t rssi_i8_from_u7(uint8_t rssi_u7)
 }
 
 
-// 0 ... 100 in 6 bits: 0, 1 and 100 stay what they say, no link, a poor one, the best
-uint8_t lq_to_u6(uint8_t lq) { return (lq * 63 + 50) / 100; }
-uint8_t lq_from_u6(uint8_t lq_u6) { return (lq_u6 * 100 + 31) / 63; }
+// 0 ... 100 in fewer bits: 0 and 100 stay what they say, no link and the best, and a poor link does not become none
+uint8_t lq_to_bits(uint8_t lq, uint8_t bits)
+{
+    uint16_t most = (1 << bits) - 1;
+    uint8_t v = (lq * most + 50) / 100;
+    return (lq && !v) ? 1 : v;
+}
+
+
+uint8_t lq_from_bits(uint8_t v, uint8_t bits)
+{
+    uint16_t most = (1 << bits) - 1;
+    return (v * 100 + most / 2) / most;
+}
 
 
 // -120 ... -50 dBm -> 0 ... 254, as ArduPilot has it for CRSF: it scales 0 ... 254 to 0.0 ... 1.0, 255 gets 0.0

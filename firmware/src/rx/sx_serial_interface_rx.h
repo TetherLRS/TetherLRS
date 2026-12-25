@@ -70,6 +70,8 @@ class tRxSxSerial : public tSerialBase
         serial->putmsg(buf, len); // send to serial
     }
 
+    uint16_t tx_room(void) override { return serial->tx_room(); }
+
     void flush(void) override
     {
         mavlink.flush(); // we don't distinguish here, can't harm to always flush MAVLink handler

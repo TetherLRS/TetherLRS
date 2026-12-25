@@ -14,6 +14,7 @@
 
 #include "frame_types.h"
 #include "share.h"
+#include "port_hold.h"
 #include "link_sender.h"
 #include "crypto.h"
 #include "fhss.h"

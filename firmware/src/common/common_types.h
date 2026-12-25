@@ -70,7 +70,7 @@ class tSerialBase
     virtual void SetBaudRate(uint32_t baud) {}
     virtual bool full(void) { return false; }
     virtual void putbuf(uint8_t* const buf, uint16_t len) {}
-    virtual uint16_t tx_room(void) { return UINT16_MAX; } // without waiting. An STM32's port never waits, it drops
+    virtual uint16_t tx_room(void) { return UINT16_MAX; } // so much fits without waiting
     virtual bool available(void) { return false; }
     virtual char getc(void) { return '\0'; }
     virtual uint16_t getbuf(uint8_t* const buf, uint16_t len_max) // what is there, up to len_max
@@ -134,8 +134,8 @@ typedef enum : int8_t {
 uint8_t rssi_u7_from_i8(int8_t rssi_i8);
 int8_t rssi_i8_from_u7(uint8_t rssi_u7);
 
-uint8_t lq_to_u6(uint8_t lq);
-uint8_t lq_from_u6(uint8_t lq_u6);
+uint8_t lq_to_bits(uint8_t lq, uint8_t bits);
+uint8_t lq_from_bits(uint8_t v, uint8_t bits);
 uint8_t rssi_i8_to_ap(int8_t rssi_i8);
 uint8_t rssi_i8_to_mavradio(int8_t rssi_i8, bool connected);
 

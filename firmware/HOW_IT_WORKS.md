@@ -288,3 +288,8 @@ look whole at every speed, so the tool sends 64 bytes that never do first (`SPEE
 
 An ESP's port has a queue of its own in front of the hardware, emptied each millisecond (`modules/esp-lib/`): a write
 never waits, since a main loop that waits misses its frames.
+
+A port can be slower than the link, on either end. In transparent mode each frame says whether the port's queue has room for
+what the next cycle may bring (`common/port_hold.h`); if not, the other end keeps its new data in its own queue, and
+goes on with what is under way, commands included. A burst as long as both queues together arrives whole. When a port
+takes nothing for half a second nobody reads it, and nothing waits for it. The MAVLink modes have RADIO_STATUS for this.

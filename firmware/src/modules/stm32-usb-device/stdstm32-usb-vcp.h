@@ -43,6 +43,7 @@ char usb_getc(void);
 void usb_getbuf(uint8_t* const buf, uint16_t len);
 
 uint8_t usb_tx_full(void);
+uint16_t usb_tx_room(void);
 void usb_putc(uint8_t c);
 void usb_puts(const char* s);
 void usb_putbuf(uint8_t* const buf, uint16_t len);
