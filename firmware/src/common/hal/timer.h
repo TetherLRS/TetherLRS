@@ -27,6 +27,8 @@ void HAL_IncTick(void) // in place of the HAL's own
     uwTick += uwTickFreq;
     watchdog_tick_ms();
 }
+
+extern "C" void SysTick_Handler(void) { HAL_IncTick(); }
 #endif
 
 

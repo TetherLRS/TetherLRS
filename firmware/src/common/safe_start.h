@@ -107,22 +107,26 @@ __attribute__((noinit)) tSafeStart safe_start;
 __attribute__((noinit)) uint32_t safe_start_crashed; // SAFE_START_MAGIC: the reset was ours
 volatile uint32_t watchdog_ms = 0; // 0: not running
 
-extern "C" void safe_start_crash(void) // also from the hard fault handler
+void safe_start_crash(void)
 {
     safe_start_crashed = SAFE_START_MAGIC;
     NVIC_SystemReset();
 }
 
-#ifdef FLASH_ECCR_ECCD
+extern "C" void HardFault_Handler(void) { safe_start_crash(); }
+
 // Power lost while the flash is written may leave a place whose two bit error correction fails: reading it raises an NMI.
 // Who reads there gets whatever it finds, and checks it; without this the radio would stand still at every start
-extern "C" int safe_start_nmi(void) // from the NMI handler: 1 = it was that
+extern "C" void NMI_Handler(void)
 {
-    if (!(FLASH->ECCR & FLASH_ECCR_ECCD)) return 0;
-    FLASH->ECCR |= FLASH_ECCR_ECCD; // a 1 clears it
-    return 1;
-}
+#ifdef FLASH_ECCR_ECCD
+    if (FLASH->ECCR & FLASH_ECCR_ECCD) {
+        FLASH->ECCR |= FLASH_ECCR_ECCD; // a 1 clears it
+        return;
+    }
 #endif
+    safe_start_crash();
+}
 
 bool safe_start_was_bad(void)
 {

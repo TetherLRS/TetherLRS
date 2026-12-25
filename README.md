@@ -143,14 +143,11 @@ TetherLRS can always be replaced, and the radio put back as it was:
 Firmware, in `firmware/` ([how it works](firmware/HOW_IT_WORKS.md)):
 
 ```
-git submodule update --init --recursive
-cd firmware/src/common/mavlink && python fmav_generate_c_library.py && cd -
 cd firmware
-pio run -e rx-bayck-ur500                    # an ESP build, every env is in platformio*.ini
-(cd tools && python run_copy_st_drivers.py -silent)              # STM32: the ST drivers into each target
-(cd src/common/dronecan && python dronecan_generate_c_library.py -np)  # needs empy 3.3.4, pexpect, dronecan
-python tools/run_make_firmwares.py --nopause # every STM32 build, arm-none-eabi-gcc on the PATH
-test/run_tests.sh                            # host tests
+python run_setup.py                # submodules, MAVLink and DroneCAN libraries; needs empy 3.3.4, pexpect, dronecan
+pio run -e rx-bayck-ur500          # an ESP build, every env is in platformio*.ini
+python tools/build_stm32.py matek  # the STM32 builds with matek in their name, or all; arm-none-eabi-gcc on the PATH
+test/run_tests.sh                  # host tests
 ```
 
 The hardware files of the ExpressLRS receivers and Tx modules are generated from the `firmware/elrs-targets` submodule by

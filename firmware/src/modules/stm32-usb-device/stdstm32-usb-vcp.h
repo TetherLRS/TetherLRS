@@ -5,11 +5,6 @@
 //*******************************************************
 // STM32_USB_Device_Library based USB VCP standard library
 //*******************************************************
-// ../Drivers/STM32_USB_Device_Library/Core/Inc
-// ../Drivers/STM32_USB_Device_Library/Class/CDC/Inc
-// "${workspace_loc:/${ProjName}/modules/stm32-usb-device}"
-// STDSTM32_USE_USB
-// #define HAL_PCD_MODULE_ENABLED in stm32yyxx_hal_conf.h
 
 #ifndef STDSTM32_USB_VCP
 #define STDSTM32_USB_VCP
@@ -17,7 +12,7 @@
 extern "C" {
 #endif
 #ifndef HAL_PCD_MODULE_ENABLED
-  #error HAL_PCD_MODULE_ENABLED not defined, enable it in Core\Inc\stm32yyxx_hal_conf.h!
+  #error HAL_PCD_MODULE_ENABLED not defined, enable it in common/hal/stm32-conf!
 #else
 #if !defined STM32G431xx && !defined STM32G441xx && !defined STM32G491xx && !defined STM32G473xx && !defined STM32G474xx
   #warning NAK flow control not tested on non STM32G4 MCUs!

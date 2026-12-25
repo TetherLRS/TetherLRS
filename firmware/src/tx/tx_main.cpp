@@ -103,6 +103,7 @@
 #endif
 #include "../common/hal/timer.h"
 #include "../common/hal/stm32-uart.h"
+#include "../common/hal/stm32-start.h"
 
 #endif //#if defined ESP8266 || defined ESP32
 

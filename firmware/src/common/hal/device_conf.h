@@ -8,9 +8,6 @@
 // device configuration splicer
 //*******************************************************
 
-// enter define into "MCU G++ Compiler"->"Preprocessor" !!!
-// for devices with I2C, un-comment #define HAL_I2C_MODULE_ENABLED in Core/Inc/stm32xxxx_hal_conf.h
-
 /* Documentation
 
 Note: Device name can be 20 chars max.

@@ -59,7 +59,7 @@ void HAL_PCD_MspInit(PCD_HandleTypeDef* pcdHandle)
 #if defined STM32F103xE
     PeriphClkInitStruct.UsbClockSelection = RCC_USBCLKSOURCE_PLL_DIV1_5;
 #elif defined STM32G431xx || defined STM32G441xx || defined STM32G491xx || defined STM32G473xx || defined STM32G474xx
-    // CubeMX is not adding this to SystemClock_Config(), but it is needed
+    // start_clocks() does not do it, only the USB port needs it
     PeriphClkInitStruct.UsbClockSelection = RCC_USBCLKSOURCE_HSI48;
 #elif defined STM32F072xB
     PeriphClkInitStruct.UsbClockSelection = RCC_USBCLKSOURCE_PLL;

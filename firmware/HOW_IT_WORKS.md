@@ -36,6 +36,7 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `common/link_messages.h`, `common/msp.h` | the messages of the MAVLink and MSP modes, whole and checked |
 | `rx/flow_control.h` | how much the autopilot may send |
 | `common/serial_ports.h` | the serial ports behind one interface, and which has the data and which the command line |
+| `common/hal/stm32-start.h`, `common/hal/stm32-conf/` | the start of an STM32: its clocks, ST's settings, the memory; the boards are listed in `tools/build_stm32.py` |
 | `common/hal/stm32-uart.h` | an STM32's data ports, whose bytes the DMA carries |
 | `common/port_hold.h` | a serial port slower than the link |
 | `common/crypto.h` | the keys and the sealing of a frame |

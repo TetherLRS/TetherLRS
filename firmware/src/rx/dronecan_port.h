@@ -19,11 +19,6 @@
 
 #ifdef USE_DRONECAN
 
-#include "main.h"
-#if (PLL_PLLN != 80) || (PLL_PLLQ != RCC_PLLQ_DIV4)
-  #error The CAN port needs a clock of 80 MHz, as ArduPilot has: see SystemClock_Config()
-#endif
-
 #include "../modules/stm32-dronecan-lib/stm32-dronecan-driver.h"
 #include "../modules/stm32-dronecan-lib/stm32-dronecan-protocol.h"
 #include "../common/dronecan/out/include/uavcan.protocol.NodeStatus.h"
