@@ -115,6 +115,7 @@ const char* volatile tlrs_marker_ref = tlrs_marker; // read at startup: the link
 tRxClock rxclock;
 tPowerup powerup;
 tCrypto crypto;
+tCrypto::tAhead crypto_ahead[2 * LINK_LANE_NUM];
 
 
 // is required in bind.h
@@ -308,6 +309,7 @@ RESTARTCONTROLLER
     radios_check();
     radios_start();
     bind.Init();
+    crypto.Store(crypto_ahead, LINK_LANE_NUM, LINK_LANE_NUM);
     crypto.Init(tCrypto::RX, Setup.Common[0].BindPhrase, Setup.bind_key[0], Setup.LinkKey, Setup.Common[0].Privacy);
     crypto.one_way_count = Setup.OneWayCount;
     link_init();
