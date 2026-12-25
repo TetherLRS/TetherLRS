@@ -69,6 +69,7 @@ export class DemoSerialPort {
       { name: 'Dyn Power', kind: 'list', options: ['off', 'on'], value: 1 },
       { name: 'Radio Scheme', kind: 'list', options: ['auto', 'single', 'dual redund', 'dual bonded', 'dual band'], value: 0, allowed: () => [0, 1, 2, 3] },
       { name: 'Rx Count', kind: 'list', options: ['1', '2', '3', '4'], value: 0 },
+      { name: 'Relay', kind: 'list', options: ['off', 'auto'], value: 0 },
       { name: 'RF Band 2', kind: 'list', options: ['off', '2.4', '915 US', '868', '433', '430 ham', '866 IN'], value: 0, allowed: () => (p('Mode').value === 12 ? [0, 1] : [0]) },
       { name: 'Tx Power', kind: 'list', options: ['25 mW', '50 mW', '100 mW', '250 mW', '500 mW'], value: 0 },
       { name: 'Tx Diversity', kind: 'list', options: ['enabled', 'antenna1', 'antenna2', 'r:en. t:ant1', 'r:en. t:ant2'], value: 1, allowed: () => [1] },

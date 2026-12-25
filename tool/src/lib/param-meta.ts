@@ -15,7 +15,7 @@ export const SECTIONS = [
   { id: 'advanced', title: 'Advanced', help: 'Several receivers on one ground radio, custom plans, the link key, tests.' },
 ] as const;
 
-const ADVANCED = new Set(['Radio Scheme', 'Rx Count', 'RF Band 2', 'Rx Downlink', 'Rx Ser Out2', 'Rx Ser Baudrate2', 'Rx Test', 'Rx Slot']);
+const ADVANCED = new Set(['Radio Scheme', 'Rx Count', 'Relay', 'RF Band 2', 'Rx Downlink', 'Rx Ser Out2', 'Rx Ser Baudrate2', 'Rx Test', 'Rx Slot']);
 
 export type SectionId = (typeof SECTIONS)[number]['id'];
 
@@ -69,6 +69,10 @@ const META: Record<string, ParamMeta> = {
   'Rx Count': {
     label: 'Receivers', experimental: true,
     help: 'How many this ground radio serves: each answers in its own slot of the cycle, which grows by a slot for every receiver beyond the first. More than one takes Speed off Auto, which works with a single receiver. A bind gives the receiver this count, and one started from a card of the Device page the slot too (a plain bind keeps the slot it has); without binding, set both on the Firmware page when flashing it. The Device page has a card for each.',
+  },
+  Relay: {
+    label: 'Relay', experimental: true,
+    help: 'For two or more receivers that hear each other. Auto: when one of them loses the ground radio, behind a building or too far away, another one passes its data on, both ways; the ground radio picks which by the signal. The one that needs it gets about half of the data, a cycle later. While nobody does, the link works as without it. Connected receivers get this setting when it is saved, others with a bind.',
   },
   'RF Band 2': {
     label: 'Second band', experimental: true,

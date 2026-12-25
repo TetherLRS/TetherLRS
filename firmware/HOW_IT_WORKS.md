@@ -20,6 +20,7 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `tx/tx_connect.h`, `rx/rx_connect.h` | the cycle: who is connected, what the next frame needs |
 | `tx/cycle_times.h` | how long the steps of a cycle take: what `timing` prints |
 | `tx/tx_slots.h` | the receivers a Tx serves, up to four |
+| `common/net.h`, `tx/tx_net.h`, `rx/rx_net.h` | Relay: the receivers pass each other's frames on |
 | `tx/tx_commands.h` | the Tx's commands to a receiver and their answers |
 | `tx/tx_mode_auto.h`, `common/auto_ladder.h` | Mode = auto: when to go faster or slower |
 | `common/link_move.h` | how both ends change the mode or the band without losing the link |
@@ -101,8 +102,27 @@ bands, modes and regions the Tx offers only what every connected receiver told i
 The status has the payload's number, the ack, the signal at the sender's end, and for the Tx a byte of the cycle's
 number, for the receiver how much it has left to send. The length byte is only in *Long 7x*, whose frames are all equally
 long; the rest of the cycle's number only with several receivers and Privacy; the link header only with several receivers
-or bonded radios; the MAC depends on Privacy. A frame is as long as its data. A bit of the status says that the data is
+or bonded radios, with 3 bytes of `Relay` in front of it; the MAC depends on Privacy. A frame is as long as its data. A bit of the status says that the data is
 compressed, or in a frame without any that the sender could read it.
+
+## Relay
+
+With several receivers and `Relay = auto`, one that does not hear the ground radio is reached through another one. All of
+them are on one channel for the whole cycle, so each hears the answers of the others, and says in its own how well.
+
+- The ground radio counts for each receiver how often a cycle goes well both ways without help. Below 45 % the receiver gets
+  help in every other cycle, above 70 % it is on its own again (`tx/tx_net.h`).
+- A cycle with help: the ground radio's frame, the same frame again from the receiver in between, the hidden one's answer,
+  and that answer again, in this cycle or in the next one where the receivers are only two. The plan, who has which turn, is
+  in every frame of the ground radio (`common/net.h`, `rx/rx_net.h`).
+- The one in between is the receiver whose weaker side is the strongest: as the ground radio hears it, and as it and the
+  hidden one hear each other. When it brings nothing the next best one has a try.
+- A frame is passed on as it is, sealed with the keys of the two it is between: who passes it on cannot read or change it,
+  and with Privacy a wrong one is refused as any other.
+- A receiver without a link listens to the answers of the others too, and finds the cycle by them; the ground radio calls it
+  through each of them in turn.
+
+The 3 bytes of each frame are its price. A receiver knows them from its settings, so all of a network have the same `Relay`.
 
 ## Who gets the air
 

@@ -33,7 +33,7 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
   lanes for twice the data, and fall back to the same frame on both while a channel is poor; dual band boards can send
   every frame on 900 MHz and 2.4 GHz at once.
 - **Several receivers**: one ground radio serves up to four, each in its own reply slot with its own acknowledgements,
-  named, watched and set from the tool.
+  named, watched and set from the tool. With `Relay` on, one that loses the ground radio is reached through another one.
 - **Automatic speed**: the ground radio goes faster while the link has margin to spare and slower before the signal runs
   out, within tenths of a second and without losing the link; LR1121 and LR2021 boards can take a second band into it.
 - **Beside other links**: where ExpressLRS, WiFi or others transmit, the link leaves the channels that are taken, tries which
