@@ -12,12 +12,14 @@ export class DeviceLink {
   private byteListeners = new Set<(bytes: Uint8Array) => void>();
   private raw: number[] = []; // the same bytes undecoded, for a receiver's binary MAVLink answer
   isOpen = false;
+  baudRate = 0;
   onLost?: () => void; // the port went away without close(): unplugged
 
   constructor(readonly port: SerialPort) {}
 
   async open(baudRate: number): Promise<void> {
     await this.port.open({ baudRate });
+    this.baudRate = baudRate;
     this.isOpen = true;
     this.buf = '';
     this.raw = [];

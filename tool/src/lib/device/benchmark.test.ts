@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DemoSerialPort } from '../serial/demo-port';
 import { DeviceLink } from './link';
 import { TxSession } from './tx';
-import { WordChecker, runLoopback, words } from './benchmark';
+import { FASTEST, Window, WordChecker, runLoopback, words } from './benchmark';
 
 describe('the word stream of the loopback test', () => {
   it('has every 16 bit word once, and goes round', () => {
@@ -44,6 +44,46 @@ describe('the word stream of the loopback test', () => {
   });
 });
 
+describe('as fast as it goes', () => {
+  // a link of so many bytes a second, with this long from one end to the other and back
+  const run = (bps: number, delayMs: number, room = 2048) => {
+    const w = new Window();
+    let queued = 0, received = 0, sent = 0, lost = 0, most = 0;
+    const air: number[] = [];
+    const speeds: number[] = [];
+    for (let ms = 0; ms < 10000; ms += 10) {
+      w.update(ms, received, lost);
+      const due = Math.max(0, w.size - (sent - received - lost));
+      sent += due;
+      lost += Math.max(0, queued + due - room);
+      queued = Math.min(room, queued + due);
+      most = Math.max(most, queued);
+      const n = Math.min(queued, bps / 100);
+      queued -= n;
+      air.push(n);
+      if (air.length > delayMs / 10) received += air.shift()!;
+      if (ms > 2500) speeds.push(w.bps);
+    }
+    return { speed: speeds.reduce((a, b) => a + b) / speeds.length, lost, most };
+  };
+
+  it('finds what a slow link and a fast one take, and loses nothing', () => {
+    for (const [bps, delayMs] of [[700, 200], [1500, 100], [4100, 50], [11000, 40], [20000, 40], [30000, 40]]) {
+      const r = run(bps, delayMs);
+      expect(r.speed / bps).toBeGreaterThan(0.95);
+      expect(r.lost).toBe(0);
+    }
+  });
+
+  it('keeps few bytes waiting on a slow link', () => {
+    expect(run(700, 200).most).toBeLessThan(1100);
+  });
+
+  it('sends less where the radio has less room', () => {
+    expect(run(4100, 100, 400).lost).toBeLessThan(2000);
+  });
+});
+
 describe('the loopback test on the demo Tx', () => {
   it('gets its bytes back from the demo receiver in loopback and lands in the CLI again', async () => {
     const port = new DemoSerialPort();
@@ -60,6 +100,12 @@ describe('the loopback test on the demo Tx', () => {
     expect(r.rttMs).toBeGreaterThan(0);
     expect(seen.length).toBeGreaterThan(10);
     expect((await tx.version())?.txName).toBe('DAKEFPV 900 MAX 1W TX'); // the CLI is back
+
+    const f = await runLoopback(link, tx, { seconds: 4, rateBps: FASTEST }, () => {});
+    expect(f.received).toBe(f.sent);
+    expect(f.lost + f.errors).toBe(0);
+    expect(f.receivedBps).toBeGreaterThan(3600); // the demo link takes 4100
+    expect(f.receivedBps).toBeLessThan(4400);
     await link.close();
-  }, 15000);
+  }, 25000);
 });

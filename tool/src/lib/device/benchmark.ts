@@ -6,7 +6,7 @@ import type { TxSession } from './tx';
 
 export interface BenchmarkOptions {
   seconds: number;
-  rateBps: number; // what the host feeds the Tx, bytes per second
+  rateBps: number; // what the host feeds the Tx, bytes per second; FASTEST: as much as the link takes
 }
 
 export interface BenchmarkProgress {
@@ -16,6 +16,7 @@ export interface BenchmarkProgress {
   lost: number; // bytes the stream skipped, counted from the gaps in the sequence
   errors: number; // bytes out of sequence
   rttMs?: number; // the first byte, out and back
+  nowBps?: number; // with FASTEST: what comes back just now
 }
 
 export interface BenchmarkResult extends BenchmarkProgress {
@@ -23,7 +24,8 @@ export interface BenchmarkResult extends BenchmarkProgress {
   receivedBps: number;
 }
 
-export const RATES = [500, 1000, 2000, 4000, 8000];
+export const FASTEST = 0;
+export const RATES = [FASTEST, 500, 1000, 2000, 4000, 8000];
 export const DURATIONS = [10, 30, 60];
 
 // The stream: 16 bit words that count up, so a gap and a shift both show, but scrambled: the link compresses what it
@@ -79,6 +81,32 @@ export class WordChecker {
   }
 }
 
+// How many bytes are on their way at a time when the test is to find what the link takes: twice as many as long as more
+// comes back for it. The radios have room for 2048, so what is too much waits there and is not lost
+export class Window {
+  size = 256;
+  bps = 0; // what came back lately
+  private most = 1600;
+  private best = 0;
+  private lost = 0;
+  private from = { ms: 0, received: 0 };
+
+  update(ms: number, received: number, lost: number): void {
+    if (lost > this.lost && this.size > 256) this.size = this.most = this.size / 2; // one with less room
+    const fits = lost === this.lost;
+    this.lost = lost;
+    if (ms - this.from.ms < 400) return;
+    this.bps = ((received - this.from.received) * 1000) / (ms - this.from.ms);
+    if (fits && this.bps > this.best * 1.1) {
+      this.best = this.bps;
+      this.size = Math.min(this.most, this.size * 2);
+    }
+    this.from = { ms, received };
+  }
+}
+
+const SETTLE_MS = 2500; // until then it finds that out, and its speed counts from there
+
 // the Tx must be in its CLI when this starts, and is back in it when it returns; stop() asked every 50 ms
 export async function runLoopback(
   link: DeviceLink,
@@ -88,7 +116,11 @@ export async function runLoopback(
   stop: () => boolean = () => false,
 ): Promise<BenchmarkResult> {
   const checker = new WordChecker();
+  const fastest = opts.rateBps === FASTEST;
+  const window = new Window();
+  let settled = { ms: 0, received: 0 };
   let received = 0;
+  let lastMs = 0; // when the last byte came
   let rttMs: number | undefined;
   let firstSentAt = 0;
   await tx.exitCommandMode(); // its answer is not part of the count
@@ -96,18 +128,25 @@ export async function runLoopback(
   const stopListen = link.onBytes((b) => {
     if (rttMs === undefined && firstSentAt) rttMs = performance.now() - firstSentAt;
     received += b.length;
+    lastMs = performance.now();
     checker.feed(b);
   });
   const start = performance.now();
   let sent = 0;
   let next = 0;
   let feedEnd = start;
+  let fedBps = 0;
   const progress = (): BenchmarkProgress => ({
     elapsedMs: performance.now() - start, sent, received, lost: checker.lost, errors: checker.errors, rttMs,
+    nowBps: fastest && window.bps ? Math.round(window.bps) : undefined,
   });
+  const waiting = () => sent - received - checker.lost;
   try {
     while (performance.now() - start < opts.seconds * 1000 && !stop()) {
-      const due = Math.floor(((performance.now() - start) / 1000) * opts.rateBps) - sent; // what the rate owes by now
+      const ms = performance.now() - start;
+      if (fastest) window.update(ms, received, checker.lost);
+      if (fastest && !settled.ms && ms >= SETTLE_MS) settled = { ms, received };
+      const due = fastest ? window.size - waiting() : Math.floor((ms / 1000) * opts.rateBps) - sent; // what is owed by now
       const count = Math.min(Math.max(0, Math.floor(due / 2)), 512);
       if (count) {
         if (!firstSentAt) firstSentAt = performance.now();
@@ -116,11 +155,12 @@ export async function runLoopback(
         sent += count * 2;
       }
       onProgress(progress());
-      await sleep(50);
+      await sleep(fastest ? 10 : 50);
     }
-    // the tail comes back within a second or two; the CLI's escape wants a quiet second anyway
+    // the tail comes back within a second or two, or as long as it takes; the CLI's escape wants a quiet second anyway
     feedEnd = performance.now();
-    while (performance.now() - feedEnd < 2000) {
+    fedBps = ((received - settled.received) * 1000) / Math.max(1, feedEnd - start - settled.ms);
+    while (performance.now() - feedEnd < 2000 || (waiting() > 0 && performance.now() - lastMs < 1000)) {
       await sleep(100);
       onProgress(progress());
     }
@@ -130,5 +170,5 @@ export async function runLoopback(
   }
   const p = progress();
   const seconds = Math.max(0.001, (feedEnd - start) / 1000); // the feeding time: not the tail, not the way back into the CLI
-  return { ...p, sentBps: Math.round(sent / seconds), receivedBps: Math.round(received / seconds) };
+  return { ...p, sentBps: Math.round(sent / seconds), receivedBps: Math.round(fastest ? fedBps : received / seconds) };
 }

@@ -101,7 +101,7 @@ class App {
   rxCopy = $state<{ slot?: number; checking?: boolean; done?: CopyResult[] }>({}); // the settings of one receiver on their way to the others
   private lastSample = $derived(this.stats.findLast((s) => s !== undefined));
   receivers = $derived(receiversOf(this.rxCount, this.rxList, this.lastSample === this.rxListAfter ? undefined : this.lastSample, this.rxNames)); // empty with one
-  bench = $state<{ running: boolean; progress?: BenchmarkProgress; result?: BenchmarkResult; error?: string }>({ running: false });
+  bench = $state<{ running: boolean; progress?: BenchmarkProgress; result?: BenchmarkResult; portFull?: boolean; error?: string }>({ running: false });
   private benchStop = false;
   scan = $state<{ running: boolean; ending?: boolean; bands: ScanBand[]; link: LinkChannel[]; error?: string }>({ running: false, bands: [], link: [] });
   private scanStop = false;
@@ -488,7 +488,9 @@ class App {
         if (!on.ok) throw new Error(`the receiver did not take Rx Test = loopback: ${on.message ?? 'not accepted'}`);
         try {
           const result = await runLoopback(this.link, this.tx, opts, (progress) => (this.bench = { running: true, progress }), () => this.benchStop);
-          this.bench = { running: false, result };
+          // ten bits a byte on an adapter's wire; a radio's own USB has no such speed
+          const portFull = this.entry?.kind === 'adapter' && result.receivedBps > 0.09 * this.link.baudRate;
+          this.bench = { running: false, result, portFull };
         } finally {
           const off = await this.tx.setParam('Rx Test', 0);
           if (!off.ok) this.error = 'The receiver is still in loopback: set Test to off under Advanced.';

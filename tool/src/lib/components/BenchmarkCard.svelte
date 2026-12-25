@@ -1,12 +1,12 @@
 <script lang="ts">
   import { app } from '$lib/app.svelte';
-  import { DURATIONS, RATES } from '$lib/device/benchmark';
+  import { DURATIONS, FASTEST, RATES } from '$lib/device/benchmark';
   import Hint from './Hint.svelte';
   import Icon from './Icon.svelte';
 
   // the loopback test on the Link page: the receiver sends back up what came down, the tool counts
   let seconds = $state(10);
-  let rate = $state(2000);
+  let rate = $state(FASTEST);
 
   const b = $derived(app.bench);
   const p = $derived(b.result ?? b.progress);
@@ -18,26 +18,26 @@
 
   const back = $derived(p?.sent ? Math.min(100, (p.received / p.sent) * 100) : 0);
   const missing = $derived([p?.lost ? `${p.lost} B lost` : '', p?.errors ? `${p.errors} B out of place` : ''].filter(Boolean).join(', '));
-  const bps = $derived(b.result?.receivedBps ?? (p && p.elapsedMs > 500 ? Math.round((p.received / Math.min(p.elapsedMs, seconds * 1000)) * 1000) : undefined)); // the wait for the tail is not feeding time
+  const bps = $derived(b.result?.receivedBps ?? p?.nowBps ?? (p && p.elapsedMs > 500 ? Math.round((p.received / Math.min(p.elapsedMs, seconds * 1000)) * 1000) : undefined)); // the wait for the tail is not feeding time
   const verdict = $derived.by(() => {
     if (!b.result) return undefined;
     if (!b.result.received) return { kind: 'err', icon: 'warning', text: 'Nothing came back: is the receiver still connected?' };
-    if (!missing && back > 99.9) return { kind: 'ok', icon: 'check', text: 'Everything came back, in order' };
+    if (!missing && back > 99.9) return { kind: 'ok', icon: 'check', text: b.portFull ? 'Everything came back, in order, and the serial port was full: the link may carry more, with a faster Tx Ser Baudrate' : 'Everything came back, in order' };
     return { kind: 'warn', icon: 'warning', text: 'Some of it did not come back: try a lower rate, or a faster speed of the link' };
   });
 </script>
 
 <section class="card bench">
   <header>
-    <h2>Loopback test<Hint text="How much the link carries: the tool sends test data, the receiver sends it back up instead of out of its serial port, and the tool counts what comes back, what is missing and how long the round trip takes. The test data cannot be compressed: of telemetry about 2.7 times as much gets through." /></h2>
+    <h2>Loopback test<Hint text="How much the link carries: the tool sends test data, the receiver sends it back up instead of out of its serial port, and the tool counts what comes back, what is missing and how long the round trip takes. The test data cannot be compressed: of telemetry about 3 times as much gets through." /></h2>
     <div class="actions">
       {#if b.running}
-        <span class="caption">{pct < 100 ? `Sending ${rate} B/s` : 'Waiting for the last of it'}</span>
+        <span class="caption">{pct < 100 ? (rate === FASTEST ? 'Sending as fast as it goes' : `Sending ${rate} B/s`) : 'Waiting for the last of it'}</span>
         <button class="btn" onclick={() => app.stopBenchmark()}>Stop</button>
       {:else}
         {#if !linked}<span class="caption">Needs a connected receiver</span>{/if}
         <select bind:value={rate} disabled={!canRun} aria-label="Bytes a second">
-          {#each RATES as r}<option value={r}>{r} B/s</option>{/each}
+          {#each RATES as r}<option value={r}>{r === FASTEST ? 'as fast as it goes' : `${r} B/s`}</option>{/each}
         </select>
         <select bind:value={seconds} disabled={!canRun} aria-label="For how long">
           {#each DURATIONS as d}<option value={d}>for {d} s</option>{/each}

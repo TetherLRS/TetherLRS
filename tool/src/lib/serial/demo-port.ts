@@ -31,6 +31,7 @@ export class DemoSerialPort {
   private dec = new TextDecoder();
   private command = false;
   private lastHostMs = -GUARD_MS;
+  private airFreeMs = 0;
   private plus = 0;
   private plusTimer?: ReturnType<typeof setTimeout>;
   private line = '';
@@ -177,7 +178,11 @@ export class DemoSerialPort {
     const now = performance.now();
     // the receiver in loopback: what went down the link comes back up, a frame or two later
     // (the firmware holds a possible escape back until its guard is over, so a run of '+' is not echoed)
-    if (!this.command && this.find('RX_TEST')!.value === 1 && !/^\+{1,3}$/.test(this.dec.decode(chunk))) setTimeout(() => this.sendBytes(chunk.slice()), 60);
+    if (!this.command && this.find('RX_TEST')!.value === 1 && !/^\+{1,3}$/.test(this.dec.decode(chunk))) {
+      const ms = performance.now(); // at 4100 bytes a second
+      this.airFreeMs = Math.max(ms, this.airFreeMs) + chunk.length / 4.1;
+      setTimeout(() => this.sendBytes(chunk.slice()), this.airFreeMs - ms + 45);
+    }
     for (const ch of this.dec.decode(chunk)) {
       if (this.command) {
         this.cliChar(ch);
