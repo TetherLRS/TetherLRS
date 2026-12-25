@@ -551,8 +551,10 @@ void receive_frame(tFrame* const frame, uint8_t lane)
     }
 
     if (is_cmd) {
-        if (is_new) receive_command(frame);
-        if (is_new && frame_data(frame)[0] == FRAME_CMD_UPDATE_RX) serial_heard();
+        if (is_new) {
+            receive_command(frame);
+            serial_heard();
+        }
         return;
     }
 

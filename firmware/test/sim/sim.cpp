@@ -1976,6 +1976,8 @@ static void s_update(void)
     char s[120];
     snprintf(s, sizeof(s), "80000 bytes and the check of them in %.1f s", (W.now - t) / 1e9);
     check(u.state == tUpdater::DONE, s);
+    snprintf(s, sizeof(s), "its commands count as heard: LQ %d %% and %d %%", get(0, "lq_serial"), get(1, "lq_serial"));
+    check(get(0, "lq_serial") >= 95 && get(1, "lq_serial") >= 95, s);
     check(W.node[1].out.size() == fc_from, "nothing of it reaches the autopilot");
     check(u.Running(10000) == 0x5A, "the new firmware runs");
     run_ms(200); // it writes that to its flash

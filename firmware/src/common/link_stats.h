@@ -169,7 +169,7 @@ class tStats
     //-- this end
 
     tStatsLQ valid_frames_received;
-    tStatsLQ serial_data_received; // frames with new data, or that had none to bring
+    tStatsLQ serial_data_received; // cycles that brought what was next, or that had nothing to bring
     tStatsBytes bytes_transmitted; // what is sent again does not count
     tStatsBytes bytes_received;
 #ifdef DEVICE_IS_TRANSMITTER

@@ -270,6 +270,15 @@ uint32_t transmit(uint8_t antenna)
 // The receivers' answers
 //-------------------------------------------------------
 
+void serial_heard(uint8_t rx) // the serial LQ: a cycle brought what was next
+{
+    if (lq_serial_counted & (1 << rx)) return;
+    lq_serial_counted |= (1 << rx);
+    rxslot[rx].lq_serial.Inc();
+    if (rx == rx_selected) stats.serial_data_received.Inc();
+}
+
+
 void receive_frame(uint8_t slot, tFrame* const frame)
 {
     tRxSlot* rs = &rxslot[slot];
@@ -317,7 +326,10 @@ void receive_frame(uint8_t slot, tFrame* const frame)
     }
 
     if (is_cmd) {
-        if (is_new) receive_command_answer(frame, slot);
+        if (is_new) {
+            receive_command_answer(frame, slot);
+            serial_heard(rx);
+        }
         return;
     }
 
@@ -329,11 +341,7 @@ void receive_frame(uint8_t slot, tFrame* const frame)
             tx_output(slot, frame_data(frame), frame->data_len, frame->rx.packed);
         }
     }
-    if ((is_new || frame->rx.kind == FRAME_KIND_EMPTY) && !(lq_serial_counted & (1 << rx))) {
-        lq_serial_counted |= (1 << rx);
-        rs->lq_serial.Inc();
-        if (rx == rx_selected) stats.serial_data_received.Inc();
-    }
+    if (is_new || frame->rx.kind == FRAME_KIND_EMPTY) serial_heard(rx);
 }
 
 
