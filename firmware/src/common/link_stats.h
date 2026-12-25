@@ -27,19 +27,28 @@ extern bool connected(void);
 class tStatsLQ
 {
   public:
-    void Init(uint8_t _rate_hz) { rate_hz = _rate_hz; count = 0; LQ = 0; }
-    void SetRate(uint8_t _rate_hz) { count = ((uint32_t)count * _rate_hz) / rate_hz; rate_hz = _rate_hz; } // within the second
+    void Init(uint8_t _rate_hz) { rate_hz = _rate_hz; count = none_due = 0; LQ = 0; }
+    void SetRate(uint8_t _rate_hz) // within the second
+    {
+        count = ((uint32_t)count * _rate_hz) / rate_hz;
+        none_due = ((uint32_t)none_due * _rate_hz) / rate_hz;
+        rate_hz = _rate_hz;
+    }
     void Inc(void) { count++; }
+    void NoneDue(void) { none_due++; } // a cycle that should not have had it
     void Update1Hz(void)
     {
-        uint32_t percent = ((uint32_t)count * 100) / rate_hz; // the second is a whole number of cycles, not exactly 1000 ms
-        LQ = (percent < 100) ? percent : 100;
-        count = 0;
+        if (none_due < rate_hz) {
+            uint32_t percent = ((uint32_t)count * 100) / (rate_hz - none_due); // the second is a whole number of cycles, not exactly 1000 ms
+            LQ = (percent < 100) ? percent : 100;
+        }
+        count = none_due = 0;
     }
     uint8_t GetLQ(void) const { return LQ; }
 
   private:
     uint16_t count;
+    uint16_t none_due;
     uint8_t rate_hz;
     uint8_t LQ;
 };

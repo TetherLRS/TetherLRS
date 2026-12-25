@@ -126,9 +126,10 @@ class tTxNet
         rx[s].hears[told >> NET_LEVEL_SHIFT] = told & NET_LEVEL_MASK;
     }
 
-    // the cycle is over; a bit for each receiver that was heard
-    void Over(uint8_t heard)
+    // the cycle is over; a bit for each receiver that was heard. Returns those of which no frame was due
+    uint8_t Over(uint8_t heard)
     {
+        uint8_t none_due = 0;
         for (uint8_t s = 0; s < Config.RxCount; s++) {
             tRx* r = &rx[s];
             bool own = plan.Own(s, Config.RxCount) < Config.RxCount;
@@ -150,8 +151,12 @@ class tTxNet
             if (own) { // with a repeated frame of the Tx one of the others may have heard its answer
                 r->waits = plan.repeat;
                 r->tried = repeated;
+                if (r->waits) none_due |= 1 << s; // it comes in the next one
+            } else {
+                none_due |= 1 << s;
             }
         }
+        return none_due;
     }
 
     bool Hidden(uint8_t s) const { return rx[s].help; }
