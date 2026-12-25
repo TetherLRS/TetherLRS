@@ -10,7 +10,7 @@
 // - after SAFE_START_CNT starts in a row that ended in a hang or a crash it runs with the defaults of its serial side;
 //   what the link needs stays as stored, so the other radio still finds it
 // - on the ESP32 family an update counts as good only after SAFE_START_OK_MS of running, until then a restart goes
-//   back to the firmware before it. One that came over the link has to hear the ground radio too, rx_update.h
+//   back to the firmware before it. One that came over the link has to hear the ground radio, rx_update.h
 //*******************************************************
 #ifndef SAFE_START_H
 #define SAFE_START_H

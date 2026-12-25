@@ -535,16 +535,17 @@ esp_err_t nvs_set_blob(nvs_handle_t, const char*, const void* data, size_t len)
 }
 
 
-esp_err_t nvs_get_u8(nvs_handle_t, const char*, uint8_t* v) { if (H->nvs_update < 0) return -1; *v = H->nvs_update; return ESP_OK; }
-esp_err_t nvs_set_u8(nvs_handle_t, const char*, uint8_t v) { H->nvs_update = v; delay(1); return ESP_OK; }
+esp_err_t nvs_get_u64(nvs_handle_t, const char*, uint64_t* v) { if (!H->nvs_update) return -1; *v = H->nvs_update; return ESP_OK; }
+esp_err_t nvs_set_u64(nvs_handle_t, const char*, uint64_t v) { H->nvs_update = v; delay(1); return ESP_OK; }
 
 
 //-------------------------------------------------------
 // Flash with two firmwares. An image is whole when its last 4 bytes are the sum of the others
 //-------------------------------------------------------
 
+#include "fake/esp_image_format.h"
+
 static const esp_partition_t slots[2] = { { 0, SIM_SLOT_SIZE }, { 1, SIM_SLOT_SIZE } };
-static int slot_len[2]; // written since the last erase
 static const esp_partition_t spare = { 2, SIM_SPARE_SIZE }; // of the file system nobody uses
 
 static void flash_busy(int64_t us) { sim_irq_off(); H->now += us * 1000; sim_irq_on(); } // the processor stands still
@@ -557,6 +558,12 @@ const esp_app_desc_t* esp_ota_get_app_description(void)
     static esp_app_desc_t d;
     memcpy(d.app_elf_sha256, H->slot[H->slot_running] + SIM_ID_AT, 32);
     return &d;
+}
+
+esp_err_t esp_ota_get_partition_description(const esp_partition_t* p, esp_app_desc_t* d)
+{
+    memcpy(d->app_elf_sha256, H->slot[p->address] + SIM_ID_AT, 32);
+    return ESP_OK;
 }
 
 esp_err_t esp_ota_get_state_partition(const esp_partition_t* p, esp_ota_img_states_t* s) { *s = (esp_ota_img_states_t)H->slot_state[p->address]; return ESP_OK; }
@@ -582,7 +589,6 @@ esp_err_t esp_partition_erase_range(const esp_partition_t* p, size_t at, size_t 
     }
     if ((int)p->address == H->slot_running) H->fail(H, "it erases the firmware it runs");
     memset(H->slot[p->address] + at, 0xFF, len);
-    slot_len[p->address] = 0;
     for (; len; len -= std::min<size_t>(len, 65536)) flash_busy(900000); // slow, so that a small image takes as long as a real one
 
     return ESP_OK;
@@ -600,21 +606,28 @@ esp_err_t esp_partition_write(const esp_partition_t* p, size_t at, const void* d
         return ESP_OK;
     }
     for (size_t i = 0; i < len; i++) H->slot[p->address][at + i] &= ((const uint8_t*)data)[i]; // as flash does
-    slot_len[p->address] = at + len;
     flash_busy(1000);
     return ESP_OK;
 }
 
-esp_err_t esp_ota_set_boot_partition(const esp_partition_t* p)
+esp_err_t esp_image_verify(esp_image_load_mode_t, const esp_partition_pos_t* part, esp_image_metadata_t*)
 {
-    const uint8_t* d = H->slot[p->address];
-    int len = slot_len[p->address] - 4;
+    const uint8_t* d = H->slot[part->offset];
+    int len = SIM_SLOT_SIZE; // up to where nothing was written: an image does not end like that
+    while (len > 0 && d[len - 1] == 0xFF) len--;
+    len -= 4;
     uint32_t sum = 0, want;
     if (len < 0) return -1;
     for (int i = 0; i < len; i++) sum = sum * 31 + d[i];
     memcpy(&want, d + len, 4);
     flash_busy(100000);
-    if (sum != want) return -1;
+    return (sum == want) ? ESP_OK : -1;
+}
+
+esp_err_t esp_ota_set_boot_partition(const esp_partition_t* p)
+{
+    const esp_partition_pos_t place = { p->address, p->size };
+    if (esp_image_verify(ESP_IMAGE_VERIFY, &place, nullptr) != ESP_OK) return -1;
     H->slot_boot = p->address;
     H->slot_state[p->address] = ESP_OTA_IMG_NEW;
     return ESP_OK;

@@ -417,10 +417,11 @@ static void world_init(int receivers, uint64_t seed)
         h->node = n;
         h->drift = (rnd1() - 0.5) * 40e-6; // 20 ppm either way
         for (int i = 0; i < 6; i++) h->mac[i] = rnd();
-        h->nvs_update = -1;
+        h->nvs_update = 0;
         for (int i = 0; i < 2; i++) {
             if (!h->slot[i]) h->slot[i] = (uint8_t*)malloc(SIM_SLOT_SIZE);
-            memset(h->slot[i], i, SIM_SLOT_SIZE);
+            memset(h->slot[i], 0xFF, SIM_SLOT_SIZE);
+            memset(h->slot[i] + SIM_ID_AT, i, 32);
             h->slot_state[i] = 2; // valid
         }
         h->slot_boot = 0;

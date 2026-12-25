@@ -29,7 +29,8 @@ typedef enum {
     UPDATE_ASK = 0, // only the status is wanted; a failure told already is over with it
     UPDATE_BEGIN, // value: the image's length, data: UPDATE_ID_LEN bytes that tell it from others. The same one goes on where it was
     UPDATE_DATA, // value: the first byte's place
-    UPDATE_END, // value: the image's length. The receiver checks it, and restarts with it
+    UPDATE_END, // value: the image's length. The receiver checks it, and waits
+    UPDATE_GO, // it restarts with it
 } UPDATE_FRAME_ENUM;
 
 #define UPDATE_ID_LEN           8
@@ -49,6 +50,7 @@ typedef enum {
     UPDATE_STATE_NOT_HERE = 0, // this board cannot
     UPDATE_STATE_READY,
     UPDATE_STATE_WRITING,
+    UPDATE_STATE_CHECKED, // it is whole, and for this board
     UPDATE_STATE_DONE, // it restarts with the new one
     UPDATE_STATE_FAILED, // error tells why
 } UPDATE_STATE_ENUM;

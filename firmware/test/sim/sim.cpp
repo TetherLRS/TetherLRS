@@ -2191,9 +2191,12 @@ static std::string update_image(int len, const char* marker, uint8_t id)
     s[0] = 0xE9;
     for (int i = 0; i < 32; i++) s[SIM_ID_AT + i] = id;
     s.replace(len / 2, strlen(marker), marker);
-    uint32_t sum = 0;
-    for (int i = 0; i < len - 4; i++) sum = sum * 31 + (uint8_t)s[i];
-    memcpy(&s[len - 4], &sum, 4);
+    do { // its last byte is not one of an erased flash
+        s[1]++;
+        uint32_t sum = 0;
+        for (int i = 0; i < len - 4; i++) sum = sum * 31 + (uint8_t)s[i];
+        memcpy(&s[len - 4], &sum, 4);
+    } while (s[len - 1] == '\xFF');
     return s;
 }
 
@@ -2202,8 +2205,8 @@ static const uint32_t WINDOW = 960; // of what is on its way
 
 struct tUpdater
 {
-    enum { ASK, BEGIN, DATA, END };
-    enum { NOT_HERE, READY, WRITING, DONE, FAILED };
+    enum { ASK, BEGIN, DATA, END, GO };
+    enum { NOT_HERE, READY, WRITING, CHECKED, DONE, FAILED };
 
     const std::string& image;
     size_t pos = W.node[0].out.size();
@@ -2249,8 +2252,8 @@ struct tUpdater
         return any;
     }
 
-    // goes on until it is done, failed, or the time or the bytes are over
-    void Run(int ms, uint32_t until = UINT32_MAX)
+    // goes on until it is done, failed, or the time or the bytes are over; hold: without the restart
+    void Run(int ms, uint32_t until = UINT32_MAX, bool hold = false)
     {
         int64_t end = W.now + ms * MS;
         t_moved = W.now;
@@ -2260,6 +2263,7 @@ struct tUpdater
             if (state == FAILED && begun) return;
             if (state == READY && running == (uint8_t)image[SIM_ID_AT]) { state = DONE; return; } // the one status was lost
             if (state == NOT_HERE) return;
+            if (state == CHECKED && begun) { if (hold) return; if (W.now - t_asked > 300 * MS) Send(GO, 0); continue; }
             if (state != WRITING || !begun) {
                 if (state >= 0 && state != FAILED && (!begun || W.now - t_begun > 3000 * MS)) {
                     Send(BEGIN, image.size(), image.substr(image.size() - 8));
@@ -2404,6 +2408,80 @@ static void s_update_bad(void)
     check(get(1, "slot_running") == 0 && !W.node[1].host.nvs_update, "and it stays");
     type(0, "exit;", 1500);
     data_both_ways(400, 800, 5, "data");
+}
+
+
+// Both ends get a firmware whose frames the one before cannot hear: the receivers hold it until all of them have it, and
+// then look for the ground radio with either
+static void s_update_pair(void)
+{
+    world_init(2, 96);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", "2" } });
+    int ground = 0; // the firmware it has
+    auto go_on = [&](int ms, bool until_all_up = false) {
+        for (int64_t end = W.now + ms * MS; W.now < end; ) {
+            run_ms(50);
+            for (int n = 1; n <= 2; n++) W.path_db[0][n] = W.path_db[n][0] = (get(n, "slot_running") == ground) ? 70 : 200;
+            if (until_all_up && all_up()) return true;
+        }
+        return false;
+    };
+    auto runs = [](int slot) { return get(1, "slot_running") == slot && get(2, "slot_running") == slot; };
+    auto select = [](int slot) {
+        run_ms(1100);
+        if (!has(type(0, "+++", 1500), "OK")) type(0, ";", 200); // it was in command mode already
+        ask("setrx = " + std::to_string(slot));
+        check(run_until_true(10000, [] { return has(ask("v"), "Rx: GENERIC"); }) >= 0, "the receiver is picked");
+    };
+
+    std::string image = update_image(60000, MARKER, 0x5A);
+    for (int round = 0; round < 2; round++) { // 0: the ground radio does not get it after all
+        for (int slot = 0; slot < 2; slot++) {
+            select(slot);
+            update_open();
+            tUpdater u(image);
+            u.Run(60000, UINT32_MAX, true);
+            check(u.state == tUpdater::CHECKED, "it is there and checked");
+            run_ms(6000);
+            check(all_up() && runs(0), "and waits, the link goes on");
+            type(0, "", 3500);
+        }
+        for (int slot = 0; slot < 2; slot++) {
+            select(slot);
+            update_open();
+            tUpdater u(image);
+            u.Run(8000); // it is there already
+            check(u.state == tUpdater::DONE, "it restarts with it");
+            W.path_db[0][slot + 1] = W.path_db[slot + 1][0] = 200;
+            if (!slot) type(0, "", 3500);
+        }
+        power_off(0);
+        go_on(7000); // the last one waits 5 s for the ground radio to know
+        check(runs(1), "both run the new one");
+        if (round) { // the power goes and comes back in between
+            power_off(1);
+            power_on(1);
+            go_on(1000);
+            check(get(1, "slot_running") == 0, "after a power cut the one before runs");
+        }
+        go_on(90000); // it takes longer than their first turn
+        ground = round;
+        power_on(0);
+        check(go_on(130000, true) && runs(ground), (ground) ? "both have the link, with the new firmware" : "both have the link, with the one before");
+        go_on(130000);
+        check(all_up() && runs(ground) && !W.node[1].host.nvs_update && !W.node[2].host.nvs_update, "and it stays");
+        type(0, "exit;", 1500);
+    }
+    data_both_ways(400, 800, 5, "data");
+
+    // a firmware that came by cable meanwhile does not take turns with an older one
+    power_off(0);
+    power_off(1);
+    W.node[1].host.nvs_update = 0x1111111122222222;
+    power_on(1);
+    int starts = W.node[1].starts;
+    run_ms(130000);
+    check(W.node[1].starts == starts && !W.node[1].host.nvs_update, "one that came by cable stays");
 }
 
 
@@ -2698,7 +2776,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "lr1121", s_lr1121<0> }, { "lr1121_bonded", s_lr1121<1> }, { "dual_band", s_dual_band }, { "dual_band_single", s_dual_band_single }, { "back_soon", s_back_soon<0> }, { "back_soon_bonded", s_back_soon<1> }, { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
     { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
-    { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },
+    { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> }, { "receivers_set", s_receivers_set },
     { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "silent_back", s_silent_back }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "old_keys", s_old_keys }, { "old_one_way", s_old_one_way }, { "old_session", s_old_session }, { "short_commands", s_short_commands }, { "held_back", s_held_back }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };
