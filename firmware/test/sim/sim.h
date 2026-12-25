@@ -29,6 +29,7 @@ typedef struct
     int node;
     int radio;
     int64_t t0, t1; // the first symbol, the end
+    int64_t cut; // when its sender was stopped before the end, 0: it was not
     int64_t preamble; // ns: who listens after half of it does not catch the frame
     double hz;
     uint16_t bw_khz;
@@ -93,6 +94,7 @@ typedef struct tSimHost
 
     void (*yield)(struct tSimHost* h);
     void (*air_send)(struct tSimHost* h, const tSimFrame* f);
+    void (*air_cut)(struct tSimHost* h, int radio); // what it sends stops here
     int64_t (*air_next)(struct tSimHost* h, int radio, const tSimListen* l); // the end of the next frame it will hear, or INT64_MAX
     bool (*air_heard)(struct tSimHost* h, int radio, const tSimListen* l, int64_t end, tSimHeard* f); // the one with that end
     float (*air_rssi)(struct tSimHost* h, int radio, double hz);

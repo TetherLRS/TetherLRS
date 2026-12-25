@@ -270,6 +270,13 @@ static void w_air_send(tSimHost* h, const tSimFrame* f)
     air_changed();
 }
 
+static void w_air_cut(tSimHost* h, int radio)
+{
+    for (auto& f : W.air) if (f.node == h->node && f.radio == radio && f.t1 > h->now && !f.cut) f.cut = h->now;
+}
+
+static int64_t air_end(const tSimFrame& f) { return (f.cut) ? f.cut : f.t1; }
+
 static int64_t w_air_next(tSimHost* h, int radio, const tSimListen* l)
 {
     if (trace && l->since > h->now) printf("%10.3f  %d.%d listens at %.1f MHz, SF%d, fixed %d\n", h->now / 1e6, h->node, radio, l->hz / 1e6, l->sf, l->fixed_len);
@@ -285,10 +292,10 @@ static bool w_air_heard(tSimHost* h, int radio, const tSimListen* l, int64_t end
     float dbm = air_dbm(f, h->node, radio, l);
     float noise = noise_dbm(h->node, f->hz, f->t0, f->t1, f->bw_khz);
     double margin = dbm - noise - snr_needed(f);
-    bool bad = (rnd1() < 1 / (1 + exp(2.5 * margin))) || (rnd1() < W.loss[f->node][h->node]);
+    bool bad = (rnd1() < 1 / (1 + exp(2.5 * margin))) || (rnd1() < W.loss[f->node][h->node]) || f->cut;
 
     for (auto& o : W.air) {
-        if (&o == f || o.t1 <= f->t0 || o.t0 >= f->t1) continue;
+        if (&o == f || air_end(o) <= f->t0 || o.t0 >= f->t1) continue;
         bool own = (o.node == h->node && fabs(o.hz - f->hz) < 1e9); // its other radio sends right beside this one, in the same band
         if (own || (o.node != h->node && fabs(o.hz - f->hz) < 0.6e3 * f->bw_khz && air_dbm(&o, h->node, radio) > dbm - 6)) { W.collided++; bad = true; }
     }
@@ -310,7 +317,7 @@ static float w_air_rssi(tSimHost* h, int radio, double hz)
 {
     double mw = pow(10, noise_dbm(h->node, hz, h->now, h->now) / 10);
     for (auto& f : W.air) {
-        if (f.node == h->node || f.t0 > h->now || f.t1 < h->now || fabs(f.hz - hz) > 500e3) continue;
+        if (f.node == h->node || f.t0 > h->now || air_end(f) < h->now || fabs(f.hz - hz) > 500e3) continue;
         mw += pow(10, air_dbm(&f, h->node, radio) / 10);
     }
     return 10 * log10(mw);
@@ -331,7 +338,7 @@ static void w_uart_out(tSimHost* h, uint8_t c, int64_t t, uint32_t baud) { W.nod
 static void w_fail(tSimHost* h, const char* what)
 {
     printf("  FAILED: radio %d at %.3f s: %s\n", h->node, h->now / 1e9, what);
-    if (++failures > 20) exit(1);
+    if (++failures > 20) { fflush(stdout); _exit(1); }
 }
 
 
@@ -429,7 +436,7 @@ static void world_init(int receivers, uint64_t seed)
         h->slot_boot = 0;
         memset(h->spare, 0xA5, SIM_SPARE_SIZE); // left by another firmware
         h->spare_erased = 0;
-        h->yield = w_yield; h->air_send = w_air_send; h->air_next = w_air_next; h->air_heard = w_air_heard;
+        h->yield = w_yield; h->air_send = w_air_send; h->air_cut = w_air_cut; h->air_next = w_air_next; h->air_heard = w_air_heard;
         h->air_rssi = w_air_rssi; h->random = w_random; h->uart_in = w_uart_in; h->uart_out = w_uart_out; h->fail = w_fail;
         for (int m = 0; m < SIM_NODES; m++) W.path_db[n][m] = W.path_db[m][n] = 70;
     }
@@ -473,10 +480,13 @@ struct tFeed // a device that sends
         }
     }
 
-    void LastWhole(void) // the end, but for the rest of the MAVLink message it is at
+    void LastWhole(void) // the end, but for the rest of the message it is at, MAVLink 2 or MSP v2
     {
         size_t end = 0;
-        while (end < sent.size()) end += 12 + own[end % own.size() + 1];
+        while (end < sent.size()) {
+            const uint8_t* m = &own[end % own.size()];
+            end += (m[0] == '$') ? 9 + m[6] + 256 * m[7] : 12 + m[1];
+        }
         bytes_per_s = burst = end - sent.size();
         Until(next + 1);
         bytes_per_s = 0;
@@ -650,6 +660,25 @@ static void run_until(int64_t t)
 }
 
 
+// SIM_WATCH="96.7 100": what each radio does between these seconds
+static void watch(void)
+{
+    static double from = 0, to = 0;
+    static const char* env = getenv("SIM_WATCH");
+    if (!env || (!to && sscanf(env, "%lf %lf", &from, &to) != 2) || W.now < from * 1e9 || W.now > to * 1e9) return;
+    printf("%.2f:", W.now / 1e9);
+    for (int n = 0; n < W.num; n++) {
+        tNode* node = &W.node[n];
+        if (!node->on || node->host.now - node->host.boot < 1500 * MS) { printf(" | %d %s", n, (node->on) ? "starts" : "off"); continue; }
+        auto is = [&](const char* what, int i = 0) { return node->fn->get(what, i); };
+        printf(" | %d%s mode %d state %d%s", n, (is("bind")) ? " BIND" : "", is("mode"), is("state"), (is("connected")) ? " LINK" : "");
+        if (!n) for (int s = 1; s < W.num - 1; s++) printf("+%d", is("state", s));
+        printf(" lq %d %d rssi %d %d kHz sent %d out %d", is("lq"), is("lq_serial"), is("rssi"), is("next_khz"), node->sent, (int)node->out.size());
+    }
+    printf("\n");
+}
+
+
 static void run_ms(int64_t ms)
 {
     int64_t end = W.now + ms * MS;
@@ -657,6 +686,7 @@ static void run_ms(int64_t ms)
         int64_t t = std::min(end, W.now + 20 * MS);
         for (auto f : feeds) f->Until(t);
         run_until(t);
+        watch();
         others_until(W.now);
         others_judge();
     }

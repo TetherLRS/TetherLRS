@@ -83,6 +83,7 @@ static void chip_command(int r)
         break;
 
     case LR11XX_CMD_SET_TX: {
+        if (!c->hz) H->fail(H, "it sends without a frequency");
         if ((c->pa == LR11XX_PA_SELECT_HF_PA) != is_2p4) H->fail(H, "the other band's amplifier");
         tSimFrame f;
         tModeRadio radio = { MODEM_LORA, c->sf, (uint16_t)((c->bw_khz == 812) ? 800 : c->bw_khz), 0 };
@@ -97,6 +98,7 @@ static void chip_command(int r)
         f.radio = r;
         f.t0 = H->now + 60000; // the synthesizer locks and the PA ramps
         f.t1 = c->until;
+        f.cut = 0;
         f.preamble = (is_lora) ? (LORA_PREAMBLE * 1000000LL << c->sf) / c->bw_khz : fsk_preamble_bits(kbps) * 1000000LL / kbps;
         f.hz = c->hz;
         f.bw_khz = c->bw_khz;

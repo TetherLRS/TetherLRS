@@ -67,6 +67,7 @@ static void chip_command(int r)
         uint32_t toa_us = (SIM_IS_LORA(c->sf)) ? lora_toa_us(&radio, true, c->tx_len) : flrc_toa_us((c->sf == SIM_FLRC) ? 650 : 1300, c->tx_len);
         if (c->implicit) toa_us -= (8000UL << c->sf) / 812; // the header's symbols
         uint32_t tmo_us = ((d[1] << 8) | d[2]) * 125 / 2; // the period base is 62.5 us
+        if (!c->hz) H->fail(H, "it sends without a frequency");
         if (d[0] != SX1280_PERIODBASE_62p5_US) H->fail(H, "period base the simulation does not know");
         c->mode = CHIP_TX;
         c->tx_cut = (tmo_us && toa_us > tmo_us);
@@ -75,6 +76,7 @@ static void chip_command(int r)
         f.radio = r;
         f.t0 = H->now + 60000; // the synthesizer locks and the PA ramps
         f.t1 = c->until;
+        f.cut = 0;
         f.preamble = (SIM_IS_LORA(c->sf)) ? (LORA_PREAMBLE * 1000000LL << c->sf) / 812.5 : (c->sf == SIM_FLRC) ? 49000 : 24600;
         f.hz = c->hz;
         f.sf = c->sf;

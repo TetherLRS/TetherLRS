@@ -85,8 +85,12 @@ static uint8_t chip_answer(int r, int i); // the i-th byte of a transaction
 extern const uint32_t CHIP_SENT, CHIP_HEARD, CHIP_TIMEOUT; // its interrupts
 
 
+static bool chip_sends(const tChip* c) { return (c->mode == CHIP_TX && !c->tx_cut && H->now < c->until); }
+
+
 static void chip_reset(tChip* c)
 {
+    if (chip_sends(c)) H->air_cut(H, c - chip);
     void (*isr)(void) = c->isr;
     bool dead = c->dead;
     memset((void*)c, 0, sizeof(tChip));
@@ -175,7 +179,12 @@ void sim_pins(uint64_t mask, bool high)
     for (int r = 0; r < SIM_RADIO_NUM; r++) {
         tChip* c = &chip[r];
         if (mask & (1ULL << pin_cs[r])) {
-            if (high && c->selected && c->num && !chip_hung(r)) chip_command(r);
+            if (high && c->selected && c->num && !chip_hung(r)) {
+                bool sends = chip_sends(c);
+                int64_t until = c->until;
+                chip_command(r);
+                if (sends && (c->mode != CHIP_TX || c->until != until)) H->air_cut(H, r);
+            }
             c->selected = !high;
             c->num = 0;
         }
@@ -685,6 +694,7 @@ static bool node_set(const char* name, const char* value)
 static int node_get(const char* what, int i)
 {
     if (!strcmp(what, "connected")) return connected();
+    if (!strcmp(what, "net")) return Config.Net;
     if (!strcmp(what, "param")) { // the i-th of the settings of both ends, -1: there are no more
         tParams p;
         for (uint8_t k = 0; k < PARAMS_NUM; k++) if (param_table[k].kind != PARAM_PHRASE && !p.IsTx(k) && !p.IsRx(k) && !i--) return *p.Value(k);
@@ -696,6 +706,8 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "channels")) return fhss.Cnt(ANTENNA_1);
     if (!strcmp(what, "channel_khz")) return fhss.KHz(ANTENNA_1, i);
     if (!strcmp(what, "bind")) return bind.IsInBind();
+    if (!strcmp(what, "phrase")) { int sum = 0; for (char c : Setup.Common[Config.ConfigId].BindPhrase) sum = 31 * sum + c; return sum; }
+    if (!strcmp(what, "sync_word")) return Config.FrameSyncWord;
     if (!strcmp(what, "mode")) return Config.Mode;
     if (!strcmp(what, "stored")) { // what it has now would be there after its power went
         static tSetup s;
@@ -725,16 +737,19 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "stream_asked")) return stream.asked_num;
     if (!strcmp(what, "stream_spoil")) { uint8_t b[24]; for (auto& c : b) c = H->random(H); stream.Put(0, b, sizeof(b)); return 1; }
     if (!strcmp(what, "slot_running")) return H->slot_running;
+    if (!strcmp(what, "sends_next")) return link_state == LINK_STATE_TRANSMIT_SEND; // all is made, it waits for the frame's time
     if (!strcmp(what, "stands_still")) { H->now += i * 1000000LL; return 1; } // for so many ms
     if (!strcmp(what, "radio_well")) { chip[i].dead = false; return 1; } // at its next reset
     if (!strcmp(what, "radio_restarts")) { chip_reset(&chip[i]); return 1; } // by itself, the firmware does not know
     if (!strcmp(what, "radio_hangs") || !strcmp(what, "radio_dead")) { // from here on
+        if (chip_sends(&chip[i])) H->air_cut(H, i);
         chip[i].mode = CHIP_STANDBY;
         chip[i].until = chip[i].busy_until = INT64_MAX;
         chip[i].dead = !strcmp(what, "radio_dead");
         return 1;
     }
 #ifdef SIM_TX
+    if (!strcmp(what, "pstore")) { tasks.Set(TASK_PARAM_STORE); return 1; } // as the display does
     if (!strcmp(what, "keys")) { screen.keys = i; return 1; }
     if (!strcmp(what, "screen")) return screen.ram[i / 128][i % 128];
     if (!strcmp(what, "screen_on")) return screen.on && screen.pump && screen.mode == 0x02;
@@ -747,7 +762,6 @@ static int node_get(const char* what, int i)
     }
     if (!strcmp(what, "baud")) return Serials.baud;
     if (!strcmp(what, "slot")) return slot_connected(i);
-    if (!strcmp(what, "net")) return Config.Net;
     if (!strcmp(what, "net_hidden")) return net.Hidden(i);
     if (!strcmp(what, "net_via")) return net.Via(i);
     if (!strcmp(what, "net_direct")) return net.Direct(i);
