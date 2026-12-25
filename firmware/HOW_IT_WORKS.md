@@ -122,6 +122,8 @@ them are on one channel for the whole cycle, so each hears the answers of the ot
 - A receiver without a link listens to the answers of the others too, and finds the cycle by them; the ground radio calls it
   through each of them in turn.
 
+A cycle in which a receiver has no turn does not count in the LQ the ground radio shows for it.
+
 The 3 bytes of each frame are its price. A receiver knows them from its settings, so all of a network have the same `Relay`.
 In the EU region on 868 MHz it stays off: the time on air is counted per channel, and all the turns of a cycle are on one.
 
@@ -147,9 +149,10 @@ A frame with no data has no number and is not sent again. An end that starts aga
 not notice, it leaves out the number that this end would take for the last one. A receiver that starts again also sends its
 version and settings until they have arrived: the ground radio would go on with the old ones.
 
-The command that stores the settings carries them, and goes until each connected receiver has it, for two seconds and 24
-cycles at most: the ground radio starts over after it, and a receiver that missed it would be left with the old ones. A
-receiver that has it stores and starts over four cycles after it came for the last time, so that the Tx hears of it.
+The command that stores the settings carries them, and goes until each receiver that was connected when it began has it, for
+two seconds and 24 cycles at most, also when one of them is not heard for a moment: the ground radio starts over after it,
+and a receiver that missed it would be left with the old ones. A receiver that has it stores and starts over four cycles
+after it came for the last time, so that the Tx hears of it.
 
 ## Compression
 
@@ -214,7 +217,8 @@ With Privacy off everything is in plain text and only the bind phrase keeps link
 A bind has a channel of its own and the lowest power, in Long (`common/bind.h`). Both ends send one frame each again and
 again: the Tx its settings and its half of the key, by turns with the link's key sealed for this receiver, the receiver
 what it is and its half. The receiver that has everything says so for six cycles, stores and starts over; the Tx does when
-it hears that, or when the link of the bind ends after it has sent everything. The receiver also tells the modes it can run
+it hears that, or when the link of the bind ends after everything went out and four frames had no answer: with the EU's 10 % of
+the time each end sends only every 0.85 s, and one lost answer ends that link. The receiver also tells the modes it can run
 with the Tx's settings: a Tx in one the receiver does not have goes on to the next slower one both have, unless other
 receivers are connected in it.
 
