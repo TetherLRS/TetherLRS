@@ -199,8 +199,7 @@ void init_hw(void)
     fan.Init();
     dbg.Init();
 
-    sx.Init();
-    sx2.Init();
+    radios_init();
 
     setup_init();
 

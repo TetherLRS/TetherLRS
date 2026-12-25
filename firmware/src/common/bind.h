@@ -107,6 +107,7 @@ class tBind
     bool modes_known; // the receiver told its
     bool key_turn; // the public half and the sealed key go by turns
     bool all_sent; // the receiver may have it all: a link that ends now is the end of the bind
+    uint8_t link_key[CRYPTO_BIND_KEY_LEN]; // the settings get it at the end: until then the receiver they know keeps its link
 #else
     void key_stir(void);
     uint16_t modes; // it can run with the Tx's settings
@@ -178,6 +179,9 @@ uint8_t tBind::Do(void)
 #endif
     if (!ended || pressed_ms > BIND_BUTTON_DEBOUNCE_MS) return BIND_TASK_NONE; // a button held at the start means something else
     ended = false;
+#ifdef DEVICE_IS_TRANSMITTER
+    if (HW_PRIVACY && all_sent) memcpy(Setup.bind_key[Config.ConfigId], link_key, CRYPTO_BIND_KEY_LEN);
+#endif
     return BIND_TASK_END;
 }
 
@@ -295,11 +299,11 @@ void tBind::key_start(void)
         memcpy(random + i, &r, 8);
     }
     // several receivers have one key: that of the first bind stays for the others
-    uint8_t* const bind_key = Setup.bind_key[Config.ConfigId];
-    if (Setup.Common[Config.ConfigId].RxCount == 0 || !crypto_key_there(bind_key, CRYPTO_BIND_KEY_LEN)) {
+    memcpy(link_key, Setup.bind_key[Config.ConfigId], CRYPTO_BIND_KEY_LEN);
+    if (Setup.Common[Config.ConfigId].RxCount == 0 || !crypto_key_there(link_key, CRYPTO_BIND_KEY_LEN)) {
         for (uint8_t i = 0; i < CRYPTO_BIND_KEY_LEN; i += 8) {
             uint64_t r = setup_new_random();
-            memcpy(bind_key + i, &r, 8);
+            memcpy(link_key + i, &r, 8);
         }
     }
     key.Start(random);
@@ -320,7 +324,7 @@ void tBind::MakeFrame(void)
         key_turn = !key_turn; // the public half goes on, the receiver may have started again
         if (key.Agreed() && key_turn) {
             frame.key_kind = BIND_KEY_SEALED;
-            key.Seal(frame.key, Setup.bind_key[Config.ConfigId]);
+            key.Seal(frame.key, link_key);
         } else {
             frame.key_kind = BIND_KEY_PUBLIC;
             memcpy(frame.key, key.Public(), 32);
@@ -350,7 +354,7 @@ void tBind::frame_taken(void)
     common->PeerRadioBands = peer.radio_bands;
     if (!others) take_band(common, peer.radio_bands);
     take_modes(peer.modes);
-    if (peer.done) ended = true;
+    if (peer.done) ended = all_sent = true;
 }
 
 #endif

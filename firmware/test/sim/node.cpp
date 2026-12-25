@@ -694,6 +694,7 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "mode")) return Config.Mode;
     if (!strcmp(what, "band")) return Config.FrequencyBand;
     if (!strcmp(what, "band2")) return Config.Band2;
+    if (!strcmp(what, "move")) return link_move.planned;
     if (!strcmp(what, "scheme")) return Config.RadioScheme;
 #ifndef SIM_TX
     if (!strcmp(what, "data_up")) return rx_link_data_up(); // what the autopilot's flow control goes by

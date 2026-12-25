@@ -38,6 +38,7 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
 
     void AfterReset(void)
     {
+        sx127x_compatible = false;
         for (uint8_t i = 0; i < 3; i++) { // no idea what we should do if it fails, so give it 3 chances
             LoadPram();
             EnablePram();
@@ -97,8 +98,9 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
             uint8_t bw = (gconfig->Bw_khz == 125) ? LR20XX_LORA_BW_125 : (gconfig->Bw_khz == 250) ? LR20XX_LORA_BW_250 :
                          (gconfig->Bw_khz == 500) ? LR20XX_LORA_BW_500 : LR20XX_LORA_BW_812;
             SetPacketType(LR20XX_PACKET_TYPE_LORA);
+            disable_sx127x_compatibility();
             SetLoraModulationParams(gconfig->Rate, bw, (is_2p4()) ? LR20XX_LORA_CR_LI_4_5 : LR20XX_LORA_CR_4_5, LR20XX_LORA_LDRO_OFF); // recommended setting for BW500
-            if (Config.Mode == MODE_LONG_7X) EnableSx127xCompatibility();
+            if (Config.Mode == MODE_LONG_7X) enable_sx127x_compatibility();
             set_packet_params();
         } else if (gconfig->Modem == MODEM_FLRC) { // bandwidths the closest to the SX128x's
             SetPacketType(LR20XX_PACKET_TYPE_FLRC);
@@ -229,8 +231,9 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
         } else if (gconfig->Modem == MODEM_FLRC) { // it has no SNR
             GetPacketStatusFLRC(&rssi, &rssi_s);
             *Snr = SNR_INVALID;
-        } else {
+        } else { // what the chip gives here is a link quality
             GetPacketStatusFSK(&rssi, &rssi_s, Snr);
+            *Snr = SNR_INVALID;
         }
         *RssiSync = rssi_limited(-(rssi / 2));
     }
@@ -243,6 +246,24 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
 
     uint8_t head[16]; // the start of a frame read ahead
     uint8_t head_len;
+
+    // it stays set in other modes, as on the LR11xx: what was there comes back after it
+    enum { SX127X_REG = 0x00F30A14, SX127X_MASK = 3 << 18 };
+    bool sx127x_compatible;
+    uint32_t sx127x_before;
+
+    void enable_sx127x_compatibility(void)
+    {
+        ReadRegMem32(SX127X_REG, &sx127x_before, 1);
+        EnableSx127xCompatibility();
+        sx127x_compatible = true;
+    }
+
+    void disable_sx127x_compatibility(void)
+    {
+        if (sx127x_compatible) WriteRegMemMask32(SX127X_REG, SX127X_MASK, sx127x_before & SX127X_MASK);
+        sx127x_compatible = false;
+    }
 
     void power_calc(int8_t power_dbm)
     {

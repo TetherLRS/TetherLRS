@@ -483,7 +483,9 @@ void answer_prepare(uint8_t antenna)
         // nothing under the session's key at a time that only a STARTUP told, which may be an old one: its nonce would come
         // again, or this end could not send until then
         bool ask = link_hello || !crypto.SessionKeys() || rx_keys != RX_KEYS_GOOD;
-        answer_ready = (ask) ? prepare_hello(antenna) : prepare_frame(antenna);
+        // it left the lanes behind with the band and the Tx does not know yet what of lane B's arrived: nothing new before that
+        bool lanes_gone = !ask && Config.Bonded && !Config.Lanes && !bond_single_rx;
+        answer_ready = (ask) ? prepare_hello(antenna) : (!lanes_gone && prepare_frame(antenna));
         if (!answer_ready) out_frames_held(&sender, rx_lanes());
     }
     if (answer_ready && !transmit_listens_first(antenna)) answer_load();

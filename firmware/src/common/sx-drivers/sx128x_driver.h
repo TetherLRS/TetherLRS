@@ -137,7 +137,9 @@ class Sx128xDriver : public tRadioChip<Sx128xDriverBase>
         if (is_lora()) {
             Sx128xDriverBase::GetPacketStatus(&rssi, Snr);
         } else { // FLRC has no SNR
-            GetPacketStatusFLRC(&rssi);
+            uint8_t status[2];
+            ReadCommand(SX1280_CMD_GET_PACKET_STATUS, status, 2);
+            rssi = -(int16_t)(status[1] / 2); // the library takes the byte before it, which is LoRa's
             *Snr = SNR_INVALID;
         }
         *RssiSync = rssi_limited(rssi);

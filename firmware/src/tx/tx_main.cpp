@@ -257,8 +257,7 @@ void init_hw(void)
     Serials.Init(Setup.Tx[Config.ConfigId].SerialPort, Config.SerialBaudrate, Setup.Tx[Config.ConfigId].SerialBaudrate == SERIAL_BAUDRATE_AUTO,
                  Setup.Tx[Config.ConfigId].SerialPort2, Config.SerialBaudrate2);
 
-    sx.Init(); // these take time
-    sx2.Init();
+    radios_init(); // these take time
 
     __enable_irq();
 }

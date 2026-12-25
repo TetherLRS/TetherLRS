@@ -98,8 +98,8 @@ class tMspParser
         }
         if (n < header_len()) return false;
         if (n == header_len()) {
-            size = n + PayloadLen() + 1;
-            if (size > sizeof(buf)) Init();
+            uint32_t whole = (uint32_t)n + PayloadLen() + 1; // a length close to 65535 does not go round
+            if (whole > sizeof(buf)) Init(); else size = whole;
             return false;
         }
         if (n < size) return false;

@@ -209,6 +209,21 @@ int main(void)
         check("  always a mode the radio has", there);
     }
 
+    //-- Mode = auto without a link: every radio takes the same turns, also one that lacks the EU's XLong
+
+    if (HW_BANDS & BAND_BIT(BAND_868_MHZ) && HW_REGIONS & (1 << REGION_EU) && HW_MODES_SUB_GHZ & MODE_BIT(LONG)) {
+        auto turns = [&](uint8_t region, uint32_t meet_ms, uint32_t far_ms, uint32_t fast_ms) {
+            start_with(SETUP_FREQUENCY_BAND_868_MHZ, region, MODE_AUTO, 0);
+            for (uint32_t t = 0; t < 60000; t += 10) {
+                uint32_t in = t % (meet_ms + far_ms + fast_ms);
+                if (mode_auto_turn(t) != ((in < meet_ms) ? AUTO_TURN_MEETING : (in < meet_ms + far_ms) ? AUTO_TURN_FARTHEST : AUTO_TURN_FASTEST)) return false;
+            }
+            return true;
+        };
+        check("auto's turns in the EU: 3 s, 11.2 s for its XLong, 3 s", turns(REGION_EU, 3000, 11200, 3000));
+        check("  elsewhere: 3 s each", turns(REGION_FREE, 3000, 3000, 3000));
+    }
+
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails ? 1 : 0;
 }

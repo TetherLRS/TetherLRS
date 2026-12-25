@@ -327,6 +327,8 @@ void receive_frame(uint8_t slot, tFrame* const frame)
     stream.Heard(rx, frame->rx.kind == FRAME_KIND_DATA && frame->data_len, frame->rx.packed);
 
     bool is_cmd = (frame->rx.kind == FRAME_KIND_CMD);
+    // the receiver has not heard yet that the lanes are one: what it still sends on lane B it will send behind lane A's
+    if (Config.Bonded && slot == BOND_LANE_B && bond_single && !is_cmd) return;
     bool to_the_end = !is_cmd && (frame->rx.packed || Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT);
     bool is_new = false;
     if (is_cmd || (frame->rx.kind == FRAME_KIND_DATA && slot_connected(slot))) {
