@@ -1642,6 +1642,28 @@ template <int SLOW> static void s_slow_port(void)
 
 
 // telemetry gets compressed: more than twice what the link carries of anything else goes through, whole
+template <int BAUD> static void s_fast_port(void) // more than a port at 230400 can take: telemetry, compressed
+{
+    char baud[8];
+    snprintf(baud, sizeof(baud), "%d", BAUD);
+    world_init(1, 107);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Turbo+" }, { "Radio Scheme", "dual bonded" }, { "Tx Ser Baudrate", baud } }, { { "Rx Ser Baudrate", baud } });
+    run_ms(3000);
+    data_both_ways(15000, 15000, 5, "data", 1, BAUD);
+    tFeed gcs = { 0, 0, BAUD, 5000, 200 }, fc = { 1, 1, BAUD, 30000, 400 };
+    gcs.own = from_ground(false, 50000);
+    fc.own = telemetry(0, 200000);
+    tTake at_fc(1, &gcs), at_gcs(0, &fc);
+    feeds = { &gcs, &fc };
+    run_ms(10000);
+    gcs.bytes_per_s = fc.bytes_per_s = 0;
+    run_ms(2000);
+    feeds.clear();
+    at_fc.Whole("5000 bytes/s from ground");
+    at_gcs.Whole("telemetry, 30000 bytes/s to ground");
+}
+
+
 template <int BONDED> static void s_compressed(void)
 {
     world_init(1, 101 + BONDED);
@@ -2351,7 +2373,7 @@ static void s_display(void)
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
-    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> },
+    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> },
     { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },

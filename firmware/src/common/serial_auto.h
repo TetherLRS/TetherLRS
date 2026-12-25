@@ -8,7 +8,8 @@
 // Finds the speed of whatever is on the ground radio's serial port, for Tx Ser Baudrate = auto. At another speed than
 // the port's bytes come without their stop bit: a ground station's heartbeat has such bytes 999 times out of 1000,
 // data at the port's speed never. So it needs to know nothing of what the data are, and it cannot tell without any:
-// for a program which only listens the port stays at the speed it had, 115200 from the start.
+// for a program which only listens the port stays at the speed it had, 115200 from the start. The speeds above 230400 are
+// not looked for: data that much faster than the port can look whole, or as nothing at all.
 //*******************************************************
 #ifndef SERIAL_AUTO_H
 #define SERIAL_AUTO_H

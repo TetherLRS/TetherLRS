@@ -335,7 +335,7 @@ void setup_configure_link(void)
 // From the setup
 //-------------------------------------------------------
 
-// SERIAL_BAUDRATE_ENUM: 57600, 115200, 230400. Auto starts with 115200, and stays there on a port it does not work on
+// SERIAL_BAUDRATE_ENUM: from 57600 each is twice the one before. Auto starts with 115200, and stays there on a port it does not work on
 uint32_t baudrate_of(uint8_t setting) { return (setting == SERIAL_BAUDRATE_AUTO) ? 115200 : 57600UL << setting; }
 
 
@@ -399,6 +399,10 @@ void setup_configure_config(uint8_t config_id)
     Config.PowerIdx = own->Power;
     Config.SerialBaudrate = baudrate_of(own->SerialBaudrate);
     Config.SerialBaudrate2 = baudrate_of(own->SerialBaudrate2);
+#ifdef DEVICE_IS_TRANSMITTER // the wireless modules know no higher one
+    if (own->SerialPort == TX_SERIAL_PORT_WIRELESS_BRIDGE && Config.SerialBaudrate > 230400) Config.SerialBaudrate = 230400;
+    if (own->SerialPort2 == TX_SERIAL_PORT2_WIRELESS_BRIDGE && Config.SerialBaudrate2 > 230400) Config.SerialBaudrate2 = 230400;
+#endif
 
     setup_configure_link();
 }

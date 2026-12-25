@@ -1,7 +1,7 @@
 // The tool's state and what the pages ask of the device. One connection at a time.
 
 import { DeviceLink, sleep } from './device/link';
-import { TX_BAUDS, TxSession } from './device/tx';
+import { FAST_BAUDS, TX_BAUDS, TxSession } from './device/tx';
 import { RX_BAUDS, RxSession } from './device/rx';
 import type { LinkStats, CustomPlan, DeviceVersion, Param, ParamOptions, RxInfo } from './device/cli-parse';
 import { runLoopback, type BenchmarkOptions, type BenchmarkProgress, type BenchmarkResult } from './device/benchmark';
@@ -78,7 +78,7 @@ class App {
   private statusNow = $state('');
   private errorNow = $state('');
   portKey = $state('');
-  baud = $state(0); // 0 = try 115200, 57600, 230400
+  baud = $state(0); // 0 = try them all
   version = $state<DeviceVersion | undefined>();
   params = $state<Param[]>([]);
   options = $state<Record<string, ParamOptions>>({});
@@ -178,8 +178,8 @@ class App {
     this.error = '';
     const rx = entry.kind === 'tlrs-rx';
     // a remembered baud rate first, then the default and the others: a Tx which finds the speed itself answers at the first
-    const txBauds = this.baud ? [this.baud] : [...new Set([entry.known?.baud ?? TX_BAUDS[0], ...TX_BAUDS])];
-    const rxBauds = this.baud ? [this.baud] : RX_BAUDS;
+    const txBauds = this.baud ? [this.baud] : [...new Set([entry.known?.baud ?? TX_BAUDS[0], ...TX_BAUDS, ...FAST_BAUDS])];
+    const rxBauds = this.baud ? [this.baud] : [...RX_BAUDS, ...FAST_BAUDS];
     const tries = [
       ...(rx ? [] : txBauds.map((baud) => ({ baud, asRx: false }))),
       // also behind an adapter that told nothing: a receiver in transparent mode does not say what it is

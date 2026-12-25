@@ -16,7 +16,7 @@
 // (version_to_str), so the 6 bits the link carries it in show it as such on the other end too
 #define VERSION             20000 // leading zero makes it octal!
 #define VERSIONONLYSTR      "v2.0-dev"
-#define SETUPLAYOUT         20000 // this should be changed then Setup struct and/or serial changes
+#define SETUPLAYOUT         20001 // this should be changed then Setup struct and/or serial changes
 
 // Note: The setup layout version does not need to be changed when parameter option lists
 // are merely extended. This is handled gracefully by sanitize.
@@ -55,7 +55,7 @@
 #define SETUP_TX_SERIAL_PORT2           0 // 0: none, 1: serial port, 2: wbridge (BT/ESP) port, 3: serial2
 
 
-#define SETUP_TX_SERIAL_BAUDRATE        3 // 0: 57600, 1: 115200, 2: 230400, 3: auto
+#define SETUP_TX_SERIAL_BAUDRATE        5 // SERIAL_BAUDRATE_ENUM, auto
 
 #define SETUP_TX_POWER                  CPOWER
 
@@ -69,7 +69,7 @@
 
 #define SETUP_RX_SERIAL_PORT            0 // 0: serial, 1: can, 2: canfd
 
-#define SETUP_RX_SERIAL_BAUDRATE        1 // 0: 57600, 1: 115200, 2: 230400 (TetherLRS: 115200 carries every mode)
+#define SETUP_RX_SERIAL_BAUDRATE        1 // SERIAL_BAUDRATE_ENUM, 115200
 
 #define SETUP_RX_POWER                  CPOWER
 

@@ -46,7 +46,7 @@ uint8_t mode_auto_base(uint16_t modes);
 #define PARAMS_DIV            "enabled,antenna1,antenna2,r:en t:ant1,r:en t:ant2"
 #define PARAMS_DIV_CLI        "enabled,antenna1,antenna2,r:en. t:ant1,r:en. t:ant2"
 #define PARAMS_DIV_SHORT      "enabled,antenna1,antenna2,ren ta1,ren ta2"
-#define PARAMS_BAUDS          "57600,115200,230400"
+#define PARAMS_BAUDS          "57600,115200,230400,460800,921600"
 
 #define PARAMS_COMMON(X) \
   X( Common[0].BindPhrase,     PHRASE, "Bind Phrase",      "BIND_PHRASE",      "", "", "", nullptr )\

@@ -150,7 +150,7 @@ void sik_bindphrase_from_netid(char* const bp, uint16_t netid) // bp gets 6 char
 
 
 // SERIAL_SPEED is the baud rate in thousands, as SiK
-const uint16_t sik_serial_speeds[] = { 57, 115, 230 }; // in the order of SERIAL_BAUDRATE_ENUM
+const uint16_t sik_serial_speeds[] = { 57, 115, 230, 460, 921 }; // in the order of SERIAL_BAUDRATE_ENUM
 
 int8_t sik_serial_speed_to_idx(uint32_t v)
 {

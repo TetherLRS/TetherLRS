@@ -21,6 +21,7 @@ import { parseSession, parseHistory, type Session, type SessionRecord } from './
 import { parseScanLine, type ScanPass } from './scan';
 
 export const TX_BAUDS = [115200, 57600, 230400]; // the default first, then SiK's 57600
+export const FAST_BAUDS = [460800, 921600]; // a radio has them only where somebody chose them: tried last
 const FIRST_ANSWER_MS = 1000; // of a command: a busy PC or a slow adapter may take that long
 const GUARD_MS = 1100; // the firmware wants 1 s of silence before and after "+++"
 

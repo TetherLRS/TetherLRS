@@ -13,7 +13,7 @@
   import { linkMetrics } from '$lib/link-metrics';
   import LinkGraph from './LinkGraph.svelte';
   import LinkTiles from './LinkTiles.svelte';
-  import { TX_BAUDS } from '$lib/device/tx';
+  import { FAST_BAUDS, TX_BAUDS } from '$lib/device/tx';
   import Icon from './Icon.svelte';
   import PortList from './PortList.svelte';
 
@@ -142,7 +142,7 @@
       <span class="caption">Baud rate</span>
       <select bind:value={app.baud} disabled={app.state !== 'idle'}>
         <option value={0}>Automatic</option>
-        {#each TX_BAUDS as b}
+        {#each [...TX_BAUDS, ...FAST_BAUDS] as b}
           <option value={b}>{b}</option>
         {/each}
       </select>
