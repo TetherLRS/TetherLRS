@@ -275,7 +275,7 @@ class tRadio : public tChip
     }
 
   private:
-    enum { BUSY_TMO_MS = 50, RESET_TMO_MS = 1000, RESET_AGAIN_MS = 2000, DEAD_AGAIN_MS = 60000, LOOK_MS = 100 }; // commands take some ms at most
+    enum { BUSY_TMO_MS = 50, RESET_TMO_MS = 1000, DEAD_TMO_MS = 300, RESET_AGAIN_MS = 2000, DEAD_AGAIN_MS = 60000, LOOK_MS = 100 }; // commands take some ms at most
 
     void reset(void)
     {
@@ -291,7 +291,7 @@ class tRadio : public tChip
     void after_reset(void)
     {
         stuck = lost = false;
-        if (tSocket::HAS_RESET) wait_on_busy(RESET_TMO_MS);
+        if (tSocket::HAS_RESET) wait_on_busy((dead) ? DEAD_TMO_MS : RESET_TMO_MS); // the other radio's link waits
         treset_ms = millis32();
         band = UINT8_MAX;
         this->AfterReset();

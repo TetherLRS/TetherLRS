@@ -71,16 +71,26 @@ void radios_idle(void)
 }
 
 
-// each loop: a radio that hung misses some frames, and the link goes on
+void radio_tune(uint8_t antenna)
+{
+    uint32_t freq_reg = radio_freq_reg(antenna, fhss.CurrKHz(antenna));
+    if (antenna == ANTENNA_1) sx.SetRfFrequency(freq_reg); else sx2.SetRfFrequency(freq_reg);
+}
+
+
+// each loop: a radio that hung misses some frames, and the link goes on. The reset took its frequency too, and a frame
+// may be due in this very cycle
 void radios_unstick(void)
 {
     if (sx.Unstick()) {
         event_log.RadioHung();
-        if (RADIOS_ONE_RESET) sx2.WasReset();
+        radio_tune(ANTENNA_1);
+        if (RADIOS_ONE_RESET) { sx2.WasReset(); radio_tune(ANTENNA_2); }
     }
     if (sx2.Unstick()) {
         event_log.RadioHung();
-        if (RADIOS_ONE_RESET) sx.WasReset();
+        radio_tune(ANTENNA_2);
+        if (RADIOS_ONE_RESET) { sx.WasReset(); radio_tune(ANTENNA_1); }
     }
 }
 
@@ -92,8 +102,8 @@ void radios_tune(void)
 {
     sx.Look();
     sx2.Look();
-    sx.SetRfFrequency(radio_freq_reg(ANTENNA_1, fhss.CurrKHz(ANTENNA_1)));
-    sx2.SetRfFrequency(radio_freq_reg(ANTENNA_2, fhss.CurrKHz(ANTENNA_2)));
+    radio_tune(ANTENNA_1);
+    radio_tune(ANTENNA_2);
 }
 
 

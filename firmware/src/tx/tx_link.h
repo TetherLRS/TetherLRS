@@ -272,6 +272,7 @@ uint32_t transmit(uint8_t antenna)
     bool lanes = !in_bind && out_lanes();
     uint8_t len_a = (in_bind) ? FRAME_TX_RX_LEN : outFrame[LINK_LANE_A].len;
     uint8_t len_b = (lanes) ? outFrame[LINK_LANE_B].len : len_a;
+    if (sysTasksWaiting() > 1) cycle_late = true; // a radio that hung, or its reset, took the time
     if (!frame_ready || cycle_late || !transmit_go(antenna, len_a, len_b)) { // the next cycle sends it, one way too
         if (!in_bind) out_frames_held(&sender, lanes);
         link_task_sent = false;
