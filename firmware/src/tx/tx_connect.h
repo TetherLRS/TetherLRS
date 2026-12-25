@@ -288,7 +288,7 @@ void link_update_1hz(void)
 {
     stats.Update1Hz();
     for (uint8_t s = 0; s < link_frames(); s++) { rxslot[s].lq.Update1Hz(); rxslot[s].lq_serial.Update1Hz(); }
-    if (!bind.IsInBind()) history_update_1hz();
+    if (HISTORY_THERE && !bind.IsInBind()) history_update_1hz();
     bond_update_1hz();
     channel_watch_due = true;
 

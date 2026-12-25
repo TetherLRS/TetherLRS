@@ -48,7 +48,7 @@ class tRxFlowControl
     }
 
     // to the link
-    void Sent(uint16_t len) { sent += len; }
+    void Sent(uint16_t len) { if (sent < 1000000) sent += len; } // far more than a second's, and it can be multiplied below
 
     // no link: no change
     bool Idle(uint32_t now_ms, uint8_t* const txbuf)
@@ -90,7 +90,7 @@ class tRxFlowControl
         *txbuf = (pile == PILE_GROWS) ? 0 : (pile == PILE) ? r->txbuf_much : (gone) ? r->txbuf_little : by_use(data_len, frame_ms, fresh_1000);
         if (pile == PILE_NONE && *txbuf == 100) { // the measurement goes on, with what of it is of the time left
             told_ms -= 1000 - r->again_ms;
-            sent = (uint64_t)sent * (1000 - r->again_ms) / 1000;
+            sent = sent * (1000 - r->again_ms) / 1000;
         } else {
             sent = 0;
         }
@@ -107,7 +107,7 @@ class tRxFlowControl
         int16_t d = fresh_1000 - fresh;
         if (d < -fresh_slack || d > fresh_slack) { fresh = fresh_1000; fresh_slack = 10; } else if (fresh_slack) fresh_slack--;
         uint32_t most = (uint32_t)((fresh < 500) ? 500 : fresh) * data_len / ((frame_ms) ? frame_ms : 1);
-        uint32_t use = (most) ? (uint64_t)sent * 100 / most : 100;
+        uint32_t use = (most) ? sent * 100 / most : 100;
 
         if (use > 95) return 0;
         if (use > 85) return 30;

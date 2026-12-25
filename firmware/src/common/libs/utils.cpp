@@ -6,7 +6,6 @@
 // Texts
 //*******************************************************
 
-#include <ctype.h>
 #include <string.h>
 #include "utils.h"
 
@@ -24,13 +23,16 @@ void strstrbufcpy(char* const s, const char* const field, uint16_t len)
 }
 
 
+char to_lower(char c) { return (c >= 'A' && c <= 'Z') ? c + ('a' - 'A') : c; }
+
+
 // as one types a name: case, blanks and '_' do not count
 bool same_text(const char* a, const char* b)
 {
     while (true) {
         while (*a == ' ' || *a == '_') a++;
         while (*b == ' ' || *b == '_') b++;
-        if (tolower((uint8_t)*a) != tolower((uint8_t)*b)) return false;
+        if (to_lower(*a) != to_lower(*b)) return false;
         if (!*a) return true;
         a++;
         b++;

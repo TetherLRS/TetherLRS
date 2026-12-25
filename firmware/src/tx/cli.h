@@ -786,7 +786,7 @@ tTxCli::PRINT_ENUM tTxCli::print_log_rx(void)
 
 void tTxCli::history(void)
 {
-    if (!link_history.SectorNum()) { putsn("err: this radio keeps none"); return; }
+    if (!HISTORY_THERE || !link_history.SectorNum()) { putsn("err: this radio keeps none"); return; }
     if (!link_history.Last()) { putsn("  no session yet"); return; }
     history_wanted = (!number_there) ? 0 : (number < UINT16_MAX) ? number : UINT16_MAX;
     history_sector = link_history.SectorOldest();

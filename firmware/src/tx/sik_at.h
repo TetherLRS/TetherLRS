@@ -76,7 +76,7 @@ bool sik_at_parse(const char* line, tSikAtCmd* const c)
     uint8_t len = 0;
     for (; *line && len < sizeof(s) - 1; line++) {
         if (*line == ' ') continue;
-        s[len++] = toupper(*line);
+        s[len++] = (*line >= 'a' && *line <= 'z') ? *line - ('a' - 'A') : *line;
     }
     s[len] = '\0';
 
