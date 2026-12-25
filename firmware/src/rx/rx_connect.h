@@ -90,7 +90,7 @@ void link_init(void)
     if (HW_RELAY) net.Init();
     share.Init(frame_share_conf());
     sender.Init();
-    sender.SetCut(true);
+    sender.SetCut(!net_on()); // the whole of it may be on its way over another receiver
     for (uint8_t lane = 0; lane < LINK_LANE_NUM; lane++) {
         rarq[lane].Init();
         rx_silent_missed[lane] = 0;

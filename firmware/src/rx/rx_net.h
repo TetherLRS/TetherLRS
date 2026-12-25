@@ -55,7 +55,7 @@ class tRxNet
         state = NET_IDLE;
         done = ready = false;
         heard = 0;
-        tx_frame.len = 0;
+        frame[Config.RxSlot].len = 0;
         rxclock.Turn(ShiftUs());
     }
 
@@ -76,7 +76,7 @@ class tRxNet
     void Keep(tFrame* const f)
     {
         if (!f->tx.from_rx && !frame_by(f) && (frame_link_header(f) & LINK_HDR_TX_REPEAT) && (frame_net(f)[1] & 0x03) == Config.RxSlot) {
-            memcpy(&tx_frame, f, 2 + f->len);
+            memcpy(&frame[Config.RxSlot], f, 2 + f->len);
         }
     }
 
@@ -205,12 +205,11 @@ class tRxNet
 
     void repeat(int32_t t_us)
     {
-        tFrame* f = &tx_frame;
+        uint8_t whose = (turn || !plan.repeat) ? plan.whose[turn] : Config.RxSlot;
+        tFrame* f = &frame[whose];
         uint8_t by = NET_BY | (turn << NET_BY_TURN_SHIFT) | Config.RxSlot;
-        if (turn || !plan.repeat) {
-            uint8_t whose = plan.whose[turn];
+        if (whose != Config.RxSlot) {
             uint32_t age = fhss.Cycle() - frame_cycle[whose];
-            f = &frame[whose];
             if (age > NET_AGE_MAX) f->len = 0;
             by |= age << NET_BY_AGE_SHIFT;
         }
@@ -253,8 +252,7 @@ class tRxNet
     uint8_t sent; // a bit per radio
     uint8_t blind; // cycles without a frame of the Tx, since a plain plan
     uint8_t told; // of whom the last frame told
-    tFrame tx_frame;
-    tFrame frame[4]; // the last one heard of each of the others
+    tFrame frame[4]; // the last one heard of each of the others, and in this end's own place the Tx's of this cycle
     uint32_t frame_cycle[4];
 };
 

@@ -752,7 +752,7 @@ bool read_frame(uint8_t antenna)
     if (rand() % 100 < TLRS_TEST_LOSS) valid = false;
 #endif
     radio_read_signal(antenna); // also when the frame is bad
-    if (net_on() && frame_whole(frame, len)) {
+    if (net_on() && (valid || frame_whole(frame, len))) {
         if (frame->status.from_rx || frame_by(frame)) net.Heard(frame, antenna);
         if (frame->status.from_rx) { go_along_with(frame, antenna); return false; }
         net.Keep(frame);

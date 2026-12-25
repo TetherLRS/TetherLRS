@@ -323,7 +323,7 @@ void configure_cycle(void)
 void configure_connect(void)
 {
     uint16_t tmo_ms = CONNECT_TMO_MS;
-    uint8_t cycles = (Config.Net) ? 12 : 5; // the EU's XLong needs a few frames; a hidden receiver has every other cycle
+    uint8_t cycles = (HW_RELAY && Config.Net) ? 12 : 5; // the EU's XLong needs a few frames; a hidden receiver has every other cycle
     if (tmo_ms < cycles * Config.frame_rate_ms) tmo_ms = cycles * Config.frame_rate_ms;
     Config.connect_tmo_systicks = tmo_ms;
 

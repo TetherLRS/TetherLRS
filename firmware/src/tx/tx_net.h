@@ -153,8 +153,8 @@ class tTxNet
   private:
     struct tRx
     {
-        bool any;
         uint32_t last; // cycle of its last frame
+        bool any;
         int16_t direct; // how much goes well without help, of 255
         bool both; // this cycle did
         bool help; // too little does
