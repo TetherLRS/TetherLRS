@@ -88,7 +88,7 @@ export class DemoSerialPort {
       { name: 'Rx Mav System ID', kind: 'list', options: ['51', '52', '53', '54', '55'], value: 0 },
       { name: 'Rx Snd RadioStat', kind: 'list', options: ['off', 'ardu_1', 'meth_b', 'auto'], value: 3 },
       { name: 'Rx Mav Coalesce', kind: 'list', options: ['off', 'auto'], value: 1 },
-      { name: 'Rx Mav Round', kind: 'list', options: ['off', 'auto'], value: 0 },
+      { name: 'Rx Mav Round', kind: 'list', options: ['off', 'auto'], value: 1 },
       { name: 'Rx Downlink', kind: 'list', options: ['as Tx', 'off'], value: 0 },
       { name: 'Rx Ser Out2', kind: 'list', options: ['off', 'tx on rx pin', 'serial 1'], value: 0, allowed: () => [0, 1] },
       { name: 'Rx Ser Baudrate2', kind: 'list', options: ['57600', '115200', '230400', '460800', '921600'], value: 1 },

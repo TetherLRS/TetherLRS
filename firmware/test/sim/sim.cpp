@@ -1939,7 +1939,7 @@ template <int BAUD> static void s_fast_port(void) // more than a port at 230400 
 template <int BONDED> static void s_compressed(void)
 {
     world_init(1, 101 + BONDED);
-    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Long" }, { "Radio Scheme", (BONDED) ? "dual bonded" : "single" } });
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Long" }, { "Radio Scheme", (BONDED) ? "dual bonded" : "single" } }, { { "Rx Mav Round", "off" } });
     int up, down;
     data_most(10, &up, &down);
     std::vector<uint8_t> telemetry_down = telemetry(0, 200000), telemetry_up = from_ground(false, 50000);
@@ -2020,11 +2020,11 @@ template <int BONDED> static void s_compressed(void)
 }
 
 
-// Rx Mav Round: with the link full telemetry comes with fewer digits, and more of it. Else, and without it, as it was sent
+// Rx Mav Round, auto from the factory: with the link full telemetry comes with fewer digits, and more of it. Else as it was sent
 template <int MODE> static void s_rounded(void)
 {
     world_init(1, 103 + MODE);
-    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Long" }, { "Radio Scheme", "single" } }, { { "Rx Ser Link Mode", (MODE) ? "mavlink" : "transp." }, { "Rx Mav Round", "auto" } });
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Long" }, { "Radio Scheme", "single" } }, { { "Rx Ser Link Mode", (MODE) ? "mavlink" : "transp." } });
     std::vector<uint8_t> down;
     for (int n = 0; down.size() < 200000; n++) { // ATTITUDE, LOCAL_POSITION_NED and PARAM_VALUE, whose floats all move
         tBytes p(4);
