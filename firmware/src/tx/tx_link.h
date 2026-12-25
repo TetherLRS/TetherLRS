@@ -280,6 +280,7 @@ uint32_t transmit(uint8_t antenna)
     }
     if (!frame_loaded) transmit_load(antenna);
     radio_send_loaded(antenna);
+    if (in_bind) bind.Sent();
     return link_toa_us((len_a > len_b) ? len_a : len_b);
 }
 

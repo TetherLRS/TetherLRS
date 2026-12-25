@@ -42,6 +42,7 @@ extern tStats stats;
 #define BIND_BUTTON_DEBOUNCE_MS  50
 #define BIND_DONE_CYCLES         6 // the receiver says so often that it has everything
 #define BIND_KEY_STIR_FRAMES     8
+#define BIND_UNANSWERED          4 // frames in a row: the receiver is gone. In the EU below 1 GHz one goes out every 0.85 s, and the link ends before
 
 #ifdef DEVICE_IS_TRANSMITTER
 typedef tTxBindFrame tBindFrame;
@@ -81,6 +82,9 @@ class tBind
     static bool IsPeerFrame(const uint8_t* const head) { return !memcmp(head, BIND_PEER_SIGNATURE, BIND_SIGNATURE_LEN); }
     void MakeFrame(void);
     tBindFrame* Frame(void) { return &frame; }
+#ifdef DEVICE_IS_TRANSMITTER
+    void Sent(void); // it went out: not each one may
+#endif
     uint8_t ReadFrame(uint8_t antenna, bool sets_clock); // RX_STATUS_ENUM
 
 #if defined DEVICE_IS_RECEIVER && defined RX_BIND_MODE_AFTER_POWERUP
@@ -109,7 +113,8 @@ class tBind
     bool others; // receivers were there, which stay in the mode they have
     bool modes_known; // the receiver told its
     bool key_turn; // the public half and the sealed key go by turns
-    bool all_sent; // the receiver may have it all: a link that ends now is the end of the bind
+    bool all_sent; // the receiver may have it all: when it answers no more, that is the end of the bind
+    uint8_t unanswered; // frames since its last one
     uint8_t link_key[CRYPTO_BIND_KEY_LEN]; // the settings get it at the end: until then the receiver they know keeps its link
 #else
     void key_stir(void);
@@ -177,7 +182,7 @@ uint8_t tBind::Do(void)
     }
 
 #ifdef DEVICE_IS_TRANSMITTER
-    if (all_sent && !connected()) ended = true; // its last answers got lost
+    if (all_sent && !connected() && unanswered >= BIND_UNANSWERED) ended = true; // its last answers got lost
 #else
     if (done_cycles && ++done_cycles > BIND_DONE_CYCLES) ended = true;
 #endif
@@ -218,6 +223,7 @@ void tBind::ConfigForBind(void)
 #ifdef DEVICE_IS_TRANSMITTER
     key_turn = false;
     all_sent = false;
+    unanswered = 0;
     modes_known = false;
 #else
     done_cycles = 0;
@@ -326,8 +332,7 @@ void tBind::MakeFrame(void)
     frame.slot = slot;
     frame.one_way_count = Setup.OneWayCount;
     if (HW_PRIVACY) {
-        key_turn = !key_turn; // the public half goes on, the receiver may have started again
-        if (key.Agreed() && key_turn) {
+        if (key.Agreed() && key_turn) { // the public half goes on, the receiver may have started again
             frame.key_kind = BIND_KEY_SEALED;
             key.Seal(frame.key, link_key);
         } else {
@@ -335,8 +340,15 @@ void tBind::MakeFrame(void)
             memcpy(frame.key, key.Public(), 32);
         }
     }
-    if (frame.connected && frame.key_kind != BIND_KEY_PUBLIC) all_sent = true;
     frame.crc = fmav_crc_calculate((uint8_t*)&frame, FRAME_TX_RX_LEN - 2);
+}
+
+
+void tBind::Sent(void)
+{
+    if (frame.connected && frame.key_kind != BIND_KEY_PUBLIC) all_sent = true;
+    if (unanswered < UINT8_MAX) unanswered++;
+    key_turn = !key_turn;
 }
 
 
@@ -354,6 +366,7 @@ void tBind::take_modes(uint16_t modes)
 void tBind::frame_taken(void)
 {
     tCommonSetup* const common = &Setup.Common[Config.ConfigId];
+    unanswered = 0;
     if (HW_PRIVACY && peer.key_kind == BIND_KEY_PUBLIC) key.Peer(peer.key, true);
     common->PeerRadioCount = peer.radio_count;
     common->PeerRadioBands = peer.radio_bands;
