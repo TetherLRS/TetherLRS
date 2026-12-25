@@ -69,7 +69,7 @@ static inline tStreamDecoder<PLACES, KINDS, 1024> dec;
 // payloads of any size, a reader that takes its time. What was written has to be out once all payloads are there
 static bool there_and_back(const tBytes& in, int len_max, bool slow, size_t* air)
 {
-    enc.Start();
+    enc.Start(true);
     dec.Init();
     tBytes out;
     size_t at = 0;
@@ -104,7 +104,7 @@ static bool with_trouble(int seed)
     telemetry_rnd_state = seed;
     tBytes data = telemetry(seed % 5, 60000);
     tBytes in, out;
-    enc.Start();
+    enc.Start(true);
     dec.Init();
     int ask = 0;
     for (int f = 0; f < 700; f++) {
@@ -140,7 +140,7 @@ static bool starts_again(int seed)
 {
     telemetry_rnd_state = seed;
     tBytes in = telemetry(seed % 5, 8000);
-    enc.Start();
+    enc.Start(true);
     dec.Init();
     tBytes out, want;
     uint8_t buf[256];
@@ -170,7 +170,7 @@ static bool start_in_between(int seed)
 {
     telemetry_rnd_state = seed;
     tBytes in = telemetry(seed % 5, 9000);
-    enc.Start();
+    enc.Start(true);
     dec.Init();
     tBytes out;
     uint8_t buf[256];
@@ -178,7 +178,7 @@ static bool start_in_between(int seed)
     size_t at = 0, start = 0;
     for (int f = 0; f < 3000 && out.size() < in.size(); f++) {
         for (int n = rnd(100); n && enc.HasRoom() && at < in.size(); n--) enc.Put(in[at++]);
-        if (!rnd(12) && out.size() >= start) { enc.Restart(); start = at + 1; } // one at a time, as the other end asks
+        if (!rnd(12) && out.size() >= start) { enc.AskStart(); start = at + 1; } // one at a time, as the stream asks for the other one's
         if (dec.HasSpace(60)) {
             uint8_t len = enc.GetBuf(buf, 60);
             if (len) dec.Put(buf, len);
@@ -215,7 +215,7 @@ static void All(void)
     for (int seed = 1; seed <= 200; seed++) ok = ok && start_in_between(seed);
     check(ok, "starts in the middle of the data lose nothing");
 
-    enc.Start();
+    enc.Start(true);
     dec.Init();
     enc.AskStart();
     uint8_t buf[64], c;

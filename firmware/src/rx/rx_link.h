@@ -191,10 +191,13 @@ bool frame_for_me(tFrame* const frame) // the receiver its command and the recep
 }
 
 
+bool link_time_known; // not only the place in the round
+
 // with a privacy level this end has the clock from the STARTUP on
 void set_link_time(uint32_t time_ms)
 {
     if (!crypto.PrivacyLevel()) fhss.SetCycle(fhss.CycleAt(time_ms));
+    link_time_known = true;
 }
 
 
@@ -262,10 +265,12 @@ bool receive_startup(tFrame* const frame, uint32_t* const cycle)
     uint8_t* data = frame_data(frame);
     if (data[0] != FRAME_CMD_GET_RX_SETUPDATA_STARTUP || frame->data_len != 1 + CRYPTO_STARTUP_LEN) return false;
 
+    sender.NoAnswer(LINK_LANE_A); // the acks are of the Tx's last frames, only with the same keys of this link's
     uint32_t time_ms = 0;
     uint8_t slot = (Config.LinkHeader) ? (frame_link_header(frame) >> LINK_HDR_TX_SLOT_SHIFT) & LINK_HDR_SLOT_MASK : 0;
     uint8_t res = crypto.OpenStartup(data + 1, slot, frame_for_me(frame), connected(), &time_ms);
     if (res != CRYPTO_STARTUP_REFUSED) *cycle = fhss.CycleAt(time_ms);
+    if (res != CRYPTO_STARTUP_REFUSED && frame_for_me(frame)) stats.received_LQ_serial = lq_from_bits(frame->tx.LQ_serial_u5, 5);
     switch (res) {
     case CRYPTO_STARTUP_ASK:
         if (link_well()) return false;
@@ -280,9 +285,13 @@ bool receive_startup(tFrame* const frame, uint32_t* const cycle)
     case CRYPTO_STARTUP_NEW_KEYS:
         Config.SessionRandom = crypto.SessionRandom(); // only for reporting
         link_task = LINK_TASK_RX_SEND_RX_SETUPDATA;
-        sender.Drop(); // the Tx gave the link up, this end may not have: no STARTUP acks what is in flight, it would wait for ever
-        stream.Again();
         rx_keys = RX_KEYS_GOOD;
+        if (res == CRYPTO_STARTUP_SAME && connected() && !Config.Bonded) { // the Tx gave the link up, this end did not: it goes on
+            sender.Answer(LINK_LANE_A, sender.arq[LINK_LANE_A].Has(frame_ack(frame, slot)));
+            return true;
+        }
+        sender.Drop();
+        stream.Again();
         return true;
     }
     return false;
@@ -416,7 +425,7 @@ uint8_t answer_antenna;
 void answer_load(void)
 {
     if (bind.IsInBind()) {
-        radio_load_frame(answer_antenna, &rxBindFrame, FRAME_TX_RX_LEN);
+        radio_load_frame(answer_antenna, bind.Frame(), FRAME_TX_RX_LEN);
     } else {
         radio_load_out_frames(answer_antenna, rx_lanes() && outFrame[LINK_LANE_A].rx.kind != FRAME_KIND_PLAIN);
     }
@@ -431,7 +440,7 @@ void answer_prepare(uint8_t antenna)
     answer_loaded = false;
     rfpower.Update();
     if (bind.IsInBind()) {
-        bind.make_frame();
+        bind.MakeFrame();
         answer_ready = true;
     } else {
         answer_ready = (link_hello || !crypto.SessionKeys()) ? prepare_hello(antenna) : prepare_frame(antenna);
@@ -507,9 +516,10 @@ void receive_frame(tFrame* const frame, uint8_t lane)
     stream.Heard(frame->tx.kind == FRAME_KIND_DATA && frame->data_len, frame->tx.packed);
 
     bool is_cmd = (frame->tx.kind == FRAME_KIND_CMD);
+    bool to_the_end = !is_cmd && (frame->tx.packed || (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT && Config.RxCount <= 1 && !rx_silent));
     bool is_new = false;
     if (is_cmd || (frame->tx.kind == FRAME_KIND_DATA && connected())) {
-        is_new = rarq[lane].Payload(frame->tx.seq_no);
+        is_new = rarq[lane].Payload(frame->tx.seq_no, to_the_end);
         if (rarq[lane].lost) { // the parsers know before the data after the gap gets to them
             mavlink.FrameLost();
             msp.FrameLost();
@@ -602,7 +612,6 @@ bool take_frame(tFrame* const frame, uint8_t antenna, uint8_t lane)
     case FRAME_OPEN_PLAIN:
         if (!receive_startup(frame, &cycle)) { event_log.FrameLocked(); return false; }
         frame_sets_cycle(frame, antenna, cycle);
-        sender.NoAnswer(lane);
         return true;
     }
 
@@ -621,8 +630,7 @@ bool take_frame(tFrame* const frame, uint8_t antenna, uint8_t lane)
 bool read_frame(uint8_t antenna)
 {
     if (bind.IsInBind()) {
-        link_rx_status[antenna] = bind.do_receive(antenna, !lanes_heard);
-        bind.handle_receive(antenna, link_rx_status[antenna]);
+        link_rx_status[antenna] = bind.ReadFrame(antenna, !lanes_heard);
         if (link_rx_status[antenna] != RX_STATUS_VALID) return false;
         lanes_heard = 1 << LINK_LANE_A;
         in_step = hopped = true; // on the one channel

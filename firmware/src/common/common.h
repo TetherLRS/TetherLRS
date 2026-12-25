@@ -428,7 +428,7 @@ tRadio2 sx2;
 
 tStats stats;
 tFhss fhss;
-tBindBase bind;
+tBind bind;
 
 #ifdef DEVICE_IS_TRANSMITTER
 tBuzzer buzzer;

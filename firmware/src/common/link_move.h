@@ -12,7 +12,8 @@
 //     that hears nothing any more soon after it came: the other one may not have heard it
 //   - one that hears nothing in the mode it was in goes to the meeting point, before the link counts as lost
 //   - without a link the meeting point, the mode that reaches farthest and the fastest one the link had take turns, by the
-//     link's clock too: where others send, long frames may not get through at all while short ones do
+//     link's clock too: where others send, long frames may not get through at all while short ones do. A receiver that the
+//     Tx does not hear has no link either, however well it hears the Tx
 #ifndef LINK_MOVE_H
 #define LINK_MOVE_H
 #pragma once
@@ -46,14 +47,15 @@ class tLinkMove
 
     bool Due(void) const { return planned && (int32_t)(fhss.Cycle() + 1 - at) >= 0; }
 
-    // at the end of each cycle, whether it brought a frame of the other end; go then tells to change now
-    void Cycle(bool heard)
+    // at the end of each cycle, whether it brought a frame of the other end; go then tells to change now.
+    // linked: both ends hear each other; turns: there was a link, and this end knows its clock
+    void Cycle(bool heard, bool linked, bool turns)
     {
         failed = false;
         soon_ms -= (soon_ms > Config.frame_rate_ms) ? Config.frame_rate_ms : soon_ms;
         stay_ms -= (stay_ms > Config.frame_rate_ms) ? Config.frame_rate_ms : stay_ms;
         if (!Config.ModeAuto || bind.IsInBind()) { Init(); return; }
-        if (!connected()) { Rest(); return; } // Update1Hz()
+        if (!linked) { Rest(); TakeTurns(turns); return; }
 
         if (heard) {
             silent_ms = 0;
@@ -96,10 +98,22 @@ class tLinkMove
         }
     }
 
-    // turns: there was a link, and the other end may take them too
-    void Update1Hz(bool turns)
+    // what a new payload may take meanwhile: it may have to go once more over there
+    uint8_t FrameLenMax(void) const { return (planned) ? mode_table[mode].half : UINT8_MAX; }
+
+    bool Settled(void) const { return !planned && !tries && !go; } // nothing under way
+
+    bool go; // now, there:
+    uint8_t go_mode, go_band;
+    bool failed; // nothing was heard, here or where it went
+
+    bool planned;
+    uint8_t mode, band;
+    uint32_t at;
+
+  private:
+    void TakeTurns(bool turns)
     {
-        if (!Config.ModeAuto || bind.IsInBind() || connected()) return;
         uint8_t to = mode_auto_meeting();
         uint8_t to_band = band_auto_meeting();
         if (turns) {
@@ -117,20 +131,6 @@ class tLinkMove
         if (to != Config.Mode || to_band != Config.FrequencyBand) Go(to, to_band);
     }
 
-    // what a new payload may take meanwhile: it may have to go once more over there
-    uint8_t FrameLenMax(void) const { return (planned) ? mode_table[mode].half : UINT8_MAX; }
-
-    bool Settled(void) const { return !planned && !tries && !go; } // nothing under way
-
-    bool go; // now, there:
-    uint8_t go_mode, go_band;
-    bool failed; // nothing was heard, here or where it went
-
-    bool planned;
-    uint8_t mode, band;
-    uint32_t at;
-
-  private:
     void Rest(void)
     {
         planned = false;

@@ -25,7 +25,9 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `common/link_move.h` | how both ends change the mode or the band without losing the link |
 | `tx/channel_watch.h` | the channels others are on, and what takes their place |
 | `tx/tx_bond.h`, `common/bond.h` | two radios as two lanes |
-| `common/radios.h` | the one or two radios: send, receive, choose the antenna, events |
+| `common/radios.h` | the one or two radios: send, receive, events |
+| `common/diversity.h` | the antenna to send with |
+| `common/bind.h`, `common/bind_key.h` | the bind: its frames, and the key the two ends agree on |
 | `common/sx-drivers/` | the chips: `radio_board.h` is what all of them do the same way, with the pins of radio 1 and 2 |
 | `common/frames.h`, `common/frame_types.h` | what is in a frame, and where |
 | `common/link_sender.h`, `common/arq.h` | what goes next, and until when it is sent again |
@@ -122,8 +124,9 @@ Both ends keep the same guess of the next byte (`common/stream_model.h`): what s
 this kind, for the messages of MAVLink and MSP, whose headers, lengths and checksums it knows; what followed the last two
 bytes for anything else. The coder (`common/stream_coder.h`) spends the fewer bits the better the guess was, a fraction of
 one when it is sure. The guess learns from every byte, so both ends have to see the same bytes: compressed payloads go until
-they arrive, in every mode. A check byte every 1024 bytes tells an end that has lost step, which asks for a start, as does an
-end that was switched on again.
+they arrive, in every mode. A check byte every 1024 bytes tells an end that has lost step, by a spoiled frame that got past
+its CRC, and it asks for a start. An end that was switched on again asks with its own first payload. When only one end
+loses the link the stream goes on where it was, as the other one still holds the payload that did not arrive.
 
 Nothing is agreed on. An end sends its data as it is until a frame of the other one says that it can read compressed data, so
 boards without the 8 kB of RAM it takes work with the others. The coder runs in the main loop's spare time, 40 us at a
@@ -155,6 +158,11 @@ With Privacy off everything is in plain text and only the bind phrase keeps link
 4. The cycle's number is the nonce of its frames: both ends know it, so it costs no bytes. No end seals or opens two
    frames of one cycle, so a recorded one is worth nothing either.
 5. The channels of a session are drawn with the key, see below.
+
+A bind has a channel of its own and the lowest power, in Long (`common/bind.h`). Both ends send one frame each again and
+again: the Tx its settings and its half of the key, by turns with the link's key sealed for this receiver, the receiver
+what it is and its half. The receiver that has everything says so for six cycles, stores and starts over; the Tx does when
+it hears that, or when the link of the bind ends after it has sent everything.
 
 The levels are *signed* (the data can be read, but nobody can forge or change it, as bands ask where encryption is not
 allowed), *light*, *strong* and *max*: encrypted, with 4, 8 or 16 bytes to prove who sent it. *Signed* has 8.
@@ -211,13 +219,17 @@ The ground radio chooses (`common/auto_ladder.h`). It has the signal and the los
 block of about 0.1 s at a time. A weak signal is known for sure and answered at once; so is one that has margin for a faster
 mode. Frames lost with a good signal say that somebody else transmits, but not what helps: longer symbols, shorter frames or
 another band. So it tries: half a second in the new mode, held against what the one before brought, and back if that was more.
+After a try for nothing the next one waits twice as long, up to 64 s; but as soon as hardly a frame was lost for twice as
+long as before that try, the others have gone, and it tries at once.
 
 A change is a plan for a cycle (`common/link_move.h`). The Tx sends it as a command, the receiver acks, and at the end of the
 cycle before it both set up their radios. The link's clock (`common/fhss.h`) gives the number of the cycle and the channel in
 every mode, so an end is on the right one whatever the other did. What can go wrong is that one end changed and the other
 did not, or that nothing passes in the new mode. For both, an end that hears nothing goes back to the mode before after four
-cycles, and to the meeting point if it is silent there too, before the link counts as lost. Without a link the meeting point, the mode that
-reaches furthest and the fastest one that worked take turns, by the clock as well.
+cycles, and to the meeting point if it is silent there too, before the link counts as lost. Without a link the meeting point,
+the mode that reaches furthest and the fastest one that worked take turns, by the clock as well. A receiver takes them also
+while it hears the Tx, as long as the Tx says that it hears nothing: beside another transmitter its answers may get through
+in one of these modes and never in the other.
 
 ## Beside others
 

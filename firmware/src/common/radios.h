@@ -286,7 +286,7 @@ void radios_forget_events(void)
 // a link's frame begins with its sync word, one of a bind with the other end's signature
 bool is_own_frame(const uint8_t* const head)
 {
-    if (bind.IsInBind()) return memcmp(head, bind.PeerSignature(), 8) == 0;
+    if (bind.IsInBind()) return tBind::IsPeerFrame(head);
     return memcmp(head, &Config.FrameSyncWord, 2) == 0;
 }
 
@@ -300,8 +300,8 @@ uint8_t radio_event_from(tAny& radio, uint32_t status)
     uint8_t ev = 0;
     if (status & tAny::IRQ_SENT) ev |= RADIO_EVENT_SENT;
     if (status & tAny::IRQ_FRAME) {
-        uint8_t head[8];
-        radio.ReadBuffer(0, head, (bind.IsInBind()) ? 8 : 2); // a frame is always at the buffer's start
+        uint8_t head[BIND_SIGNATURE_LEN];
+        radio.ReadBuffer(0, head, (bind.IsInBind()) ? BIND_SIGNATURE_LEN : 2); // a frame is always at the buffer's start
         if (!is_own_frame(head)) { event_log.FrameOther(); return RADIO_EVENT_FOREIGN; }
         ev |= RADIO_EVENT_FRAME;
     }

@@ -531,7 +531,7 @@ void tRxMavlink::command_do(uint32_t now_ms)
     if (command.state != 2 || now_ms - command.tdo_ms <= 1000) return; // the answer leaves first
     command.state = 0;
     if (command.id == MAV_CMD_START_RX_PAIR) {
-        bind.StartBind();
+        bind.Start();
     } else {
         safe_start_leave();
         BootLoaderInit();

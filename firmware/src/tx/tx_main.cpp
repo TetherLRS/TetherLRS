@@ -456,10 +456,10 @@ INITCONTROLLER_END
         setup_reload();
         if (connected()) link_task_request(LINK_TASK_TX_GET_RX_SETUPDATA_WRELOAD);
         break;
-    case TASK_BIND_START: bind.StartBind(tasks.Value()); break;
+    case TASK_BIND_START: bind.Start(tasks.Value()); break;
     case TASK_GET_RX_LOG: if (connected()) link_task_request(LINK_TASK_TX_GET_RX_LOG); break;
     case TASK_SELECT_RX: tx_select_rx(tasks.Value()); break;
-    case TASK_BIND_STOP: bind.StopBind(); break;
+    case TASK_BIND_STOP: bind.Stop(); break;
     case TASK_SYSTEM_BOOT: enter_system_bootloader(); break;
     case TASK_CHANGE_CONFIG_ID: config_id.Change(tasks.Value()); break;
     }

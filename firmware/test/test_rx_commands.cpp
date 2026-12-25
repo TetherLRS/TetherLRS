@@ -48,7 +48,7 @@ tStats stats;
 #include "../src/common/link_messages.h"
 static int bootloader_cnt;
 void BootLoaderInit(void) { bootloader_cnt++; }
-struct { int cnt; void StartBind(void) { cnt++; } } bind;
+struct { int cnt; void Start(void) { cnt++; } } bind;
 int8_t radios_power_dbm(void) { return 0; }
 struct { uint32_t CurrKHz(uint8_t) { return 0; } } fhss;
 int8_t link_sensitivity_dbm(void) { return -100; }

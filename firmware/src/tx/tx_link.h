@@ -221,7 +221,7 @@ bool out_lanes(void) { return tx_lanes() && outFrame[LINK_LANE_A].tx.kind != FRA
 void transmit_load(uint8_t antenna)
 {
     if (bind.IsInBind()) {
-        radio_load_frame(antenna, &txBindFrame, FRAME_TX_RX_LEN);
+        radio_load_frame(antenna, bind.Frame(), FRAME_TX_RX_LEN);
     } else {
         radio_load_out_frames(antenna, out_lanes());
     }
@@ -235,7 +235,7 @@ void transmit_prepare(uint8_t antenna)
     rfpower.Update();
     radios_tune();
     if (bind.IsInBind()) {
-        bind.make_frame();
+        bind.MakeFrame();
         frame_ready = true;
     } else {
         frame_ready = prepare_frame(antenna);
@@ -306,9 +306,10 @@ void receive_frame(uint8_t slot, tFrame* const frame)
     if (Config.RxCount <= 1) stream.Heard(frame->rx.kind == FRAME_KIND_DATA && frame->data_len, frame->rx.packed);
 
     bool is_cmd = (frame->rx.kind == FRAME_KIND_CMD);
+    bool to_the_end = !is_cmd && (frame->rx.packed || Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT);
     bool is_new = false;
     if (is_cmd || (frame->rx.kind == FRAME_KIND_DATA && slot_connected(slot))) {
-        is_new = rarq[slot].Payload(frame->rx.seq_no);
+        is_new = rarq[slot].Payload(frame->rx.seq_no, to_the_end);
         if (rarq[slot].lost) { // the parsers know before the data after the gap gets to them
             mavlink.FrameLost(rx);
             msp.FrameLost();
@@ -490,10 +491,9 @@ bool read_frame(uint8_t antenna)
 {
     if (bind.IsInBind()) { // one receiver binds; both radios read into the one bind frame: a valid one stays
         if (rxslot[0].rx_status == RX_STATUS_VALID) return false;
-        uint8_t rx_status = bind.do_receive(antenna, false);
+        uint8_t rx_status = bind.ReadFrame(antenna, false);
         slot_take(0, antenna, rx_status);
         if (rx_status > link_rx_status[antenna]) link_rx_status[antenna] = rx_status;
-        bind.handle_receive(antenna, rx_status);
         rxslot[0].heard = (rx_status == RX_STATUS_VALID);
         return false;
     }

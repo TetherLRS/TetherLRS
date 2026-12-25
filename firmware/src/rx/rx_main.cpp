@@ -224,7 +224,6 @@ void systick_do(void)
 
     leds.Tick_ms(connected());
 
-    if (!connected_once) bind.AutoBind();
     bind.Tick_ms();
     fan.SetPower(radios_power_dbm());
     fan.Tick_ms();

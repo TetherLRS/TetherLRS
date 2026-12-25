@@ -134,8 +134,8 @@ int16_t mode_auto_margin(void)
 }
 
 
-// each cycle, before the next frame is made: whether the receiver was heard in it
-void mode_auto_cycle(bool heard)
+// each cycle, before the next frame is made: whether the receiver was heard in it; turns: see link_move.h
+void mode_auto_cycle(bool heard, bool turns)
 {
     if (!Config.ModeAuto || bind.IsInBind()) { mode_auto_init(); return; }
 
@@ -147,7 +147,7 @@ void mode_auto_cycle(bool heard)
             channel_watch.Tell(); // it may have gone, and come back without the swaps
         }
     }
-    link_move.Cycle(heard);
+    link_move.Cycle(heard, connected(), turns);
     if (link_move.failed || (move_linked && !connected())) { auto_mode.Failed(); move_wanted = false; }
     move_linked = connected();
     if (!connected() || move_wanted || !link_move.Settled() || !SetupMetaData.rx_available) return;

@@ -166,6 +166,45 @@ static void s_bind(void)
 }
 
 
+static void s_bind_bad(void) // binds where many frames get lost, or an end goes away in the middle
+{
+    static const char* const levels[] = { "off", "strong" };
+    int longest = 0;
+    for (int i = 0; i < 24; i++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(1, 900 + i);
+        power_on(0);
+        run_ms(1500);
+        set(0, { { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Privacy", levels[i & 1] } });
+        power_on(1);
+        run_ms(1500);
+        W.loss[0][1] = W.loss[1][0] = (i < 16) ? 0.4 : 0;
+        int64_t t0 = W.now;
+        get(0, "start_bind", 0);
+        get(1, "start_bind");
+        run_ms(200);
+        if (i >= 16) { // the receiver loses its power before it is done, or just after; it is told to bind again
+            run_ms(200 * (i - 16));
+            power_off(1);
+            run_ms(3000);
+            power_on(1);
+            run_ms(1500);
+            if (!get(0, "bind")) continue; // it was done
+            t0 = W.now;
+            get(1, "start_bind");
+            run_ms(200);
+        }
+        int ms = run_until_true(30000, [] { return !get(0, "bind") && !get(1, "bind"); });
+        W.loss[0][1] = W.loss[1][0] = 0;
+        if (ms < 0) { check(false, "both ends come out of the bind"); continue; }
+        ms = (W.now - t0) / 1000000;
+        if (ms > longest) longest = ms;
+        if (run_until_true(8000, all_up) < 0) { printf("  run %d: ", i); check(false, "bound, and connected after it"); }
+    }
+    check_ms(longest, 9000, "24 binds, 40 % of the frames lost or a receiver that goes away: the longest");
+}
+
+
 template <int MODE> static void s_mode(void) // each mode, one radio at a time
 {
     static const char* const names[] = { "Turbo+", "Turbo", nullptr, "Fast", nullptr, "Medium", "Long" }; // as MODE_ENUM has them, those of an SX1280
@@ -351,8 +390,10 @@ template <int NUM> static void s_one_direction(void) // only one end hears the o
         bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", names[NUM] }, { "Radio Scheme", scheme }, { "Privacy", level } });
         for (int deaf = 0; deaf < 2; deaf++) {
             int most = 0;
+            int whole = 0;
             for (int k = 0; k < 5; k++) {
                 tFeed gcs = { 0, 0, 115200, 600, 50 }, fc = { 1, 1, 115200, 600, 50 };
+                tTake at_gcs(0, &fc);
                 feeds = { &gcs, &fc };
                 run_ms(500);
                 W.path_db[1 - deaf][deaf] = 200;
@@ -363,8 +404,14 @@ template <int NUM> static void s_one_direction(void) // only one end hears the o
                 gcs.bytes_per_s = fc.bytes_per_s = 0;
                 run_ms(1500);
                 feeds.clear();
+                at_gcs.Do();
+                if (!at_gcs.spoiled && !at_gcs.gap_num && at_gcs.got == fc.sent.size()) whole++;
             }
             char s[120];
+            if (NUM == 1 && !deaf && i < 4) { // with two lanes nobody knows what of lane B's is there
+                snprintf(s, sizeof(s), "%s, privacy %s, what the receiver sent meanwhile is all there, %d times of 5", scheme, level, whole);
+                check(whole == 5, s);
+            }
             snprintf(s, sizeof(s), "%s, privacy %s, %s hears nothing: back after %d ms at most", scheme, level, (deaf) ? "the receiver" : "the ground radio", most);
             check(most <= 1500, s);
             data_both_ways(300, 300, 2, "data");
@@ -779,9 +826,7 @@ static void s_crowd(void) // three WiFi networks, two pairs of radios like these
     printf("       at most %d bytes/s to the receiver and %d from it at once, mode %d, lanes %d\n", up, down, get(0, "mode"), get(0, "lanes"));
     W.other.clear();
     W.jammer.clear();
-    run_ms(15000);
-    printf("       they are gone: mode %d, lanes %d\n", get(0, "mode"), get(0, "lanes"));
-    check(get(0, "mode") <= 3, "a fast one");
+    check_ms(run_until_true(30000, [] { return get(0, "mode") <= 3; }), 30000, "they are gone, a fast mode");
 }
 
 
@@ -1327,6 +1372,34 @@ template <int BONDED> static void s_compressed(void)
         feeds.clear();
         at_fc.Whole("from ground");
         at_gcs.Whole("to ground");
+    }
+
+    // a spoiled frame got by its check: an end asks once for a new start, and then as much goes through as before
+    for (int n = 1; n >= 0; n--) {
+        tFeed gcs = { 0, 0, 115200, 500, 40 }, fc = { 1, 1, 115200, 1500, 60 };
+        gcs.own = telemetry_up;
+        fc.own = telemetry_down;
+        feeds = { &gcs, &fc };
+        run_ms(2000);
+        int asked[2] = { get(0, "stream_asked"), get(1, "stream_asked") };
+        get(n, "stream_spoil");
+        run_ms(3000);
+        gcs.bytes_per_s = fc.bytes_per_s = 0;
+        run_ms(2000);
+        feeds.clear();
+        for (int k = 0; k < 2; k++) asked[k] = get(k, "stream_asked") - asked[k];
+        check(asked[n] == 1 && !asked[1 - n], (n) ? "a spoiled payload, the receiver asks once" : "a spoiled payload, the ground radio asks once");
+        tFeed gcs2 = { 0, 0, 115200, (uint32_t)(up * 2.4f), 40 }, fc2 = { 1, 1, 115200, (uint32_t)(down * 2.4f), 60 };
+        gcs2.own = telemetry_up;
+        fc2.own = telemetry_down;
+        tTake at_fc(1, &gcs2), at_gcs(0, &fc2);
+        feeds = { &gcs2, &fc2 };
+        run_ms(10000);
+        gcs2.bytes_per_s = fc2.bytes_per_s = 0;
+        run_ms(3000);
+        feeds.clear();
+        at_fc.Whole("then 2.4 times as much, from ground");
+        at_gcs.Whole("then 2.4 times as much, to ground");
     }
 }
 
@@ -1934,7 +2007,7 @@ static void s_display(void)
 
 
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
-    { "defaults", s_defaults }, { "bind", s_bind },
+    { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
     { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> },
     { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
@@ -1952,6 +2025,7 @@ int main(int argc, char** argv)
     for (auto& s : scenarios) {
         if (strcmp(s.name, argv[2])) continue;
         s.run();
+        for (int n = 0; n < W.num; n++) if (W.node[n].on && get(n, "stream_asked")) printf("       radio %d: the compressed stream broke %d times\n", n, get(n, "stream_asked"));
         printf("%s: %s, %.0f s simulated, %d frames sent, %d spoiled\n", s.name, (failures) ? "FAILED" : "ok", W.now / 1e9, W.sent, W.spoiled);
         fflush(stdout);
         _exit(failures != 0); // the radios' own objects are not taken apart

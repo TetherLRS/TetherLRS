@@ -71,6 +71,7 @@ void link_init(void)
     connect_listen_cnt = 0;
     connect_along_turns = 0;
     connected_once = false;
+    link_time_known = false;
     tick_1hz_cycles = 0;
     link_move.Init();
     link_task_init();
@@ -187,8 +188,11 @@ void connect_heard(void)
     }
     connect_state = CONNECT_STATE_CONNECTED;
     connected_once = true;
+    if (crypto.PrivacyLevel()) link_time_known = true;
     if (!bind.IsInBind()) event_log.LinkUp(Config.Mode, Config.FrequencyBand);
-    bind.auto_bind_tmo_ms = 0; // the bind after power up is for a receiver that never linked
+#ifdef RX_BIND_MODE_AFTER_POWERUP
+    bind.auto_ms = 0; // that is for a receiver that never linked
+#endif
 }
 
 
@@ -250,18 +254,16 @@ void connect_update(bool received)
 void link_update_1hz(void)
 {
     stats.Update1Hz();
-    link_move.Update1Hz(connected_once && !rx_silent);
 }
 
 
 void bind_update(void)
 {
     powerup.Do();
-    if (powerup.Task() == POWERUPCNT_TASK_BIND) bind.StartBind();
+    if (powerup.Task() == POWERUPCNT_TASK_BIND) bind.Start();
 
-    bind.Do();
-    switch (bind.Task()) {
-    case BIND_TASK_CHANGED_TO_BIND:
+    switch (bind.Do()) {
+    case BIND_TASK_START:
         mode_auto_current = MODE_AUTO; // after the bind both ends start at the meeting point
         band_auto_current = SETUP_FREQUENCY_BAND_NUM;
         bind.ConfigForBind();
@@ -272,7 +274,7 @@ void bind_update(void)
         link_state = LINK_STATE_RECEIVE;
         event_log.Add(EVENT_BIND);
         break;
-    case BIND_TASK_RX_STORE_PARAMS: // bind.handle_receive() has set them
+    case BIND_TASK_END:
         doParamsStore = true;
         break;
     }
@@ -299,6 +301,7 @@ void link_cycle(void)
         rarq[LINK_LANE_A].Drop();
         rarq[LINK_LANE_B] = rarq[LINK_LANE_A];
         bond.Drop();
+        if (Config.Bonded) stream.Break();
     }
     stream.Cycle(connected() && !bind.IsInBind(), rx_stream_wanted(), rx_link_data_max(), Config.frame_rate_ms);
     stats.bytes_transmitted.Add(stream.Sent());
@@ -310,7 +313,7 @@ void link_cycle(void)
 
     bind_update();
 
-    link_move.Cycle(received);
+    link_move.Cycle(received, connected() && (rx_silent || stats.received_LQ_serial), link_time_known && !rx_silent);
     if (link_move.go && link_state == LINK_STATE_RECEIVE_WAIT) link_state = LINK_STATE_RECEIVE; // nothing goes out before
 }
 

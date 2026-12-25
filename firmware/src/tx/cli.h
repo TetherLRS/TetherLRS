@@ -225,7 +225,7 @@ const tTxCli::tCommand tTxCli::commands[] = {
 #ifdef USE_ESP_WIFI_BRIDGE_CONFIGURE
     { "espname",         TAKES_NOTHING, &tTxCli::esp_name,     TASK_NONE, "", "the wireless module's name" },
     { "esp get pswd",    TAKES_NOTHING, nullptr,               TASK_ESPBRIDGE_GET_PASSWORD, "", "its password (TCP, UDP, UDP STA)" },
-    { "esp set pswd",    TAKES_TEXT,    &tTxCli::esp_password, TASK_NONE, " = text", "8 to 24 characters, or none" },
+    { "esp set pswd",    TAKES_TEXT,    &tTxCli::esp_password, TASK_NONE, " = text", "8 to 24 characters, nothing clears it" },
     { "esp get netssid", TAKES_NOTHING, nullptr,               TASK_ESPBRIDGE_GET_NETWORK_SSID, "", "the network it joins (UDP STA)" },
     { "esp set netssid", TAKES_TEXT,    &tTxCli::esp_network,  TASK_NONE, " = text", "24 characters at most" },
 #endif

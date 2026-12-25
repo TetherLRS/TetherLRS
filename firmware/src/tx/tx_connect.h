@@ -200,7 +200,7 @@ void slot_connect_update(uint8_t slot, bool heard)
 
     if (Config.Bonded && slot == BOND_LANE_B) { // the lanes share lane A's connection, which either of them keeps
         if (heard && slot_connected(0)) rxslot[0].connect_tmo_cnt = CONNECT_TMO_SYSTICKS;
-        if (!slot_connected(0)) { rarq[BOND_LANE_B] = rarq[BOND_LANE_A]; bond.Drop(); }
+        if (!slot_connected(0)) { rarq[BOND_LANE_B] = rarq[BOND_LANE_A]; bond.Drop(); stream.Break(); }
         return;
     }
 
@@ -294,7 +294,6 @@ void link_update_1hz(void)
     if (!bind.IsInBind()) history_update_1hz();
     bond_update_1hz();
     channel_watch_due = true;
-    link_move.Update1Hz(connected_once && !link_one_way());
 
     if (Setup.Tx[Config.ConfigId].Buzzer == BUZZER_RX_LQ && connected_once) buzzer.BeepLQ(stats.GetReceivedLQ_link());
 }
@@ -302,9 +301,8 @@ void link_update_1hz(void)
 
 void bind_update(void)
 {
-    bind.Do();
-    switch (bind.Task()) {
-    case BIND_TASK_CHANGED_TO_BIND:
+    switch (bind.Do()) {
+    case BIND_TASK_START:
         mode_auto_current = MODE_AUTO; // after the bind both ends start at the meeting point
         band_auto_current = SETUP_FREQUENCY_BAND_NUM;
         bind.ConfigForBind();
@@ -313,7 +311,7 @@ void bind_update(void)
         for (uint8_t s = 0; s < RX_SLOT_NUM; s++) rxslot[s].connect_state = CONNECT_STATE_LISTEN;
         event_log.Add(EVENT_BIND);
         break;
-    case BIND_TASK_TX_RESTART_CONTROLLER:
+    case BIND_TASK_END:
         doParamsStore = true;
         break;
     }
@@ -358,7 +356,7 @@ void link_cycle(void)
 
     bind_update();
 
-    mode_auto_cycle(any_heard);
+    mode_auto_cycle(any_heard, connected_once && !link_one_way());
     if (link_move.go) link_change();
     if (fhss.Time_ms() >= LINK_TIME_MAX_MS) link_restart();
 }

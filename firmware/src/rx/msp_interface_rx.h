@@ -119,7 +119,7 @@ bool tRxMsp::for_ground(tMspParser* const m)
     switch (m->Type()) {
     case MSP_TYPE_RESPONSE:
         if (m->Function() == MSP2_RX_BIND && m->IsV2()) { // a request, but it comes as a response
-            bind.StartBind();
+            bind.Start();
             return false;
         }
         break;

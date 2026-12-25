@@ -71,9 +71,10 @@ class tStreamLink
         got = at = 0;
         sent = received = 0;
         still_ms = ask_ms = 0;
-        wrote = stuck = start_due = false;
+        wrote = stuck = start_due = unread = false;
         in_sum = out_sum = 0;
         ahead_max = 0;
+        asked_num = 0;
         dec.Init();
     }
 
@@ -83,10 +84,7 @@ class tStreamLink
         wanted = _wanted;
         ahead_max = 2 * data_max;
         if (!connected) { // what arrived still goes out
-            if (up) {
-                dec.Break();
-                other_takes = other_packs = false; // until it is heard again
-            }
+            if (up) other_takes = other_packs = false; // until it is heard again
             up = on = false;
             return;
         }
@@ -94,7 +92,8 @@ class tStreamLink
 
         bool can = (wanted && other_takes);
         if (can && !on) {
-            enc.Start();
+            enc.Start(dec.Broken());
+            if (dec.Broken()) ask_later(frame_ms); // it asks as well
             got = at = 0;
             in_sum = out_sum = 0;
             start_due = false;
@@ -114,9 +113,11 @@ class tStreamLink
         if (!on || !enc.HasRoom()) return;
         if (start_due) enc.Restart();
         start_due = false;
-        if (other_packs && dec.Lost() && !ask_ms) {
+        if (unread && dec.Lost() && !ask_ms) {
+            unread = false;
             enc.AskStart();
-            ask_ms = (STREAM_ASK_CYCLES * frame_ms > STREAM_ASK_MS) ? STREAM_ASK_CYCLES * frame_ms : STREAM_ASK_MS;
+            asked_num++;
+            ask_later(frame_ms);
         }
     }
 
@@ -157,7 +158,16 @@ class tStreamLink
 
     //-- what came in
 
-    void Put(uint8_t* const buf, uint8_t len) { dec.Put(buf, len); }
+    void Put(uint8_t* const buf, uint8_t len)
+    {
+        if (!len) return; // of a lane that had nothing to bring
+        dec.Put(buf, len);
+        if (dec.Lost()) unread = true;
+    }
+
+    // The link is gone, and nobody knows whether all that was acked is here. Else the stream goes on where it was: the
+    // other end may not have noticed, and sends its payload until it is acked
+    void Break(void) { dec.Break(); }
 
     // whether the next cycle's data may find no room. A port that takes nothing any more has nobody who reads: see port_hold.h
     bool Hold(uint16_t data_max) { return dec.Room() < data_max && still_ms < PORT_DEAD_MS; }
@@ -175,7 +185,12 @@ class tStreamLink
     uint16_t Sent(void) { uint16_t n = sent; sent = 0; return n; }
     uint16_t Received(void) { uint16_t n = received; received = 0; return n; }
 
+    uint16_t asked_num; // times the other end's stream made no sense: a payload got lost, or came twice
+
   private:
+    // not again before the answer had the time to come
+    void ask_later(uint16_t frame_ms) { ask_ms = (STREAM_ASK_CYCLES * frame_ms > STREAM_ASK_MS) ? STREAM_ASK_CYCLES * frame_ms : STREAM_ASK_MS; }
+
     // no more than the next payloads take: at the port it is not old yet, see mavlink_coalesce.h
     bool enc_has_room(void) { return enc.HasRoom() && enc.Available() < ahead_max; }
 
@@ -206,6 +221,7 @@ class tStreamLink
             if (!most) { stuck = true; return; }
             n = 0;
             while (n < most && dec.Get(&buf[n])) n++;
+            if (dec.Lost()) unread = true;
             if (!n) return;
             if (n <= space) wrote = true; else stuck = true;
             write(buf, n);
@@ -232,6 +248,7 @@ class tStreamLink
     bool other_packs;
     bool wrote, stuck;
     bool start_due;
+    bool unread; // something came that made no sense
 };
 
 #else
@@ -249,6 +266,7 @@ class tStreamLink
     uint16_t Worth(uint16_t len) const { return len; }
     uint16_t Waiting(uint16_t at_port) { return 0; }
     void Put(uint8_t* const buf, uint8_t len) {}
+    void Break(void) {}
     bool Hold(uint16_t data_max) { return false; }
     bool Packed(void) const { return false; }
     void Do(void) {}

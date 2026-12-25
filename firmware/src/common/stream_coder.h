@@ -9,8 +9,9 @@
 // was, and the byte itself if not. The result is one long stream, cut into payloads wherever a frame ends. The link
 // delivers it whole and in order while it lasts, or both ends would no longer have the same model.
 //   - a payload that is not full ends with a flush, so all that went in can be read out
-//   - a start is a mark at the begin of a payload: from there on both begin anew. The sender makes one when the link comes up
-//     and when the other end asks for it, since its stream makes no sense
+//   - a start is a mark at the begin of a payload: from there on both begin anew. The sender makes one when the link comes up,
+//     and when the other end asks for it, since what that one hears makes no sense. A start of the link says as well when
+//     its sender can not read the other end's stream; an answer never does, or the two would go on starting for ever
 //   - every so many bytes comes a check of them, in case a spoiled frame got by the CRC
 // The decoder takes its bytes one by one, and decides as soon as whatever may come after cannot change it any more. So the bytes a
 // flush needs are the ones it reads.
@@ -27,7 +28,9 @@
 #define STREAM_START_LEN     4
 #define STREAM_CHECK_BYTES   1024
 
-const uint8_t stream_start[STREAM_START_LEN] = { 0xC5, 0x54, 0x4C, 0x9E };
+const uint8_t stream_start[STREAM_START_LEN - 1] = { 0xC5, 0x54, 0x4C }; // and:
+#define STREAM_START_BOTH    0x9E // the other end's stream too
+#define STREAM_START_THIS    0x61
 
 
 typedef enum { // written as a guess that was wrong, and the guess as the byte
@@ -50,28 +53,31 @@ uint8_t stream_sum(uint8_t sum, uint8_t c) { return (uint8_t)((sum << 3) | (sum 
 template <uint16_t PLACES, uint8_t KINDS, uint16_t FIFO> class tStreamEncoder
 {
   public:
-    // the link is up: what was to be sent before is gone
-    void Start(void)
+    // the link is up: what was to be sent before is gone. both: the other end's stream has to begin anew as well
+    void Start(bool both)
     {
         fifo.Init();
         start_after = 0;
-        begin();
+        begin((both) ? STREAM_START_BOTH : STREAM_START_THIS);
     }
 
-    // the other end asks for it: what is made already goes first
+    // the other end asks for it: it can not read what is made already
     void Restart(void)
     {
         if (start_after || starting) return; // one is on its way
-        flush();
-        start_after = fifo.Available();
-        begin();
-        if (!start_after) starting = true;
+        fifo.Init();
+        begin(STREAM_START_THIS);
     }
 
-    // the other end's stream makes no sense. Its end may find the same of this one: the question comes with a start
+    // the other end's stream makes no sense. Its end may find the same of this one: the question comes with a start, after
+    // what is made already
     void AskStart(void)
     {
-        Restart();
+        if (!start_after && !starting) {
+            flush();
+            start_after = fifo.Available();
+            begin(STREAM_START_THIS);
+        }
         escape(STREAM_ESC_ASK);
     }
 
@@ -115,9 +121,10 @@ template <uint16_t PLACES, uint8_t KINDS, uint16_t FIFO> class tStreamEncoder
     uint16_t Available(void) { return fifo.Available() + ((dirty) ? 2 : 0); }
 
   private:
-    void begin(void)
+    void begin(uint8_t mark)
     {
-        fifo.PutBuf((void*)stream_start, STREAM_START_LEN);
+        fifo.PutBuf((void*)stream_start, STREAM_START_LEN - 1);
+        fifo.Put(mark);
         starting = !start_after;
         model.Init();
         coder_init();
@@ -237,17 +244,18 @@ template <uint16_t PLACES, uint8_t KINDS, uint16_t FIFO> class tStreamDecoder
         anew = false;
     }
 
-    // the link is gone: what is here still goes out, what comes then has to begin with a start
+    // a payload may be missing: what is here still goes out, what comes then has to begin with a start
     void Break(void) { broken = true; }
 
     // whatever comes makes no sense until there is a start
     void Lose(void) { Init(); }
     bool Lost(void) const { return lost; }
+    bool Broken(void) const { return lost || broken; }
 
     // the other end wants a start of this one's stream
     bool Asked(void) { bool a = asked; asked = false; return a; }
 
-    // it began its stream anew though this end could read it: it has lost the link, and with it this one's stream
+    // it began its stream anew though this end could read it, and wants this one's to: it lost it with the link
     bool Anew(void) { bool a = anew; anew = false; return a; }
 
     bool HasSpace(uint16_t len) { return fifo.HasSpace(len); }
@@ -256,9 +264,10 @@ template <uint16_t PLACES, uint8_t KINDS, uint16_t FIFO> class tStreamDecoder
     // a payload as it came
     void Put(uint8_t* const buf, uint8_t len)
     {
-        bool start = (len >= STREAM_START_LEN && !memcmp(buf, stream_start, STREAM_START_LEN));
+        uint8_t mark = (len >= STREAM_START_LEN && !memcmp(buf, stream_start, STREAM_START_LEN - 1)) ? buf[STREAM_START_LEN - 1] : 0;
+        bool start = (mark == STREAM_START_BOTH || mark == STREAM_START_THIS);
         if (start) {
-            if (!lost && !broken) anew = true;
+            if (!lost && !broken && mark == STREAM_START_BOTH) anew = true;
             if (lost || has_start) { // nobody needs what is before it
                 fifo.Init();
                 begin();

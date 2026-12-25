@@ -787,6 +787,8 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "rssi")) return stats.GetLastRssi();
     if (!strcmp(what, "power")) return radios_power_dbm();
     if (!strcmp(what, "starts")) return event_store.starts;
+    if (!strcmp(what, "stream_asked")) return stream.asked_num;
+    if (!strcmp(what, "stream_spoil")) { uint8_t b[24]; for (auto& c : b) c = H->random(H); stream.Put(b, sizeof(b)); return 1; }
     if (!strcmp(what, "slot_running")) return H->slot_running;
     if (!strcmp(what, "stands_still")) { H->now += i * 1000000LL; return 1; } // for so many ms
     if (!strcmp(what, "radio_well")) { chip[i].dead = false; return 1; } // at its next reset
@@ -815,11 +817,11 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "slot_lq")) return rxslot[i].lq.GetLQ();
     if (!strcmp(what, "setup")) return connected_and_rx_setup_available();
     if (!strcmp(what, "lanes")) return tx_bond_lanes();
-    if (!strcmp(what, "start_bind")) { bind.StartBind(i); return 1; }
+    if (!strcmp(what, "start_bind")) { bind.Start(i); return 1; }
     if (!strcmp(what, "state")) return rxslot[i].connect_state;
     if (!strcmp(what, "task")) return link_task | (link_task_slot << 4);
 #else
-    if (!strcmp(what, "start_bind")) { bind.StartBind(); return 1; }
+    if (!strcmp(what, "start_bind")) { bind.Start(); return 1; }
     if (!strcmp(what, "state")) return connect_state;
     if (!strcmp(what, "task")) return link_task;
 #endif

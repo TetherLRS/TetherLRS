@@ -133,8 +133,8 @@ uint8_t auto_ladder_front(const tAutoStep* const all, uint8_t n, tAutoStep* cons
 #define AUTO_HOLD_MS           2000 // after a change before the next one up, or after tries for nothing
 #define AUTO_HOLD_DOUBLED      5 // to 64 s
 #define AUTO_FAILED_MAX        200
-#define AUTO_HOLD_DB           8 // or until the signal changed that much, or others stopped to disturb
-#define AUTO_CLEAN_OK          97 // as this shows
+#define AUTO_HOLD_DB           8 // or until the signal changed that much, or others stopped to disturb:
+#define AUTO_CLEAN_OK          97 // at least so many good, twice as long as before the last try
 #define AUTO_LOSSY_OK          85 // below this a try costs little:
 #define AUTO_HOLD_LOSSY        2 // doubled so often at most
 #define AUTO_PROVEN_MS         10000 // a change that lasts so long was right
@@ -148,7 +148,7 @@ class tAutoMode
         since_ms = AUTO_HOLD_MS;
         last = NONE;
         trying = false;
-        tried_clean = true;
+        tried_clean_ms = AUTO_UP_MS;
         failed[UP] = failed[DOWN] = 0;
         Forget();
     }
@@ -242,6 +242,9 @@ class tAutoMode
             }
         }
 
+        uint8_t ok = percent(AUTO_STRONG_CYCLES, AUTO_STRONG_MS);
+        clean_ms = (ok >= AUTO_CLEAN_OK) ? clean_ms + block[0].ms : 0;
+
         if (!up_ms || level < up_level) up_level = level; // the least of that time
         uint8_t n = 0;
         while (n < num && steps[n].rate > here.rate) n++;
@@ -251,11 +254,9 @@ class tAutoMode
         up_ms += block[0].ms;
         up_cycles = (up_ms > block[0].ms) ? up_cycles + block[0].cycles : block[0].cycles;
         if (trying || up_ms < AUTO_UP_MS || up_cycles < AUTO_UP_CYCLES) return false;
-        uint8_t ok = percent(AUTO_STRONG_CYCLES, AUTO_STRONG_MS);
-        bool clean = (ok >= AUTO_CLEAN_OK);
         uint8_t doubled = (ok >= AUTO_LOSSY_OK || failed[UP] < AUTO_HOLD_LOSSY) ? failed[UP] : AUTO_HOLD_LOSSY;
-        if (last != UP && !held(UP, doubled) && !(clean && !tried_clean)) return false;
-        tried_clean = clean;
+        if (last != UP && !held(UP, doubled) && clean_ms < 2 * tried_clean_ms) return false;
+        tried_clean_ms = (clean_ms > AUTO_UP_MS / 2) ? clean_ms : AUTO_UP_MS / 2;
         return try_it(UP, steps[first + failed[UP] % (n - first)], here, to);
     }
 
@@ -336,6 +337,7 @@ class tAutoMode
         memset(block, 0, sizeof(block));
         blocks = 0;
         up_ms = 0;
+        clean_ms = 0;
     }
 
     tBlock now, block[AUTO_BLOCKS]; // the one that fills, and the last ones, the newest first
@@ -350,7 +352,8 @@ class tAutoMode
     uint8_t left_percent;
     uint8_t failed[2]; // tries that way for nothing, in a row
     int16_t tried_level[2]; // the signal at the last one
-    bool tried_clean; // few frames were lost before the last one up
+    uint32_t clean_ms; // hardly a frame was lost since
+    uint32_t tried_clean_ms; // so long before the last try up
     int16_t up_level;
     uint32_t up_ms, up_cycles; // since there is margin for it
 };

@@ -14,6 +14,7 @@
 
 #include <inttypes.h>
 #include "common_conf.h"
+#include "setup_types.h"
 
 
 #ifndef PACKED
@@ -141,71 +142,51 @@ typedef struct
 // are sent on the bind frequency in Long
 //-------------------------------------------------------
 
+// the signature is another one in a version that these do not go with
+#define BIND_SIGNATURE_LEN  8
+#define BIND_SIGNATURE_TX   "TLRS\x02\x02\x03\x04"
+#define BIND_SIGNATURE_RX   "TLRS\x02\x03\x02\x01"
+
 PACKED(
 typedef struct
 {
-    uint64_t bind_signature; // 8 bytes // different for Tx and Rx
-    uint8_t seq_no : 3; // 1 byte
-    uint8_t ack : 1;
-    uint8_t frame_type : 3;
-    uint8_t spare : 1;
+    uint8_t signature[BIND_SIGNATURE_LEN];
 
     uint8_t connected : 1;
-    uint8_t spare2 : 7;
+    uint8_t spare1 : 7;
 
-    char BindPhrase_6[6];
-    uint8_t FrequencyBand: 4; // required for bind to know
-    uint8_t Mode : 4;
-    uint8_t Ortho : 4;
-    uint8_t Privacy : 4;
-    uint8_t Region;
-    uint8_t DynPower;
-    uint8_t spare4;
-    uint8_t RadioScheme;
-    uint32_t CustomFreqKHz;
-    uint16_t CustomSpanKHz;
-    uint8_t CustomLbt;
-    uint8_t CustomPowerMaxDbm;
-    uint8_t radio_count; // radios this transmitter has, 1 or 2
-    uint8_t radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
-    uint8_t RxCount;
-    uint8_t bind_slot; // the slot the receiver binding now gets, BIND_SLOT_KEEP: it keeps its own
-    uint8_t Band2;
+    tCommonSetup common; // the peer's radios in it are this end's
+
+    uint8_t slot; // the receiver binding now gets it, BIND_SLOT_KEEP: it keeps its own
 
     uint8_t key_kind; // BIND_KEY_ENUM, what is in key
     uint8_t key[32];
 
-    uint8_t spare3[21];
+    uint8_t spare2[18];
 
-    uint16_t crc; // 2 bytes
+    uint16_t crc;
 }) tTxBindFrame; // 91 bytes
 
 
 PACKED(
 typedef struct
 {
-    uint64_t bind_signature; // 8 bytes // different for Tx and Rx
-    uint8_t seq_no : 3; // 1 byte
-    uint8_t ack : 1;
-    uint8_t frame_type : 3;
-    uint8_t spare : 1;
+    uint8_t signature[BIND_SIGNATURE_LEN];
 
     uint8_t connected : 1;
-    uint8_t spare2 : 7;
+    uint8_t done : 1; // it has everything, and starts over soon
+    uint8_t spare1 : 6;
 
-    uint32_t firmware_version;
-    char device_name_20[20];
-
-    uint8_t radio_count; // radios this receiver has, 1 or 2
+    uint8_t radio_count; // 1 or 2
     uint8_t radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
     uint8_t only_7x; // 1: an SX127x
 
     uint8_t key_kind; // BIND_KEY_PUBLIC once it has heard the Tx's
     uint8_t key[32];
 
-    uint8_t spare3[19];
+    uint8_t spare2[44];
 
-    uint16_t crc; // 2 bytes
+    uint16_t crc;
 }) tRxBindFrame; // 91 bytes
 
 

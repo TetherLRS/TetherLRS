@@ -67,11 +67,12 @@ class tArqReceiver
 
     void Drop(void) { known = false; } // the link is gone; the ack stays the last payload's
 
-    // a payload came: true when it is a new one; lost then tells that one before it never came
-    bool Payload(uint8_t _seq)
+    // a payload came: true when it is a new one; lost then tells that one before it never came. to_the_end: its sender
+    // does not go on before it is acked, so after a loss of the link the same number is still the same payload
+    bool Payload(uint8_t _seq, bool to_the_end = false)
     {
         uint8_t step = (_seq - seq) & ARQ_SEQ_MASK;
-        bool fresh = !known || step != 0;
+        bool fresh = (!known && !to_the_end) || step != 0;
         lost = !known || step > 1;
         seq = _seq & ARQ_SEQ_MASK;
         known = true;
