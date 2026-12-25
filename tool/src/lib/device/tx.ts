@@ -47,7 +47,8 @@ export class TxSession {
   constructor(readonly link: DeviceLink) {}
 
   // true when the CLI answers, also if it already was in command mode
-  async enterCommandMode(): Promise<boolean> {
+  // already: whether one that was in command mode before counts, as it does not once the Tx should have restarted
+  async enterCommandMode(already = true): Promise<boolean> {
     for (let i = 0; i < 4; i++) {
       await this.link.writeBytes(SPEED_CALL);
       await sleep(50);
@@ -61,7 +62,7 @@ export class TxSession {
     // the CLI echoed "+++", so it was in command mode already: finish that line
     await this.link.write('\r');
     await this.link.waitQuiet(150, 1000);
-    return true;
+    return already;
   }
 
   async command(cmd: string, quietMs = 250, maxMs = 3000): Promise<string> {

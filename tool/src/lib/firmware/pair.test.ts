@@ -4,6 +4,7 @@ import { DemoSerialPort } from '../serial/demo-port';
 import type { PortEntry } from '../serial/ports';
 import type { FirmwareInfo } from './manifest';
 import { pair } from './pair.svelte';
+import { radios } from './radios.svelte';
 
 const NEW = 'v2.1';
 const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
@@ -93,4 +94,20 @@ describe('the ground radio and its receivers in one go', () => {
     expect(port.txVersion).toBe('v2.0-dev');
     await app.disconnect();
   }, 20000);
+});
+
+describe('the ground radio over its cable', () => {
+  it('gets the image that is there already: the network may be gone by now', async () => {
+    const { info, image } = await build('tx-dake', 'Tx', 'DAKEFPV 900 MAX 1W');
+    const fetched = vi.fn(async () => { throw new Error('no network'); });
+    vi.stubGlobal('fetch', fetched);
+    const written: Uint8Array[] = [];
+    const entry: PortEntry = { key: 'usb', nativeUsb: true, label: 'Radio', kind: 'adapter', name: '', via: '', detail: '', port: {} as SerialPort };
+    const radio = { entry, found: { family: 'TetherLRS', role: 'Tx', name: info.device, version: 'v2.0' } };
+    radios['session'] = { update: async (data: Uint8Array) => (written.push(data), false), close: async () => true, retries: 0 } as never;
+    radios.role = 'Tx';
+    await radios['write'](radio as never, info, '', image);
+    expect(written).toEqual([image]);
+    expect(fetched).not.toHaveBeenCalled();
+  });
 });

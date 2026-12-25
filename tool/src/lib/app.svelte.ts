@@ -120,6 +120,7 @@ class App {
   private tx?: TxSession;
   private queue: Promise<unknown> = Promise.resolve();
   private talking?: Promise<unknown>; // the conversation going on now
+  private gone = ''; // the radio was unplugged, with this message, until the next one is connected
   private saving = false; // a save waits in the queue: the option prefetch queued before it steps aside
   private keepAlive?: ReturnType<typeof setInterval>;
 
@@ -168,8 +169,15 @@ class App {
     return p?.index !== undefined ? p.index + 1 : 1;
   }
 
+  // a job is over. The radio can have been unplugged in it: what it still wrote down goes, and the message stays
+  private jobOver() {
+    if (this.tx) this.state = 'connected';
+    else this.clear();
+    if (this.gone) this.error = this.gone;
+  }
+
   private fail(e: unknown) {
-    this.error = e instanceof Error ? e.message : String(e);
+    this.error = this.gone || (e instanceof Error ? e.message : String(e));
   }
 
   // a receiver is talked to alone, in its settings session, which it opens only while it hears no Tx
@@ -210,7 +218,7 @@ class App {
           await this.exclusive(() => this.refresh());
           this.rxNames = loadNames(this.radioKey);
         } finally {
-          this.state = 'connected';
+          this.jobOver();
         }
         if (this.version?.onlyRx) {
           rememberRx(entry, this.version.rxName);
@@ -250,9 +258,18 @@ class App {
     await this.link?.close();
     this.link = undefined;
     this.tx = undefined;
+    this.gone = '';
+    this.clear();
+    this.bench = { running: false };
+    this.scan = { running: false, bands: [], link: [] };
+    this.rxUpdate = { running: false, step: 'asking', sent: 0, total: 0 };
+  }
+
+  // what is known of a radio
+  private clear(): void {
+    this.state = 'idle';
     this.stats = [];
     this.statsStopped = 0;
-    this.state = 'idle';
     this.version = undefined;
     this.params = [];
     this.options = {};
@@ -260,9 +277,6 @@ class App {
     this.status = '';
     this.linkKeySet = undefined;
     this.customPlan = undefined;
-    this.bench = { running: false };
-    this.scan = { running: false, bands: [], link: [] };
-    this.rxUpdate = { running: false, step: 'asking', sent: 0, total: 0 };
     this.history = { list: [], records: {} };
   }
 
@@ -275,20 +289,10 @@ class App {
     this.tx = undefined;
     this.streaming = false;
     this.statsWanted = false;
-    this.stats = [];
-    this.statsStopped = 0;
-    this.state = 'idle';
-    this.version = undefined;
-    this.params = [];
-    this.options = {};
-    this.unsaved = false;
-    this.status = '';
-    this.linkKeySet = undefined;
-    this.customPlan = undefined;
+    this.clear();
     this.bench = { running: false };
     this.scan = { running: false, bands: [], link: [] };
-    this.history = { list: [], records: {} };
-    this.error = `${this.entry?.label ?? 'The radio'} was unplugged.`;
+    this.error = this.gone = `${this.entry?.label ?? 'The radio'} was unplugged.`;
   }
 
   async refresh(): Promise<void> {
@@ -332,7 +336,7 @@ class App {
       await this.stopStats();
       return await this.exclusive(fn);
     } finally {
-      if (this.tx) this.state = 'connected';
+      this.jobOver();
     }
   }
 
@@ -448,7 +452,7 @@ class App {
         this.error = '';
         return true;
       } finally {
-        this.state = 'connected';
+        this.jobOver();
       }
     });
   }
@@ -468,7 +472,7 @@ class App {
         this.error = '';
         return true;
       } finally {
-        this.state = 'connected';
+        this.jobOver();
       }
     });
   }
@@ -481,25 +485,27 @@ class App {
     this.benchStop = false;
     this.bench = { running: true };
     await this.exclusive(async () => {
-      if (!this.tx || !this.link) return;
+      if (!this.tx || !this.link) return void (this.bench = { running: false });
       this.state = 'busy';
       try {
         const on = await this.tx.setParam('Rx Test', 1);
         if (!on.ok) throw new Error(`the receiver did not take Rx Test = loopback: ${on.message ?? 'not accepted'}`);
         try {
           const result = await runLoopback(this.link, this.tx, opts, (progress) => (this.bench = { running: true, progress }), () => this.benchStop);
+          if (!this.tx) throw new Error(this.gone);
           // ten bits a byte on an adapter's wire; a radio's own USB has no such speed
           const portFull = this.entry?.kind === 'adapter' && result.receivedBps > 0.09 * this.link.baudRate;
           this.bench = { running: false, result, portFull };
         } finally {
-          const off = await this.tx.setParam('Rx Test', 0);
-          if (!off.ok) this.error = 'The receiver is still in loopback: set Test to off under Advanced.';
+          const off = await this.tx?.setParam('Rx Test', 0);
+          if (off && !off.ok) this.error = 'The receiver is still in loopback: set Test to off under Advanced.';
           await this.refresh();
         }
       } catch (e) {
-        this.bench = { running: false, error: e instanceof Error ? e.message : String(e) };
+        const gone = 'the ground radio was unplugged. Restart the receiver: it is still in loopback, and its port gets nothing';
+        this.bench = { running: false, error: !this.tx ? gone : e instanceof Error ? e.message : String(e) };
       } finally {
-        this.state = 'connected';
+        this.jobOver();
       }
     });
     if (wanted) await this.startStats();
@@ -552,6 +558,9 @@ class App {
       const records = { ...this.history.records };
       if (now !== undefined) delete records[now]; // it went on
       this.history = { list: typeof r === 'string' ? [] : r, why: typeof r === 'string' ? r : undefined, asked: true, records };
+    }).catch((e) => {
+      this.fail(e);
+      if (this.tx && !this.history.asked) this.history.why = 'The ground radio did not answer.';
     });
   }
 
@@ -567,10 +576,12 @@ class App {
       if (!this.tx) return;
       const r = await this.tx.session(number, (n) => { if (this.history.loading === number) this.history.lines = n; }, () => this.history.loading !== number);
       if (r) this.history.records = { ...this.history.records, [number]: $state.snapshot(r) as SessionRecord };
+    }).catch((e) => this.fail(e)).finally(() => {
+      this.historyRun = undefined;
       if (this.history.loading !== number) return;
       this.history.loading = undefined;
-      if (!r) this.history.failed = number;
-    }).catch((e) => this.fail(e)).finally(() => (this.historyRun = undefined));
+      if (!this.history.records[number]) this.history.failed = number;
+    });
     await this.historyRun;
   }
 
@@ -643,7 +654,7 @@ class App {
       }
       return true;
     } finally {
-      this.state = 'connected';
+      this.jobOver();
     }
   }
 
@@ -661,8 +672,12 @@ class App {
         await this.tx.store();
         this.unsaved = false;
         this.rxCopy = {};
-        await sleep(1500);
-        if (!(await this.tx.enterCommandMode())) {
+        let back = false;
+        for (let i = 0; i < 3 && !back; i++) { // with a slow mode it waits a few seconds for the receiver, and only then restarts
+          await sleep(1500);
+          back = await this.tx.enterCommandMode(i === 2);
+        }
+        if (!back) {
           this.error = `Saved, but the ${this.version?.onlyRx ? 'receiver' : 'Tx'} did not answer after its restart. Connect again.`;
           lost = true;
           return;
@@ -674,7 +689,7 @@ class App {
       this.fail(e);
     } finally {
       this.saving = false;
-      if (this.tx) this.state = 'connected';
+      this.jobOver();
     }
     if (lost) await this.disconnect();
   }

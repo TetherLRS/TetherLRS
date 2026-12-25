@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from './app.svelte';
 import { DemoSerialPort } from './serial/demo-port';
 import type { PortEntry } from './serial/ports';
@@ -49,4 +49,58 @@ describe('one conversation at a time', () => {
     expect(app.rxCopy.done).toBeUndefined();
     await app.disconnect();
   }, 30000);
+});
+
+// the port goes away, as when the cable is pulled
+const unplug = (e: PortEntry) => (e.port as unknown as { out: ReadableStreamDefaultController }).out.error(new Error('gone'));
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe('a ground radio that is unplugged in the middle', () => {
+  afterEach(() => app.disconnect());
+  const jobs: [string, () => Promise<unknown>, number][] = [
+    ['a setting', () => app.setParam('Rx Test', 1), 20],
+    ['a save', () => app.save(), 300],
+    ['the loopback', () => app.startBenchmark({ rateBps: 500, seconds: 5 }), 800],
+    ['the channel scan', () => app.startScan(), 500],
+    ['the list of sessions', () => app.loadHistory(), 20],
+  ];
+  for (const [name, job, ms] of jobs) {
+    it(`leaves nothing running: ${name}`, async () => {
+      const e = entry();
+      await app.connect(e);
+      const running = job();
+      await wait(ms);
+      expect(app.state).toBe('busy');
+      unplug(e);
+      await running;
+      expect(app.state).toBe('idle'); // the Device page can connect again
+      expect(app.error).toBe('Demo Tx was unplugged.');
+      expect([app.bench.running, app.scan.running, app.unsaved, app.params.length]).toEqual([false, false, false, 0]);
+      if (name === 'the loopback') expect(app.bench.error).toContain('Restart the receiver'); // it still sends everything back
+    }, 20000);
+  }
+
+  it('a session that does not come can be asked for again', async () => {
+    await app.connect(entry());
+    await app.loadHistory();
+    const number = app.history.list[0].number;
+    const tx = app['tx']!;
+    vi.spyOn(tx, 'session').mockRejectedValueOnce(new Error('the port failed'));
+    await app.loadSession(number);
+    expect([app.history.loading, app.history.failed]).toEqual([undefined, number]);
+    await app.loadSession(number);
+    expect(app.history.records[number]).toBeDefined();
+  }, 20000);
+});
+
+describe('a save', () => {
+  afterEach(() => app.disconnect());
+  it('waits for a ground radio that restarts late', async () => {
+    await app.connect(entry());
+    const asked: (boolean | undefined)[] = [];
+    vi.spyOn(app['tx']!, 'enterCommandMode').mockImplementation(async (already) => (asked.push(already), asked.length === 3));
+    await app.save();
+    expect(asked).toEqual([false, false, true]); // one that has not restarted yet still echoes: only the last time that has to do
+    expect([app.error, app.state]).toEqual(['', 'connected']);
+  }, 20000);
 });

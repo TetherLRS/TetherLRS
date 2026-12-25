@@ -37,12 +37,11 @@
     !isWide(b) ? [] : [...new Set([1, 6, 11, leftOut, busiestWifi(b)])].filter((c) => c !== undefined).filter((c) => c !== 13 || leftOut === 13 || busiestWifi(b) === 13);
   const wifiAt = (b: ScanBand, i: number) => (isWide(b) ? [1, 6, 11, 13].find((c) => Math.abs(mhzOf(b, i) - wifiMHz(c)) <= WIFI_HALF_MHZ - 1) : undefined);
 
-  function tiles(b: ScanBand): { name: string; value: string; more: string }[] {
+  function tiles(b: ScanBand, on: ReturnType<typeof linkOn>): { name: string; value: string; more: string }[] {
     const all = b.usual.map((_, i) => trafficOf(b, i));
     const count = (t: string) => all.filter((v) => v === t).length;
     const top = busiest(b);
     const quiet = freeStretch(b);
-    const on = linkOn(b, scan.link);
     const used = on.map((c, i) => (c ? i : -1)).filter((i) => i >= 0);
     const bad = used.filter((i) => all[i] === 'busy').length;
     const out = [
@@ -67,10 +66,8 @@
     return `WiFi channel ${busy} is the busiest here. ${now}: a Bind Phrase that ends with ${digitsFor(busy).join(' or ')} leaves ${busy} out.`;
   }
 
-  const listed = (b: ScanBand) => {
-    const on = linkOn(b, scan.link);
-    return b.usual.map((_, i) => ({ i, link: on[i], traffic: trafficOf(b, i) })).filter((c) => shown === 'all' || (shown === 'link' ? c.link : c.traffic !== 'free'));
-  };
+  const listed = (b: ScanBand, on: ReturnType<typeof linkOn>) =>
+    b.usual.map((_, i) => ({ i, link: on[i], traffic: trafficOf(b, i) })).filter((c) => shown === 'all' || (shown === 'link' ? c.link : c.traffic !== 'free'));
 </script>
 
 <section class="card scan">
@@ -103,7 +100,7 @@
       </div>
 
       <dl class="tiles">
-        {#each tiles(b) as t (t.name)}
+        {#each tiles(b, on) as t (t.name)}
           <div><dt class="caption">{t.name}</dt><dd>{t.value}</dd><dd class="caption">{t.more}</dd></div>
         {/each}
       </dl>
@@ -164,7 +161,7 @@
             <tr><th class="n">MHz</th><th>State</th><th class="heard">Heard</th><th class="n">Usually</th><th class="n">At most</th>{#if isWide(b)}<th>WiFi</th>{/if}<th>The link</th></tr>
           </thead>
           <tbody>
-            {#each listed(b) as c (c.i)}
+            {#each listed(b, on) as c (c.i)}
               <tr class:over={hover === c.i} onmouseenter={() => (at = { band: k, i: c.i })} onmouseleave={() => (at = undefined)}>
                 <td class="n">{mhz(b, c.i)}</td>
                 <td><span class="state"><span class="swatch {c.traffic}"></span>{WORDS[c.traffic]}</span></td>
