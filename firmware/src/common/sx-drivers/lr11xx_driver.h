@@ -103,6 +103,14 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
         SetFs();
     }
 
+    // something that a reset takes away
+    uint16_t SetTo(void)
+    {
+        uint8_t b[2];
+        ReadCommand(LR11XX_CMD_GET_PACKET_TYPE, b, 2); // position 0 is status1, again
+        return b[1];
+    }
+
     void UpdateRfPower(void)
     {
         if (!gconfig) return;

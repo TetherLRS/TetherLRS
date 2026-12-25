@@ -69,6 +69,8 @@ uint8_t radios_stuck(void) { return ((sx.Stuck()) ? 0x01 : 0) | ((sx2.Stuck()) ?
 
 void radios_tune(void)
 {
+    sx.Look();
+    sx2.Look();
     sx.SetRfFrequency(radio_freq_reg(ANTENNA_1, fhss.CurrKHz(ANTENNA_1)));
     sx2.SetRfFrequency(radio_freq_reg(ANTENNA_2, fhss.CurrKHz(ANTENNA_2)));
 }

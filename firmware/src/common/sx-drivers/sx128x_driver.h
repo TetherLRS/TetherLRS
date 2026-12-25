@@ -77,6 +77,14 @@ class Sx128xDriver : public tRadioChip<Sx128xDriverBase>
         SetFs();
     }
 
+    // something that a reset takes away
+    uint16_t SetTo(void)
+    {
+        uint8_t type;
+        ReadCommand(SX1280_CMD_GET_PACKET_TYPE, &type, 1);
+        return type;
+    }
+
     void UpdateRfPower(void)
     {
         if (!gconfig) return;

@@ -112,6 +112,16 @@ class Sx126xDriver : public tRadioChip<Sx126xDriverBase>
         SetFs();
     }
 
+    // something that a reset takes away
+    uint16_t SetTo(void)
+    {
+        uint8_t b[2];
+        ReadCommand(SX126X_CMD_GET_PACKET_TYPE, b, 1);
+        if (b[0] == SX126X_PACKET_TYPE_LORA) return b[0];
+        ReadRegister(SX126X_REG_SYNC_WORD_0, b, 2); // FSK is what it has after a reset too
+        return (b[0] << 8) | b[1];
+    }
+
     void UpdateRfPower(void)
     {
         if (!gconfig) return;

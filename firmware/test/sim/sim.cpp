@@ -420,25 +420,29 @@ template <int NUM> static void s_one_direction(void) // only one end hears the o
 }
 
 
-static void s_radio_hangs(void) // a radio chip that stays busy for ever: it is reset, and the link goes on
+// a radio chip that stays busy for ever, or one that starts over by itself and is set to nothing: it is set up again, and
+// the link goes on
+template <int RESTARTS> static void s_radio_hangs(void)
 {
+    const char* const fault = (RESTARTS) ? "radio_restarts" : "radio_hangs";
     world_init(1, 23);
     bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
     int starts[2] = { get(0, "starts"), get(1, "starts") };
     int down_ms = 0;
     for (int i = 0; i < 12; i++) { // one radio, then both, at any time of the cycle
         int n = i & 1;
-        get(n, "radio_hangs", (i >> 1) & 1);
-        if (i >= 8) get(n, "radio_hangs", 1 - ((i >> 1) & 1));
+        get(n, fault, (i >> 1) & 1);
+        if (i >= 8) get(n, fault, 1 - ((i >> 1) & 1));
         for (int k = 0; k < 307; k++) { run_ms(10); if (!all_up()) down_ms += 10; }
-        check(all_up(), (n) ? "the receiver's hung" : "the ground radio's hung");
+        check(all_up(), (n) ? "the receiver's chip" : "the ground radio's chip");
     }
     char s[80];
-    snprintf(s, sizeof(s), "without the link for %d ms, 12 hangs", down_ms);
+    snprintf(s, sizeof(s), "without the link for %d ms, 12 times", down_ms);
     check(!down_ms, s);
     data_both_ways(400, 800, 5, "data");
-    check(has(type(0, "+++", 1500), "OK") && has(type(0, "log;", 500), "hung and was reset"), "the log tells of it");
+    check(has(type(0, "+++", 1500), "OK") && has(type(0, "log;", 500), "hung or restarted"), "the log tells of it");
     type(0, "exit;", 300);
+    if (RESTARTS) return;
 
     for (int i = 0; i < 4; i++) { // the other end hears it on the one channel that is left
         int n = i & 1;
@@ -2347,7 +2351,7 @@ static void s_display(void)
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
-    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> },
+    { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> },
     { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad },

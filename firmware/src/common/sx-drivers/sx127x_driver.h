@@ -82,6 +82,12 @@ class Sx127xDriver : public tRadioChip<Sx127xDriverBase>
         ClearIrqStatus(SX1276_IRQ_ALL);
     }
 
+    // something that a reset takes away
+    uint16_t SetTo(void)
+    {
+        return ReadRegister(SX1276_REG_OpMode) & SX1276_PACKET_TYPE_LORA;
+    }
+
     void UpdateRfPower(void)
     {
         if (!gconfig) return;

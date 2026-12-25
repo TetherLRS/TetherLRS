@@ -228,16 +228,27 @@ class tRadio : public tChip
         tSocket::SetBand(config->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ);
         tChip::Configure(band != config->FrequencyBand);
         band = config->FrequencyBand;
+        set_to = this->SetTo();
     }
 
     //-- in the loop
 
     bool Stuck(void) { return stuck; }
 
-    // true: it hung and starts from its reset, set up as it was. One that is dead is tried again now and then
+    // A chip that started over by itself, as when its supply dropped for a moment, takes every command and hears nothing.
+    // So it is asked now and then for something it had when it was set up; twice, one answer may be disturbed. It has to
+    // be idle
+    void Look(void)
+    {
+        if (!this->gconfig || stuck || lost || millis32() - tlook_ms < LOOK_MS) return;
+        tlook_ms = millis32();
+        lost = (this->SetTo() != set_to && this->SetTo() != set_to);
+    }
+
+    // true: it hung or started over, and starts from its reset, set up as it was. One that is dead is tried again now and then
     bool Unstick(void)
     {
-        if (!stuck || millis32() - treset_ms < ((dead) ? DEAD_AGAIN_MS : RESET_AGAIN_MS)) return false;
+        if (!(stuck || lost) || millis32() - treset_ms < ((dead) ? DEAD_AGAIN_MS : RESET_AGAIN_MS)) return false;
         reset();
         dead = stuck;
         if (tSocket::HAS_DCDC) this->UseDcdc();
@@ -259,11 +270,11 @@ class tRadio : public tChip
     }
 
   private:
-    enum { BUSY_TMO_MS = 50, RESET_TMO_MS = 1000, RESET_AGAIN_MS = 2000, DEAD_AGAIN_MS = 60000 }; // commands take some ms at most
+    enum { BUSY_TMO_MS = 50, RESET_TMO_MS = 1000, RESET_AGAIN_MS = 2000, DEAD_AGAIN_MS = 60000, LOOK_MS = 100 }; // commands take some ms at most
 
     void reset(void)
     {
-        stuck = false;
+        stuck = lost = false;
         if (tSocket::HAS_RESET) { // this is super crucial !
             tSocket::ResetLow();
             delay_ms(tChip::RESET_MS);
@@ -286,8 +297,10 @@ class tRadio : public tChip
     }
 
     bool stuck, dead; // dead: its reset did not help
+    bool lost; // it started over by itself
+    uint16_t set_to; // what tells that it is
     uint8_t band; // it is calibrated for
-    uint32_t treset_ms;
+    uint32_t treset_ms, tlook_ms;
 };
 
 
@@ -312,6 +325,7 @@ class tRadioNone
     void HandleAFC(void) {}
     bool Stuck(void) { return false; }
     bool Unstick(void) { return false; }
+    void Look(void) {}
 };
 
 

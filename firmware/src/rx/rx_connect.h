@@ -334,6 +334,7 @@ void bind_update(void)
 void link_cycle(void)
 {
     cycle_taken = true;
+    bool unsent = (link_state == LINK_STATE_TRANSMIT_WAIT); // the last answer never got out
     bool received = cycle_receive();
     antennas_update(received);
     // without a key a strong frame heard on the channel beside its own may be another link's: until there is a link only
@@ -342,7 +343,8 @@ void link_cycle(void)
     cycle_clear(); // a frame counts once, also when the next cycle comes before the radio listens again
     bool late = hops_catch_up();
     connect_update(received);
-    if (late && link_state == LINK_STATE_TRANSMIT) link_state = LINK_STATE_RECEIVE; // the moment for an answer is gone
+    // the moment for an answer is gone, or the radio does not send any more: it would never listen again
+    if ((late || unsent) && link_state == LINK_STATE_TRANSMIT) link_state = LINK_STATE_RECEIVE;
     if (link_state == LINK_STATE_RECEIVE || link_state == LINK_STATE_TRANSMIT) radios_idle();
 
     if (!connected()) {

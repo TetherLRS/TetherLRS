@@ -139,6 +139,12 @@ class Lr20xxDriver : public tRadioChip<Lr20xxDriverBase>
         SetFs();
     }
 
+    // something that a reset takes away
+    uint16_t SetTo(void)
+    {
+        return CheckPram();
+    }
+
     void UpdateRfPower(void)
     {
         if (!gconfig) return;

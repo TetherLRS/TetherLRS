@@ -42,6 +42,7 @@ struct tChip
 {
     int mode;
     uint8_t packet_type, sf, tx_len, power;
+    bool modulated; // set up since its reset
     bool implicit; // LoRa without a header
     double hz;
     uint16_t irq, irq_mask, dio_mask;
@@ -134,6 +135,9 @@ static void chip_command(int r)
     int num = c->num - 1;
     int busy_ns = 1000;
 
+    // started over by itself and set to nothing: it sends and hears what nobody here knows
+    if (!c->modulated && (c->cmd[0] == SX1280_CMD_SET_TX || c->cmd[0] == SX1280_CMD_SET_RX)) { c->busy_until = H->now + 60000; return; }
+
     switch (c->cmd[0]) {
     case SX1280_CMD_SET_STANDBY: c->mode = CHIP_STANDBY; c->until = INT64_MAX; break;
     case SX1280_CMD_SET_FS: c->mode = CHIP_FS; c->until = INT64_MAX; busy_ns = 50000; break;
@@ -145,6 +149,7 @@ static void chip_command(int r)
         c->implicit = (c->packet_type == SX1280_PACKET_TYPE_LORA && d[1] == SX1280_LORA_HEADER_IMPLICIT);
         break;
     case SX1280_CMD_SET_MODULATION_PARAMS:
+        c->modulated = true;
         c->sf = (c->packet_type == SX1280_PACKET_TYPE_LORA) ? d[0] >> 4 : (d[0] == SX1280_FLRC_BR_1_300_BW_1_2) ? SIM_FLRC_1300 : SIM_FLRC;
         if ((!SIM_IS_LORA(c->sf) && c->sf == SIM_FLRC && d[0] != SX1280_FLRC_BR_0_650_BW_0_6) ||
             d[1] != ((SIM_IS_LORA(c->sf)) ? SX1280_LORA_BW_800 : (c->sf == SIM_FLRC) ? SX1280_FLRC_CR_1_2 : SX1280_FLRC_CR_3_4)) H->fail(H, "modulation the simulation does not know");
@@ -203,6 +208,7 @@ static void chip_command(int r)
     case SX1280_CMD_SET_AUTOFS:
         break;
     case SX1280_CMD_GET_STATUS:
+    case SX1280_CMD_GET_PACKET_TYPE:
     case SX1280_CMD_GET_IRQ_STATUS:
     case SX1280_CMD_GET_PACKET_STATUS:
     case SX1280_CMD_GET_RX_BUFFER_STATUS:
@@ -229,6 +235,7 @@ static uint8_t chip_answer(int r, int i) // the i-th byte of a transaction
     switch (c->cmd[0]) {
     case SX1280_CMD_READ_REGISTER: return (i < 4) ? 0 : c->reg[(((c->cmd[1] << 8) | c->cmd[2]) + i - 4) & 0xFFF];
     case SX1280_CMD_READ_BUFFER: return (i < 3) ? 0 : c->buf[(uint8_t)(c->cmd[1] + i - 3)];
+    case SX1280_CMD_GET_PACKET_TYPE: return c->packet_type;
     case SX1280_CMD_GET_IRQ_STATUS: return (n == 0) ? c->irq >> 8 : (n == 1) ? c->irq : 0;
     case SX1280_CMD_GET_RX_BUFFER_STATUS: return (n == 0) ? c->heard.len : 0;
     case SX1280_CMD_GET_PACKET_STATUS:
@@ -794,6 +801,7 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "slot_running")) return H->slot_running;
     if (!strcmp(what, "stands_still")) { H->now += i * 1000000LL; return 1; } // for so many ms
     if (!strcmp(what, "radio_well")) { chip[i].dead = false; return 1; } // at its next reset
+    if (!strcmp(what, "radio_restarts")) { chip_reset(&chip[i]); return 1; } // by itself, the firmware does not know
     if (!strcmp(what, "radio_hangs") || !strcmp(what, "radio_dead")) { // from here on
         chip[i].mode = CHIP_STANDBY;
         chip[i].until = chip[i].busy_until = INT64_MAX;

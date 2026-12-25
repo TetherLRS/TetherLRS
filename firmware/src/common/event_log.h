@@ -352,7 +352,7 @@ void event_text(char* s, const tEvent* const e)
         event_putnum(s, e->value);
         break;
     case EVENT_RADIO_HUNG:
-        s = event_put(s, "the radio chip hung and was reset: ");
+        s = event_put(s, "the radio chip hung or restarted and was set up again: ");
         event_putnum(s, e->value);
         break;
     case EVENT_CHANNELS:

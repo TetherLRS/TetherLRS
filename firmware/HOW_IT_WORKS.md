@@ -215,7 +215,9 @@ A receiver whose processor stood still for some milliseconds, as while a flash i
 hops went by and is on the right one again. It sends no answer for the frames it missed.
 
 A radio chip that no longer answers is reset and set up again within a quarter of a second, and the link goes on
-(`radios_unstick()`). Nothing in the main loop waits for a chip without a limit.
+(`radios_unstick()`). Nothing in the main loop waits for a chip without a limit. A chip that started over by itself, as when
+its supply dropped for a moment, answers but has lost its settings: it is asked ten times a second for one of them
+(`Look()`), and set up again in the same way.
 
 ## Channels
 
