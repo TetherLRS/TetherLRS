@@ -48,7 +48,7 @@ typedef enum {
 #define FRAME_BYTES_S(half,period_ms)  ((1000UL * ((half) - FRAME_HEADER_LEN - FRAME_CRC_LEN)) / (period_ms)) // the data of a mode, each way at once
 #define FRAME_BODY_MAX          (FRAME_LEN_MAX - FRAME_HEADER_LEN)
 #define FRAME_DATA_MAX          (FRAME_BODY_MAX - FRAME_CRC_LEN)
-#define FRAME_CMD_PAYLOAD_LEN   61 // commands are at most this long: they fit half a cycle, whatever comes before them
+#define FRAME_CMD_PAYLOAD_LEN   57 // commands are at most this long: they fit half a cycle, whatever comes before them
 
 // the link header: when more than one receiver answers or the radios are bonded, in plain text but under the MAC
 #define LINK_HDR_TX_ACK_3_MASK  0x07 // Tx: the ack for slot 3, the others are in the status
@@ -258,6 +258,16 @@ typedef struct
 }) tCmdFrameRxParameters; // 7 bytes
 
 
+PACKED(
+typedef struct
+{
+    int32_t first : 12;
+    int32_t second : 12;
+}) tCmdFramePowers; // in mW, or below 0 in dBm; CMD_POWER_NONE: there is no such one
+
+#define CMD_POWER_NONE  2047
+
+
 // send from Rx as response to commands GET_RX_SETUPDATA, SET_RX_PARAMS, GET_RX_SETUPDATA_WRELOAD, GET_RX_SETUPDATA_STARTUP
 PACKED(
 typedef struct
@@ -278,13 +288,13 @@ typedef struct
     // rx setup meta data 2, parameter metadata
     uint16_t FrequencyBand_allowed_mask;
     uint16_t Mode_allowed_mask; // MODE_ENUM goes past 8
-    int16_t Power_list[8];
+    tCmdFramePowers Power_list[4];
     uint8_t Diversity_allowed_mask;
     uint8_t SerialPort_allowed_mask;
     uint8_t SerialOut2_allowed_mask;
     uint8_t radio_bands; // bit per SETUP_FREQUENCY_BAND_ENUM it can run
     uint16_t Mode_allowed_mask_band2; // the modes it can run on RF Band 2
-}) tRxCmdFrameRxSetupData; // 61 bytes
+}) tRxCmdFrameRxSetupData; // 57 bytes
 
 
 // Both tell when the cycle they are sent in began on the link's clock (fhss.h): without a privacy level the frames only

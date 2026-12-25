@@ -73,6 +73,8 @@ void link_init(void)
     connect_along_turns = 0;
     connect_vain_cnt = 0;
     own_clock.kept = own_clock_due = false;
+    along_cycles = 0;
+    along_vain = false;
     listen_alone = false;
     vain_times = 0;
     vain_cycles = 0;
@@ -126,7 +128,8 @@ void own_clock_back(void)
     uint32_t next_ms = fhss.Next_ms() + own_clock.ahead_ms;
     uint32_t cycle = fhss.CycleAt(next_ms);
     int32_t later_us = 1000 * (int32_t)(fhss.TimeOf(cycle) - next_ms) + own_clock.back_us;
-    if (later_us >= period_us) { cycle--; later_us -= period_us; }
+    while (later_us >= period_us) { cycle--; later_us -= period_us; }
+    while (later_us < -(int32_t)rxclock_shift_us()) { cycle++; later_us += period_us; }
     rxclock.Change(Config.frame_rate_ms, rxclock_shift_us(), later_us);
     fhss.SetCycle(cycle - 1);
     own_clock.kept = own_clock_due = false;
@@ -234,6 +237,7 @@ bool connect_in_vain(void)
 
 
 #define CONNECT_ALONG_TURNS  30 // about a minute at Normal
+#define ALONG_CYCLES_MAX     60 // Relay: a hidden one needs up to about 25, see go_along_with()
 
 // LISTEN: where to listen now
 void listen_update(void)
@@ -241,10 +245,17 @@ void listen_update(void)
     if (!fhss.Waiting()) link_state = LINK_STATE_RECEIVE; // with the Tx, wherever it is
     // after a loss the turns are short, so that a Tx that started again is found soon too
     uint16_t turn = (!fhss.Waiting()) ? CONNECT_LISTEN_HOP_CNT / 2 : (connect_along_turns) ? CONNECT_LISTEN_HOP_CNT * 3 / 4 : CONNECT_LISTEN_HOP_CNT;
-    if (++connect_listen_cnt >= turn) {
+    bool in_vain = along_cycles && ++along_cycles > ALONG_CYCLES_MAX;
+    if (++connect_listen_cnt >= turn || in_vain) {
         connect_listen_cnt = 0;
+        along_cycles = 0;
+        along_vain = in_vain;
         listen_alone = false;
         link_state = LINK_STATE_RECEIVE;
+        if (own_clock.kept) {
+            own_clock_due = true;
+            fhss.GoAlong();
+        } else
         if (fhss.Waiting() && connect_along_turns) {
             connect_along_turns--;
             fhss.GoAlong();
@@ -279,6 +290,8 @@ void connect_update(bool received)
         if (connected() && !bind.IsInBind()) event_log.LinkLost(stats.GetLastRssi());
         connect_listen_cnt = 0;
         connect_vain_cnt = 0;
+        along_cycles = 0;
+        along_vain = own_clock.kept;
         if (connected()) connect_along_turns = CONNECT_ALONG_TURNS;
         own_clock_due = listen_alone = own_clock.kept;
         if (connect_along_turns || own_clock.kept) fhss.GoAlong(); else fhss.Wait();

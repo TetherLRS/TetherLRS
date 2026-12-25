@@ -289,8 +289,9 @@ bool link_well(void) { return connected() && cycles_unheard < LINK_WELL_CYCLES; 
 // one of this session that somebody held back while they jammed the link: after a short loss this end's clock still tells
 bool frame_held_back(uint32_t cycle)
 {
-    if (!connected_once || own_clock.kept || cycles_unheard == UINT8_MAX || !crypto.PrivacyLevel()) return false;
-    return (int32_t)(fhss.Time_ms() - fhss.TimeOf(cycle)) > 100 + 2 * Config.frame_rate_ms;
+    if (!connected_once || cycles_unheard == UINT8_MAX || !crypto.PrivacyLevel()) return false;
+    uint32_t now_ms = fhss.Time_ms() + ((own_clock.kept) ? own_clock.ahead_ms : 0); // the keys are this session's, so is its clock
+    return (int32_t)(now_ms - fhss.TimeOf(cycle)) > 100 + 2 * Config.frame_rate_ms;
 }
 
 
@@ -641,15 +642,20 @@ bool frame_in_time(tFrame* const frame, uint8_t antenna, uint32_t cycle)
 // nothing comes of it
 void own_clock_keep(tFrame* const frame, uint8_t antenna, uint32_t cycle)
 {
-    if (own_clock.kept || !connected_once) return;
+    if (!connected_once || lanes_heard) return;
+    if (!own_clock.kept) {
+        own_clock.ahead_ms = 0;
+        own_clock.back_us = 0;
+        own_clock.kept = true;
+    }
     int32_t period_us = 1000 * Config.frame_rate_ms;
     int32_t shift_us = rxclock_shift_us(); // a cycle ends so long after its frame
     int32_t off_us = rxclock.Off(antenna, frame_late_us(frame, antenna));
     if (off_us > shift_us) off_us -= period_us;
     if (off_us <= shift_us - period_us) off_us += period_us;
-    own_clock.kept = true;
-    own_clock.ahead_ms = fhss.Time_ms() - fhss.TimeOf(cycle);
-    own_clock.back_us = -off_us;
+    uint32_t now_ms = (hopped) ? fhss.Time_ms() : fhss.Next_ms(); // while it waits on a channel, a cycle counts at its end
+    own_clock.ahead_ms += now_ms - fhss.TimeOf(cycle); // each frame it goes along with moves the clock again
+    own_clock.back_us -= off_us;
 }
 
 
@@ -705,19 +711,24 @@ bool take_frame(tFrame* const frame, uint8_t antenna, uint8_t lane)
 
 
 // Relay: a receiver without a link goes along with the ones that have it, from any answer it hears. Then it is there
-// when one of them repeats a frame of the Tx for it
+// when one of them repeats a frame of the Tx for it. Nothing proves such an answer, it may be an old one: when nothing
+// of the Tx comes of it in time, this end hears none of them for a while, see listen_update()
 extern uint8_t connect_state;
 extern uint16_t connect_listen_cnt;
+uint8_t along_cycles; // since the first of those answers
+bool along_vain; // none of them for now
 
 void go_along_with(tFrame* const frame, uint8_t antenna)
 {
-    if (connect_state != CONNECT_STATE_LISTEN || lanes_heard || own_clock.kept) return;
+    if (connect_state != CONNECT_STATE_LISTEN || lanes_heard || along_vain) return;
     uint32_t cycle = net.CycleOf(frame);
     if (!fhss.Fits(antenna, cycle)) return;
+    own_clock_keep(frame, antenna, cycle);
     fhss.Follow(cycle);
     hopped = true;
     rxclock.Heard(antenna, frame_late_us(frame, antenna), true);
     connect_listen_cnt = 0;
+    if (!along_cycles) along_cycles = 1;
 }
 
 

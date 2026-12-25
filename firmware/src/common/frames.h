@@ -349,7 +349,10 @@ tRxCmdFrameRxSetupData* rx_setupdata = (tRxCmdFrameRxSetupData*)data;
     _copy_cmdframerxparameters_to_rxsetup(&(rx_setupdata->RxParams));
 
     int16_t power_list[8];
-    for (uint8_t i = 0; i < 8; i++) power_list[i] = rx_setupdata->Power_list[i]; // to avoid unaligned warning
+    for (uint8_t i = 0; i < 8; i++) {
+        power_list[i] = (i & 1) ? rx_setupdata->Power_list[i / 2].second : rx_setupdata->Power_list[i / 2].first;
+        if (power_list[i] == CMD_POWER_NONE) power_list[i] = INT16_MAX;
+    }
     for (uint8_t i = 0; i < 8; i++) SetupMetaData.rx_power_mw[i] = power_list[i];
     power_optstr_from_power_list(SetupMetaData.Rx_Power_optstr, power_list, 8);
     SetupMetaData.Rx_Diversity_allowed_mask = rx_setupdata->Diversity_allowed_mask;
@@ -435,7 +438,8 @@ tRxCmdFrameRxSetupData rx_setupdata = {};
     rx_setupdata.Mode_allowed_mask = SetupMetaData.Mode_allowed_mask;
 
     for (uint8_t i = 0; i < 8; i++) {
-        rx_setupdata.Power_list[i] = (i < RFPOWER_LIST_NUM) ? rfpower_list[i].mW : INT16_MAX;
+        int16_t power = (i < RFPOWER_LIST_NUM) ? rfpower_list[i].mW : CMD_POWER_NONE;
+        if (i & 1) rx_setupdata.Power_list[i / 2].second = power; else rx_setupdata.Power_list[i / 2].first = power;
     }
     rx_setupdata.Diversity_allowed_mask = SetupMetaData.Rx_Diversity_allowed_mask;
     rx_setupdata.SerialPort_allowed_mask = SetupMetaData.Rx_SerialPort_allowed_mask;
