@@ -250,10 +250,15 @@ class tRadio : public tChip
     {
         if (!(stuck || lost) || millis32() - treset_ms < ((dead) ? DEAD_AGAIN_MS : RESET_AGAIN_MS)) return false;
         reset();
-        dead = stuck;
-        if (tSocket::HAS_DCDC) this->UseDcdc();
-        if (this->gconfig) Configure(this->gconfig);
+        set_up_again();
         return true;
+    }
+
+    // the other radio's reset was this one's too, where one pin has both
+    void WasReset(void)
+    {
+        after_reset();
+        set_up_again();
     }
 
     // LoadFrame() first, while there is time and the radio is idle: the frame then leaves at once
@@ -274,17 +279,29 @@ class tRadio : public tChip
 
     void reset(void)
     {
-        stuck = lost = false;
         if (tSocket::HAS_RESET) { // this is super crucial !
             tSocket::ResetLow();
             delay_ms(tChip::RESET_MS);
             tSocket::ResetHigh();
             delay_ms(tChip::RESET_WAIT_MS);
-            wait_on_busy(RESET_TMO_MS);
         }
+        after_reset();
+    }
+
+    void after_reset(void)
+    {
+        stuck = lost = false;
+        if (tSocket::HAS_RESET) wait_on_busy(RESET_TMO_MS);
         treset_ms = millis32();
         band = UINT8_MAX;
         this->AfterReset();
+    }
+
+    void set_up_again(void)
+    {
+        dead = stuck;
+        if (tSocket::HAS_DCDC) this->UseDcdc();
+        if (this->gconfig) Configure(this->gconfig);
     }
 
     void wait_on_busy(uint16_t tmo_ms)
@@ -325,6 +342,7 @@ class tRadioNone
     void HandleAFC(void) {}
     bool Stuck(void) { return false; }
     bool Unstick(void) { return false; }
+    void WasReset(void) {}
     void Look(void) {}
 };
 

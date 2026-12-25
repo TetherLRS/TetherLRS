@@ -16,6 +16,7 @@ describe('a session with the demo Tx', () => {
     const { link, tx } = await session();
     expect(await tx.enterCommandMode()).toBe(true);
     expect(await tx.enterCommandMode()).toBe(true);
+    expect(await tx.enterCommandMode(false)).toBe(false); // it should have restarted, and has not
     await link.close();
   }, 10000);
 

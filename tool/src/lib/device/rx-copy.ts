@@ -22,10 +22,12 @@ export async function copyToReceivers(
 ): Promise<CopyResult[]> {
   const wanted = params.filter((p) => COPIED.includes(p.name) && !p.unavailable);
   const differ = (theirs: Param[]) => wanted.filter((w) => theirs.find((p) => p.name === w.name)?.text !== w.text);
+  let last = from; // the one the ground radio shows
   try {
     for (const slot of to) {
       onStep(slot, false);
       if (!(await tx.pickRx(slot))) continue;
+      last = slot;
       for (const w of differ(await tx.params('rx'))) {
         const { list } = await tx.options(w.name);
         const same = list?.find((o) => o.text === w.text);
@@ -33,7 +35,7 @@ export async function copyToReceivers(
       }
     }
     // read again from each: the ground radio shows what it sent until it has picked another one
-    await tx.pickRx(from);
+    if (last === to[0]) await tx.pickRx(from);
     const results: CopyResult[] = [];
     for (const slot of to) {
       onStep(slot, true);

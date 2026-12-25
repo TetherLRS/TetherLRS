@@ -209,7 +209,9 @@ void setup_sanitize_common(uint8_t config_id)
     //-- mode: instead of one it cannot run the one auto starts from, which both ends pick alike
 
     uint16_t modes = mode_mask_for_setup(common);
-    if (common->Mode < MODE_AUTO && !(modes & (1 << common->Mode))) common->Mode = mode_same_name(common->Mode);
+    if (common->Mode < MODE_AUTO && !(modes & (1 << common->Mode)) && common->Mode != MODE_XLONG) { // not every chip has the EU's XLong
+        common->Mode = mode_same_name(common->Mode);
+    }
     common->Mode = setup_option(common->Mode, MODE_NUM, mode_auto_base(modes), modes);
     SetupMetaData.Mode_allowed_mask = modes;
 

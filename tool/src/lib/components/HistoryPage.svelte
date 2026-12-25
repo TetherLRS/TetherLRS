@@ -45,7 +45,9 @@
       <h2>Sessions<Hint text="The ground radio writes down by itself how the link is, a line a second: signal, link quality, data, power. A session is a time the link was up: it begins when a receiver connects and ends a minute after the link is lost, whatever was done meanwhile. It has a number and no date, as the radio has no clock. With several receivers it tells of the worst of them. Old sessions make room for new ones." /></h2>
       <button class="btn" onclick={load} disabled={busy} title="Ask the radio again"><Icon name="refresh" size={16} />Refresh</button>
     </header>
-    {#if app.history.why}
+    {#if !app.connected}
+      <p class="caption">Connect a ground radio on the Device page first.</p>
+    {:else if app.history.why}
       <p class="caption">{app.history.why}</p>
     {:else if !app.history.asked}
       <p class="caption">Asking the ground radio…</p>
@@ -66,7 +68,7 @@
     {/if}
   </section>
 
-  {#if picked !== undefined}
+  {#if picked !== undefined && app.connected}
     <section class="card detail">
       <header>
         <h2>Session {picked}</h2>

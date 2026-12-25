@@ -156,16 +156,12 @@ bool mode_auto_reaches_meeting(void)
            mode_sensitivity_dbm(mode_auto_meeting(), band_auto_meeting());
 }
 
-// the meeting point's band has it: the base mode, or a slower one
+// in the meeting point's band, of all radios' modes: this one may not have it, but the turns have to be as long at both ends
 uint8_t mode_auto_farthest(void)
 {
     uint8_t band = band_auto_meeting();
-    uint16_t modes = mode_mask_for_band(band, Config.Region, Config.CustomSpanKHz);
-    uint8_t best = mode_auto_meeting();
-    for (uint8_t m = 0; m < MODE_AUTO; m++) {
-        if ((modes & (1 << m)) && mode_sensitivity_dbm(m, band) < mode_sensitivity_dbm(best, band)) best = m;
-    }
-    return best;
+    if (band >= FREQUENCY_BAND_NUM || band == SETUP_FREQUENCY_BAND_2P4_GHZ) return mode_auto_meeting();
+    return (band == SETUP_FREQUENCY_BAND_868_MHZ && Config.Region == REGION_EU) ? MODE_XLONG_EU : MODE_XLONG;
 }
 
 // how long without a link in one of them
@@ -173,6 +169,22 @@ uint32_t mode_auto_turn_ms(uint8_t mode)
 {
     uint32_t ms = (uint32_t)MODE_AUTO_TURN_FRAMES * mode_table[mode].period_ms;
     return (ms > MODE_AUTO_TURN_S * 1000) ? ms : MODE_AUTO_TURN_S * 1000;
+}
+
+typedef enum {
+    AUTO_TURN_MEETING = 0,
+    AUTO_TURN_FARTHEST,
+    AUTO_TURN_FASTEST, // there also when this end knows none: the other end may
+} AUTO_TURN_ENUM;
+
+// whose turn it is, by the link's clock
+uint8_t mode_auto_turn(uint32_t t_ms)
+{
+    uint8_t far = mode_auto_farthest();
+    uint32_t meet_ms = mode_auto_turn_ms(mode_auto_meeting());
+    uint32_t far_ms = (far != mode_auto_meeting()) ? mode_auto_turn_ms(far) : 0;
+    t_ms %= meet_ms + far_ms + MODE_AUTO_TURN_S * 1000;
+    return (t_ms < meet_ms) ? AUTO_TURN_MEETING : (t_ms < meet_ms + far_ms) ? AUTO_TURN_FARTHEST : AUTO_TURN_FASTEST;
 }
 
 

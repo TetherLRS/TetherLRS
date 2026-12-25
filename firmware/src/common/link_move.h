@@ -117,18 +117,13 @@ class tLinkMove
         uint8_t to = mode_auto_meeting();
         uint8_t to_band = band_auto_meeting();
         if (turns) {
+            uint8_t turn = mode_auto_turn(fhss.Time_ms());
             uint8_t far = mode_auto_farthest();
-            uint32_t meet_ms = mode_auto_turn_ms(to);
-            uint32_t far_ms = (far != to) ? mode_auto_turn_ms(far) : 0;
-            // the fastest one's turn is there also when this end knows none: the other end may
-            uint32_t t_ms = fhss.Time_ms() % (meet_ms + far_ms + MODE_AUTO_TURN_S * 1000);
-            if (t_ms >= meet_ms + far_ms) {
-                if (fast_mode < MODE_AUTO && fast_mode != far) {
-                    to = fast_mode;
-                    to_band = fast_band;
-                }
+            if (turn == AUTO_TURN_FASTEST && fast_mode < MODE_AUTO && fast_mode != far) {
+                to = fast_mode;
+                to_band = fast_band;
             } else
-            if (t_ms >= meet_ms) {
+            if (turn == AUTO_TURN_FARTHEST && (mode_mask_for_band(to_band, Config.Region, Config.CustomSpanKHz) & (1 << far))) {
                 to = far;
             }
         }

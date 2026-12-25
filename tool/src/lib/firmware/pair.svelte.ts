@@ -24,7 +24,8 @@ export interface PairRow {
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const COMES_BACK_MS = 20000; // on the ground radio that still runs the one before, when that hears it
+const COMES_BACK_MS = 20000; // from the first restart, on the ground radio that still runs the one before, when that hears it
+const LAST_BACK_MS = 12000; // and at least so much from the last one: after a minute the first ones try the firmware they had
 const FINDS_MS = 150000; // the new firmware, the one before, and the new one again
 
 class Pair {
@@ -136,13 +137,14 @@ class Pair {
 
       this.canStop = false;
       after = 'The receivers find the ground radio again by themselves: leave them powered.';
+      const restarted = performance.now();
       for (const r of go) {
         r.state = 'starts';
         const got = await this.each(r, images.get(r.info!.env)!, several, { waitMs: 0 });
         if (!got.ok) throw this.at(r, got.message ?? 'not started');
       }
       // one that does not start there tells it before the ground radio changes; versions that do not hear each other wait
-      await this.wait(go, images, several, COMES_BACK_MS);
+      await this.wait(go, images, several, Math.max(LAST_BACK_MS, COMES_BACK_MS - (performance.now() - restarted)));
 
       ground.state = 'writing';
       try {
@@ -150,7 +152,7 @@ class Pair {
           await app.disconnect();
           await (port.port as unknown as DemoSerialPort).update(ground.info!.version, (part) => (radios.progress = part));
         } else {
-          await radios.updateGround(ground.info!);
+          await radios.updateGround(ground.info!, images.get(ground.info!.env)!);
         }
       } catch (e) {
         throw this.at(ground, e instanceof Error ? e.message : String(e));

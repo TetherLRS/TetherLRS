@@ -75,7 +75,7 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
             uint8_t bw = (gconfig->Bw_khz == 125) ? LR11XX_LORA_BW_125 : (gconfig->Bw_khz == 250) ? LR11XX_LORA_BW_250 :
                          (gconfig->Bw_khz == 500) ? LR11XX_LORA_BW_500 : LR11XX_LORA_BW_800;
             SetModulationParams(gconfig->Rate, bw, (is_2p4()) ? LR11XX_LORA_CR_LI_4_5 : LR11XX_LORA_CR_4_5, LR11XX_LORA_LDR_OFF);
-            if (Config.Mode == MODE_LONG_7X) EnableSx127xCompatibility();
+            if (Config.Mode == MODE_LONG_7X) EnableSx127xCompatibility(); else disable_sx127x_compatibility();
             set_packet_params();
         } else {
             bool fast = (gconfig->Rate == 250); // or 100 kb/s
@@ -179,6 +179,13 @@ class Lr11xxDriver : public tRadioChip<Lr11xxDriverBase>
     }
 
   private:
+
+    // SetModulationParams() leaves the bit, 18 of 0x00F20414, that EnableSx127xCompatibility() has set (measured)
+    void disable_sx127x_compatibility(void)
+    {
+        uint8_t addr_mask_data[12] = { 0x00, 0xF2, 0x04, 0x14, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+        WriteCommand(LR11XX_CMD_WRITE_REG_MEM_MASK_32, addr_mask_data, 12);
+    }
 
     void power_calc(int8_t power_dbm)
     {

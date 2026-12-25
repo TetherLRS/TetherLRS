@@ -156,7 +156,7 @@ class tLinkSender
     // for a command: it does not wait for a payload of lane B that has no data, as the one beside another command
     bool Free(bool lanes, bool cmd = false) const
     {
-        if (left_unsure) return false; // whether lane B's last payload arrived is not known yet
+        if (LINK_LANE_NUM > 1 && left_unsure) return false; // whether lane B's last payload arrived is not known yet
         return arq[0].Free() && (!lanes || arq[LINK_LANE_B].Free() || (cmd && !len[LINK_LANE_B]));
     }
 

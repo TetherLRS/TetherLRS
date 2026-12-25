@@ -20,6 +20,7 @@
 #include <string.h>
 #include "arq.h"
 #include "frame_types.h"
+#include "link_sender.h"
 
 
 #define BOND_LANE_A  0
@@ -39,7 +40,7 @@ class tBondReorder
     void (*emit)(uint8_t* const data, uint8_t len, bool packed);
     uint8_t out_seq_a; // the seq no of the last A put out
     bool out_a_valid;
-    uint8_t hold[BOND_DATA_MAX];
+    uint8_t hold[(LINK_LANE_NUM > 1) ? BOND_DATA_MAX : 1]; // one radio has no lane B
     uint8_t hold_len;
     uint8_t hold_seq;
     bool hold_packed;
@@ -61,6 +62,8 @@ void tBondReorder::Init(void (*_emit)(uint8_t* const data, uint8_t len, bool pac
 
 void tBondReorder::Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, uint8_t len, bool packed)
 {
+    if (LINK_LANE_NUM < 2) { emit(data, len, packed); return; }
+
     if (lane == BOND_LANE_A) {
         if (hold_valid && hold_seq != seq_no) { // a B whose A never came: out before this newer A
             emit(hold, hold_len, hold_packed);
@@ -102,6 +105,7 @@ void tBondReorder::GiveUp(tArqReceiver* const rarq_b)
 // the link is gone: the numbers of the next one are its own, a lane B payload would go by an old A's
 void tBondReorder::Drop(void)
 {
+    if (LINK_LANE_NUM < 2) return;
     if (hold_valid) emit(hold, hold_len, hold_packed);
     hold_valid = false;
     out_a_valid = false;

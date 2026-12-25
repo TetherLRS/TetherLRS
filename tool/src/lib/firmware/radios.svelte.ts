@@ -263,8 +263,8 @@ class Radios {
   }
 
   // the ground radio the app is connected to, all in one go: only its application, its settings stay. Throws when it did
-  // not get it; it then runs the one before
-  async updateGround(info: FirmwareInfo): Promise<void> {
+  // not get it; it then runs the one before. The image is there already: the network may be gone by now
+  async updateGround(info: FirmwareInfo, image: Uint8Array): Promise<void> {
     await this.scan();
     const r = this.list.find((x) => x.entry.key === app.portKey);
     if (!r || this.busy) throw new Error(r ? 'the Firmware page is busy with another radio' : 'its port is gone');
@@ -275,7 +275,7 @@ class Radios {
       try {
         await this.toRom(r);
         if (!app.manifest || chooseEnv(app.manifest, 'Tx', r.found?.family ?? '', r.found?.name) !== info.env) throw new Error(`its flash says it is another board, ${r.found?.name ?? 'an unknown one'}`);
-        await this.write(r, info, '');
+        await this.write(r, info, '', image);
       } catch (e) {
         failed = e;
         const s = this.session;
@@ -444,13 +444,16 @@ class Radios {
     await this.run(() => this.write(r, info, this.phrase));
   }
 
-  private async write(r: Radio, info: FirmwareInfo, phrase: string): Promise<void> {
+  private async write(r: Radio, info: FirmwareInfo, phrase: string, application?: Uint8Array): Promise<void> {
     const s = this.session!;
     this.progress = 0;
     const update = r.found?.family === 'TetherLRS' && r.found.role === this.role;
     const keeps = update && keepsSettings(r.found?.version, info.version);
-    this.cb().log(`downloading ${info.env} ${info.version}`);
-    const image = await loadImage(app.firmwareBase, info, !update);
+    let image = update ? application : undefined;
+    if (!image) {
+      this.cb().log(`downloading ${info.env} ${info.version}`);
+      image = await loadImage(app.firmwareBase, info, !update);
+    }
     if (phrase) {
       const esp8266 = info.chip === 'esp8266'; // its application sits behind the boot loader in either file
       await writeBindPhrase(image, esp8266 ? 0x1000 : update ? 0 : info.app_offset, !esp8266, phrase, randomStamp(), this.linkKey ? keyBytes(this.linkKey) : undefined, this.role === 'Rx' ? this.rxSlot : undefined, this.role === 'Rx' ? this.rxCount : undefined);

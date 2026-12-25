@@ -274,8 +274,8 @@ every mode, so an end is on the right one whatever the other did. What can go wr
 did not, or that nothing passes in the new mode. For both, an end that hears nothing goes back to the mode before after four
 cycles, and to the meeting point if it is silent there too, before the link counts as lost. Without a link the meeting point,
 the mode that reaches furthest and the fastest one that worked take turns, by the clock as well, each for twenty of its frames
-and three seconds at least. The fastest one's turn is there for an end that knows none too, or the two would not be in step: it
-stays at the meeting point. A receiver takes them also
+and three seconds at least. An end that knows no fastest one, or whose chip has not the mode that reaches furthest, waits that
+turn out at the meeting point, or the two would not be in step. A receiver takes them also
 while it hears the Tx, as long as the Tx says that it hears nothing: beside another transmitter its answers may get through
 in one of these modes and never in the other.
 

@@ -31,10 +31,10 @@
 class tRxCli : public tCliBase
 {
   public:
-    void Init(void);
+    void Init(tSetup* const _copy);
     bool Active(void) { return active; }
     bool StoreRequested(void) { return store_requested; }
-    tSetup* Copy(void) { return &copy; }
+    tSetup* Copy(void) { return copy; }
 
     // each loop, before MAVLink and MSP; allowed: no Tx heard and not binding; unread: the link does not take the
     // serial's data, as in a bind, where the tool's version and boot loader commands still count
@@ -69,7 +69,7 @@ class tRxCli : public tCliBase
     uint8_t requester_compid;
     uint32_t tlast_ms;
 
-    tSetup copy;
+    tSetup* copy; // in the link's memory, see link_memory_owner
 
     typedef enum : uint8_t {
         PRINT_NOTHING = 0,
@@ -83,8 +83,9 @@ class tRxCli : public tCliBase
 };
 
 
-void tRxCli::Init(void)
+void tRxCli::Init(tSetup* const _copy)
 {
+    copy = _copy;
     active = false;
     allowed = false;
     unlock_pending = false;
@@ -93,7 +94,7 @@ void tRxCli::Init(void)
     listening = false;
     listen_tlast_ms = millis32();
     com = serial;
-    params.setup = &copy;
+    params.setup = copy;
     parser.Init();
 }
 
@@ -126,7 +127,8 @@ void tRxCli::Do(bool _allowed, bool unread)
     allowed = _allowed;
 
     if (active) {
-        if (!allowed) { close(); return; } // a Tx is heard: the data path gets the serial back at once
+        // a Tx is heard: the data path gets the serial back at once; or it has begun to use the memory
+        if (!allowed || link_memory_owner != this) { close(); return; }
         session();
         return;
     }
@@ -178,11 +180,12 @@ void tRxCli::open(void)
     unlock_pending = false;
     active = true;
     store_requested = false;
-    memcpy(&copy, &Setup, sizeof(tSetup));
     printing = PRINT_NOTHING;
     LineClear();
     tlast_ms = millis32();
     sx_serial.flush(); // repeats of the unlock and half parsed frames of the other parsers go
+    link_memory_owner = this;
+    memcpy(copy, &Setup, sizeof(tSetup));
     send_ack(TLRS_RXCLI_MAGIC + 1);
 }
 
@@ -288,13 +291,13 @@ void tRxCli::command(void)
 void tRxCli::link_key(const char* const text)
 {
     if (!*text) {
-        putsn(tlrs_key_is_set(copy.LinkKey) ? "  link key: set" : "  link key: not set");
+        putsn(tlrs_key_is_set(copy->LinkKey) ? "  link key: set" : "  link key: not set");
         return;
     }
     const char* const value = Value(text);
-    if (!value || !tlrs_key_from_text(value, copy.LinkKey)) { putsn("err: 64 hex digits, or none"); return; }
-    putsn(tlrs_key_is_set(copy.LinkKey) ? "  link key: set, pstore keeps it" : "  link key: cleared, pstore keeps it");
-    if (tlrs_key_is_set(copy.LinkKey) && copy.Common[0].Privacy == PRIVACY_NONE) putsn("  warn: not used while Privacy is off");
+    if (!value || !tlrs_key_from_text(value, copy->LinkKey)) { putsn("err: 64 hex digits, or none"); return; }
+    putsn(tlrs_key_is_set(copy->LinkKey) ? "  link key: set, pstore keeps it" : "  link key: cleared, pstore keeps it");
+    if (tlrs_key_is_set(copy->LinkKey) && copy->Common[0].Privacy == PRIVACY_NONE) putsn("  warn: not used while Privacy is off");
 }
 
 

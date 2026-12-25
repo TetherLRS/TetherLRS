@@ -164,13 +164,16 @@ int8_t sik_serial_speed_to_idx(uint32_t v)
 // AIR_SPEED in kbps, from the downlink data rate in bytes/s, rounded to the nearest SiK value on a log scale
 const uint16_t sik_air_speeds[] = { 4, 8, 16, 19, 24, 32, 48, 64, 96, 128, 192, 250 };
 
+// how far apart on a log scale: the ratio, which orders them alike without logf()
+static float sik_apart(float a, float b) { return (a > b) ? a / b : b / a; }
+
 uint16_t sik_air_speed_from_rate(uint16_t bytes_per_sec)
 {
     float kbps = 8.0f * bytes_per_sec / 1000.0f;
     uint16_t best = sik_air_speeds[0];
     float best_d = 1.0e9f;
     for (uint8_t i = 0; i < sizeof(sik_air_speeds)/sizeof(sik_air_speeds[0]); i++) {
-        float d = fabsf(logf(kbps / sik_air_speeds[i]));
+        float d = sik_apart(kbps, sik_air_speeds[i]);
         if (d < best_d) { best_d = d; best = sik_air_speeds[i]; }
     }
     return best;
@@ -188,7 +191,7 @@ int8_t sik_pick_rate(uint32_t kbps, const uint16_t* const rates_bytes_per_sec, u
     float best_d = 1.0e9f;
     for (uint8_t i = 0; i < num; i++) {
         if (!(allowed_mask & (1UL << i)) || !rates_bytes_per_sec[i]) continue;
-        float d = fabsf(logf(8.0f * rates_bytes_per_sec[i] / 1000.0f / kbps));
+        float d = sik_apart(8.0f * rates_bytes_per_sec[i] / 1000.0f, kbps);
         if (d < best_d) { best_d = d; best = i; }
     }
     return best;

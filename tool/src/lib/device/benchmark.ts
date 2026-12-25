@@ -136,6 +136,7 @@ export async function runLoopback(
   let next = 0;
   let feedEnd = start;
   let fedBps = 0;
+  let shownMs = -Infinity;
   const progress = (): BenchmarkProgress => ({
     elapsedMs: performance.now() - start, sent, received, lost: checker.lost, errors: checker.errors, rttMs,
     nowBps: fastest && window.bps ? Math.round(window.bps) : undefined,
@@ -154,7 +155,10 @@ export async function runLoopback(
         next = (next + count) & 0xffff;
         sent += count * 2;
       }
-      onProgress(progress());
+      if (ms - shownMs >= 50) {
+        shownMs = ms;
+        onProgress(progress());
+      }
       await sleep(fastest ? 10 : 50);
     }
     // the tail comes back within a second or two, or as long as it takes; the CLI's escape wants a quiet second anyway

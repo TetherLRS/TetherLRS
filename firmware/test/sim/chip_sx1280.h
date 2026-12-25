@@ -81,7 +81,11 @@ static void chip_command(int r)
         f.bw_khz = 812;
         f.sync = chip_sync(c);
         f.fixed_len = (c->implicit) ? c->tx_len : 0;
+#ifdef POWER_GAIN_DBM
         f.dbm = c->power - 18 + POWER_GAIN_DBM;
+#else
+        f.dbm = c->power - 18 + 20; // about, of the board with one reset pin
+#endif
         f.len = c->tx_len;
         memcpy(f.data, c->buf, f.len);
         if (!c->tx_cut) H->air_send(H, &f);
@@ -133,6 +137,7 @@ static uint8_t chip_answer(int r, int i) // the i-th byte of a transaction
     case SX1280_CMD_GET_IRQ_STATUS: return (n == 0) ? c->irq >> 8 : (n == 1) ? c->irq : 0;
     case SX1280_CMD_GET_RX_BUFFER_STATUS: return (n == 0) ? c->heard.len : 0;
     case SX1280_CMD_GET_PACKET_STATUS:
+        if (!SIM_IS_LORA(c->sf)) return (n == 1) ? std::clamp(-2 * c->heard.rssi, 0.0f, 255.0f) : 0; // the first byte is not used
         if (n == 0) return std::clamp(-2 * (c->heard.rssi - ((SIM_IS_LORA(c->sf) && c->heard.snr < 0) ? c->heard.snr : 0)), 0.0f, 240.0f);
         return (n == 1) ? (uint8_t)(int8_t)std::clamp(4 * c->heard.snr, -120.0f, 50.0f) : 0;
     case SX1280_CMD_GET_RSSI_INST:

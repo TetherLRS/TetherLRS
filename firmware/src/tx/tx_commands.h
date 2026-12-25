@@ -79,7 +79,7 @@ bool link_task_set(uint8_t task, uint8_t slot = 0xFF) // 0xFF: the selected rece
         if (slot == rx_selected) SetupMetaData.rx_available = false;
         break;
     case LINK_TASK_TX_STORE_RX_PARAMS: // store rx parameters
-        link_task_delay_ms = 500; // we set a delay, the actual store is triggered when it expires
+        link_task_delay_ms = 500 + 3 * Config.frame_rate_ms; // the receiver has it by then, also in a mode of few cycles a second
         break;
     case LINK_TASK_TX_SET_RX_PARAMS: // the receiver, or every connected one, answers it, or it ends here
         link_task_delay_ms = 5000;
@@ -207,6 +207,7 @@ void receive_command_answer(tFrame* const frame, uint8_t slot)
 
     if (data[0] == FRAME_CMD_RX_LOG && slot == rx_selected) {
         memcpy(&rx_log, data, (frame->data_len < sizeof(rx_log)) ? frame->data_len : sizeof(rx_log));
+        if (rx_log.num > EVENT_LOG_PAGE_NUM) rx_log.num = EVENT_LOG_PAGE_NUM;
         rx_log_here = (rx_log.page == rx_log_wanted);
         if (link_task == LINK_TASK_TX_GET_RX_LOG && rx_log_here) link_task_reset();
         return;

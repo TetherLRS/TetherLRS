@@ -34,6 +34,21 @@ void rx_status_clear(void) { link_rx_status[ANTENNA_1] = link_rx_status[ANTENNA_
 // Both radios
 //-------------------------------------------------------
 
+#if defined ESP32 && defined SX_RESET && defined SX2_RESET // no STM32 board has it
+const bool RADIOS_ONE_RESET = (SX_RESET == SX2_RESET); // one pin for both
+#else
+const bool RADIOS_ONE_RESET = false;
+#endif
+
+
+void radios_init(void)
+{
+    sx.Init();
+    sx2.Init();
+    if (RADIOS_ONE_RESET) sx.WasReset();
+}
+
+
 void radios_check(void)
 {
     if (!sx.isOk()) fail_radio(ANTENNA_1);
@@ -59,8 +74,14 @@ void radios_idle(void)
 // each loop: a radio that hung misses some frames, and the link goes on
 void radios_unstick(void)
 {
-    if (sx.Unstick()) event_log.RadioHung();
-    if (sx2.Unstick()) event_log.RadioHung();
+    if (sx.Unstick()) {
+        event_log.RadioHung();
+        if (RADIOS_ONE_RESET) sx2.WasReset();
+    }
+    if (sx2.Unstick()) {
+        event_log.RadioHung();
+        if (RADIOS_ONE_RESET) sx.WasReset();
+    }
 }
 
 

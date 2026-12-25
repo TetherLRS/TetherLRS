@@ -202,12 +202,9 @@ void tRxClock::init_isr_off(void)
 {
     tim_init_up(CLOCK_TIMx, 0xFFFFFFFF, TIMER_BASE_10US); // works for both 16 and 32 bit timer
 
-    LL_TIM_OC_InitTypeDef TIM_OC_InitStruct = {};
-    TIM_OC_InitStruct.CompareValue = 100; // start in 1 ms;
-    LL_TIM_OC_Init(CLOCK_TIMx, LL_TIM_CHANNEL_CH1, &TIM_OC_InitStruct); // pll.tick()
-
-    TIM_OC_InitStruct.CompareValue = 200; // only needs to be later than OC1
-    LL_TIM_OC_Init(CLOCK_TIMx, LL_TIM_CHANNEL_CH3, &TIM_OC_InitStruct); // doPostReceive
+    CLOCK_TIMx->CCER = CLOCK_TIMx->CCMR1 = CLOCK_TIMx->CCMR2 = 0; // only the compares, no pins; ST's function is 0.7 kB
+    CLOCK_TIMx->CCR1 = 100; // the first tick in 1 ms
+    CLOCK_TIMx->CCR3 = 200; // doPostReceive: only needs to be later
 
     nvic_irq_enable_w_priority(CLOCK_IRQn, CLOCK_IRQ_PRIORITY);
 }
