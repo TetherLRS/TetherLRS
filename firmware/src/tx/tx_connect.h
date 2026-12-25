@@ -117,24 +117,21 @@ void link_change(void)
 {
     uint8_t band = Config.FrequencyBand;
     uint8_t plan = Config.Fhss.Plan;
-    bool bonded = Config.Bonded;
+    bool lanes = Config.Lanes;
     uint8_t half = Config.FrameLenHalf;
 
     cycle_tick = link_move_go();
+    link_move_radios();
     link_state = LINK_STATE_IDLE;
     link_changing = true;
     cycle_sent_us = 0;
 
     if (Config.FrequencyBand != band || Config.Fhss.Plan != plan || plan == FHSS_PLAN_CUSTOM) channels_start(); // new ones, without swaps
     channel_watch.Tell();
-    if (Config.Bonded != bonded) {
-        bond_init();
-    } else
-    if (bonded && Config.FrameLenHalf < half) {
+    if (Config.Bonded && (Config.Lanes != lanes || Config.FrameLenHalf < half)) {
         bond_soon = true;
         bond_well_cycles = 0;
         bond_to_single();
-        if (bond.GiveUp()) rarq[BOND_LANE_B].seq = (rarq[BOND_LANE_B].seq - 1) & ARQ_SEQ_MASK;
     }
 
     for (uint8_t s = 0; s < RX_SLOT_NUM; s++) {

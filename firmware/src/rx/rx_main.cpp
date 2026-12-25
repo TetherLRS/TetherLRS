@@ -350,7 +350,7 @@ INITCONTROLLER_END
     if (radios_pending()) return; // a radio waits to be read, process immediately
 
     // the answer is on its way or the next frame is: the keys of the next ones
-    if (!bind.IsInBind() && crypto.Ahead(fhss.Time_ms(), fhss.Next_ms(), Config.Bonded, 1, FRAME_DATA_MAX)) return;
+    if (!bind.IsInBind() && crypto.Ahead(fhss.Time_ms(), fhss.Next_ms(), Config.Lanes, 1, FRAME_DATA_MAX)) return;
 
     if (power_update_cnt && --power_update_cnt == 0) {
         rfpower.Set(Setup.Rx.Power); // the dynamic power below works from it

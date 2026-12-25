@@ -39,20 +39,23 @@ void tx_output(uint8_t slot, uint8_t* const data, uint8_t len, bool packed)
 void bond_emit(uint8_t* const data, uint8_t len, bool packed) { tx_output(0, data, len, packed); }
 
 
-bool tx_lanes(void) { return Config.Bonded && !bond_single; }
+bool tx_lanes(void) { return Config.Lanes && !bond_single; }
 
 
 // a payload of lane B that has not arrived goes next, on both radios
 void bond_to_single(void)
 {
+    if (bond_single) return;
     bond_single = true;
     bond_cnt = 0;
     sender.ToSingle();
+    bond.GiveUp(&rarq[BOND_LANE_B]);
 }
 
 
 void bond_to_lanes(void)
 {
+    if (!Config.Lanes) return;
     bond_single = false;
     bond_soon = false;
     bond_cnt = 0;
@@ -101,7 +104,7 @@ void bond_update_1hz(void)
     if (!Config.Bonded) return;
 
     if (!slot_connected(0)) { // a connect starts on both, lane A alone may not get there
-        if (!bond_single) bond_to_single();
+        bond_to_single();
         bond_cnt = 0;
         bond_connected_s = 0;
         bond_soon = true;
@@ -125,8 +128,8 @@ void bond_update_1hz(void)
 }
 
 
-// for the CLI: 0 not bonded, 1 one frame on both radios, 2 lanes; and an antenna's LQ
-uint8_t tx_bond_lanes(void) { return (!Config.Bonded) ? 0 : (bond_single) ? 1 : 2; }
+// for the CLI: 0 no lanes here, 1 one frame on both radios, 2 lanes; and an antenna's LQ
+uint8_t tx_bond_lanes(void) { return (!Config.Lanes) ? 0 : (bond_single) ? 1 : 2; }
 uint8_t tx_antenna_lq(uint8_t antenna) { return ant_lq[antenna].GetLQ(); }
 
 

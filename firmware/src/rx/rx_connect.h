@@ -136,25 +136,15 @@ void link_change(void)
 {
     cycles_go_on();
 
-    bool bonded = Config.Bonded;
-    uint8_t half = Config.FrameLenHalf;
     uint32_t toa_us = link_toa_us(Config.FrameLenHalf);
     uint32_t wait_ms = link_move_go();
     rxclock.Change(Config.frame_rate_ms, rxclock_shift_us(), 1000 * wait_ms + link_toa_us(Config.FrameLenHalf) - toa_us);
+    link_move_radios();
     if (connect_state == CONNECT_STATE_LISTEN && !connect_along_turns) fhss.Wait(); // it does not know the clock
 
     if (connect_tmo_cnt) connect_tmo_cnt = CONNECT_TMO_SYSTICKS;
     connect_listen_cnt = 0;
     link_data_up_x8 = 8 * rx_link_data_max();
-    if (Config.Bonded != bonded) {
-        bond_single_rx = true;
-        bond.Init(rx_output);
-    } else
-    if (bonded && Config.FrameLenHalf < half) { // as the Tx does it
-        bond_single_rx = true;
-        sender.ToSingle();
-        if (bond.GiveUp()) rarq[LINK_LANE_B].seq = (rarq[LINK_LANE_B].seq - 1) & ARQ_SEQ_MASK;
-    }
 }
 
 

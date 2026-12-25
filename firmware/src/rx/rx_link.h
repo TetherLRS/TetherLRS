@@ -72,7 +72,7 @@ void cycle_clear(void)
 }
 
 
-bool rx_lanes(void) { return Config.Bonded && !bond_single_rx; }
+bool rx_lanes(void) { return Config.Lanes && !bond_single_rx; }
 
 
 //-------------------------------------------------------
@@ -537,6 +537,7 @@ void receive_frame(tFrame* const frame, uint8_t lane)
             bond_single_rx = single;
             if (single) {
                 sender.ToSingle();
+                bond.GiveUp(&rarq[LINK_LANE_B]);
             } else {
                 sender.ToLanes();
                 rarq[LINK_LANE_B] = rarq[LINK_LANE_A]; // the lanes' payloads pair by their number

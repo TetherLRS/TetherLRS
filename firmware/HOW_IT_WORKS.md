@@ -149,7 +149,8 @@ time (`common/stream_link.h`): an ESP32-C3 needs 3.3 us per byte that goes out a
 With several receivers only what comes from them is compressed, each one's in a stream of its own. What goes to them is one
 payload for all, given up when one of them does not get it, and a stream may miss none. As there is no stream to them that
 could ask for theirs, the Tx asks a receiver with a command (`FRAME_CMD_START_STREAM`) when it has told that it compresses,
-and again when its stream makes no sense. A Tx needs 6.5 kB more for each, so one with an STM32G431 or an STM32F103 does not.
+and again when its stream makes no sense. A Tx needs 5 kB more for each, so only one with an ESP32 or an STM32WL, G473 or G491
+does it.
 
 The two directions have tables of their own: what a vehicle sends has more kinds of messages, and longer ones, than what it
 is sent.
@@ -272,7 +273,9 @@ cycle before it both set up their radios. The link's clock (`common/fhss.h`) giv
 every mode, so an end is on the right one whatever the other did. What can go wrong is that one end changed and the other
 did not, or that nothing passes in the new mode. For both, an end that hears nothing goes back to the mode before after four
 cycles, and to the meeting point if it is silent there too, before the link counts as lost. Without a link the meeting point,
-the mode that reaches furthest and the fastest one that worked take turns, by the clock as well. A receiver takes them also
+the mode that reaches furthest and the fastest one that worked take turns, by the clock as well, each for twenty of its frames
+and three seconds at least. The fastest one's turn is there for an end that knows none too, or the two would not be in step: it
+stays at the meeting point. A receiver takes them also
 while it hears the Tx, as long as the Tx says that it hears nothing: beside another transmitter its answers may get through
 in one of these modes and never in the other.
 
@@ -364,7 +367,8 @@ Then it needs its frequency register in `common/fhss.h` and its modes and bands 
 ## Two radios
 
 `Config.ReceiveUseAntenna1/2` and `Config.TransmitUseAntenna1/2` say which radios are used, `Config.IsDualBand`,
-`Config.TransmitBoth` and `Config.Bonded` how.
+`Config.TransmitBoth` and `Config.Lanes` how. `Config.Bonded` says that the frames have what two lanes need: Mode = auto keeps
+that also in a band without lanes (868 MHz in the EU), where what lane B had left still has to go and to be acked.
 
 | | Radio 1 and radio 2 |
 |---|---|

@@ -26,7 +26,7 @@ static void check(bool ok, const char* what)
 
 static void check_ms(int ms, int ms_max, const char* what)
 {
-    if (ms < 0) { printf("  BAD  %s: not in %d ms\n", what, ms_max); failures++; return; }
+    if (ms < 0 || ms > ms_max) { printf("  BAD  %s: not in %d ms\n", what, ms_max); failures++; return; }
     printf("  ok   %s: after %d ms\n", what, ms);
 }
 
@@ -711,6 +711,76 @@ template <int LOSS> static void s_auto_steps(void)
     run_ms(5000);
     feeds.clear();
     at_fc.Whole("from ground"); at_gcs.Whole("to ground");
+}
+
+
+// the same with two bands, two lanes on the one and a single radio on the other (868 MHz in the EU): what lane B had on its way
+// goes on without lanes
+template <int LOSS> static void s_auto_lanes(void)
+{
+    world_init(1, 48 + LOSS);
+    board_tx = board_rx = "-lr";
+    bind_all({ { "Bind Phrase", "simula" }, { "RF Band", "868" }, { "Region", "EU" }, { "Mode", "Auto" } });
+    for (int n = 0; n < 2; n++) set(n, { { "RF Band 2", "2.4" } });
+    check_ms(run_until_true(20000, all_up), 20000, "with RF Band 2, connected");
+    tFeed gcs = { 0, 0, 115200, 500, 250 }, fc = { 1, 1, 115200, 700, 350 };
+    feeds = { &gcs, &fc };
+    tTake at_fc(1, &gcs), at_gcs(0, &fc);
+    int last = get(0, "band"), bands = 0, with_lanes = 0, away_ms = 0;
+    for (int k = 0; k < 30000; k++) {
+        int s = (k / 100) % 60; // up in 15 s, there for 15 s, down in 15 s, there for 15 s
+        set_path((s < 15) ? 70 + 3 * s : (s < 30) ? 115 : (s < 45) ? 115 - 3 * (s - 30) : 70);
+        set_loss(LOSS / 100.0);
+        int lanes = get(0, "lanes");
+        gcs.bytes_per_s = fc.bytes_per_s = (lanes == 2) ? 3000 : 300; // so that lane B has some
+        run_ms(10);
+        if (!all_up()) away_ms += 10;
+        if (get(0, "band") == last) continue;
+        last = get(0, "band");
+        bands++;
+        if (lanes == 2) with_lanes++;
+    }
+    printf("       %d changes of the band, %d of them out of two lanes\n", bands, with_lanes);
+    check(with_lanes >= 4, "out of two lanes");
+    check(!away_ms, "the link is never lost with it");
+    for (auto f : feeds) f->bytes_per_s = 0;
+    run_ms(5000);
+    feeds.clear();
+    at_fc.Whole("from ground"); at_gcs.Whole("to ground");
+}
+
+
+// lost for a while and back, near and far: the ends meet again soon in every region, also where one of the modes they look
+// for each other in has frames of half a second
+template <int REGION> static void s_auto_return(void)
+{
+    world_init(1, 49 + REGION);
+    board_tx = board_rx = "-lr";
+    tSettings settings = { { "Bind Phrase", "simula" }, { "RF Band", "868" }, { "Mode", "Auto" } };
+    if (REGION) settings.push_back({ "Region", "EU" });
+    bind_all(settings);
+    for (int n = 0; n < 2; n++) set(n, { { "RF Band 2", "2.4" } });
+    check_ms(run_until_true(20000, all_up), 20000, "with RF Band 2, connected");
+    static const int away_most_ms[2][3] = { { 5000, 5000, 5000 }, { 9000, 9000, 9000 } };
+    int k = 0;
+    for (int db : { 75, 115, 130 }) {
+        double sum = 0;
+        int most = 0;
+        for (int i = 0; i < 6; i++) {
+            set_path(75);
+            run_ms(6000); // up to the fastest
+            set_path(220);
+            run_ms(3000 + 3300 * i);
+            set_path(db);
+            int ms = run_until_true(60000, all_up);
+            if (ms < 0) ms = 60000;
+            sum += ms;
+            most = std::max(most, ms);
+        }
+        char s[80];
+        snprintf(s, sizeof(s), "back at %d dB: %.1f s on average, at most", db, sum / 6e3);
+        check_ms(most, away_most_ms[REGION][k++], s);
+    }
 }
 
 
@@ -2875,7 +2945,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "lr1121", s_lr1121<0> }, { "lr1121_bonded", s_lr1121<1> }, { "dual_band", s_dual_band }, { "dual_band_single", s_dual_band_single }, { "back_soon", s_back_soon<0> }, { "back_soon_bonded", s_back_soon<1> }, { "back_told", s_back_told }, { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0> }, { "radio_restarts", s_radio_hangs<1> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
     { "rounded0", s_rounded<0> }, { "rounded1", s_rounded<1> }, { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
-    { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },
+    { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_lanes0", s_auto_lanes<0> }, { "auto_lanes10", s_auto_lanes<10> }, { "auto_return", s_auto_return<0> }, { "auto_return_eu", s_auto_return<1> }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "no_key", s_no_key }, { "settings", s_settings }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },
     { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> }, { "receivers_set", s_receivers_set },
     { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "silent_back", s_silent_back }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "old_keys", s_old_keys }, { "old_one_way", s_old_one_way }, { "old_session", s_old_session }, { "short_commands", s_short_commands }, { "held_back", s_held_back }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };

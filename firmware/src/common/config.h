@@ -168,10 +168,10 @@ uint8_t mode_auto_farthest(void)
     return best;
 }
 
-// how long without a link in either, the same wherever the link is
-uint32_t mode_auto_turn_ms(void)
+// how long without a link in one of them
+uint32_t mode_auto_turn_ms(uint8_t mode)
 {
-    uint32_t ms = (uint32_t)MODE_AUTO_TURN_FRAMES * mode_table[mode_auto_farthest()].period_ms;
+    uint32_t ms = (uint32_t)MODE_AUTO_TURN_FRAMES * mode_table[mode].period_ms;
     return (ms > MODE_AUTO_TURN_S * 1000) ? ms : MODE_AUTO_TURN_S * 1000;
 }
 
@@ -267,17 +267,18 @@ void configure_radio_scheme(void)
     // in the EU on 868 MHz the modes there fill the on-time limits with one radio sending (Fast 1.8 % per channel of
     // PSA's 2.7 %, XLong 9.4 % of 10 %): a second one would have frames held back every cycle, so one sends
     bool eu_868 = (Config.Region == REGION_EU && Config.FrequencyBand == SETUP_FREQUENCY_BAND_868_MHZ);
+    // auto is bonded; with one receiver only, the lanes and the reply slots both need the link header's bits
+    bool bonded = (Config.RadioSchemeSet != RADIO_SCHEME_SINGLE && Config.RadioSchemeSet != RADIO_SCHEME_DUAL_REDUNDANT && Config.RxCount == 1);
     if (Config.IsDualBand) {
         Config.RadioScheme = RADIO_SCHEME_DUAL_BAND;
     } else if (Config.RadioSchemeSet != RADIO_SCHEME_SINGLE && Config.Fhss.Num >= 2 && !eu_868) {
-        // auto is bonded; with one receiver only, the lanes and the reply slots both need the link header's bits
-        bool bonded = (Config.RadioSchemeSet != RADIO_SCHEME_DUAL_REDUNDANT) && (Config.RxCount == 1);
         Config.RadioScheme = (bonded) ? RADIO_SCHEME_DUAL_BONDED : RADIO_SCHEME_DUAL_REDUNDANT;
         Config.Fhss2.Offset = 1; // trails by half the hops in use: never the same frequency in the same slot
         Config.ReceiveUseAntenna1 = Config.ReceiveUseAntenna2 = true; // both radios, whatever Diversity says
         Config.TransmitUseAntenna1 = Config.TransmitUseAntenna2 = true;
     }
-    Config.Bonded = (Config.RadioScheme == RADIO_SCHEME_DUAL_BONDED);
+    Config.Lanes = (Config.RadioScheme == RADIO_SCHEME_DUAL_BONDED);
+    Config.Bonded = Config.Lanes || (bonded && Config.ModeAuto && !Config.IsDualBand); // lane B may have left something
     Config.TransmitBoth = (Config.RadioScheme != RADIO_SCHEME_SINGLE);
 }
 
@@ -286,7 +287,7 @@ void configure_radio_scheme(void)
 void configure_cycle(void)
 {
     Config.LinkHeader = (Config.RxCount > 1) || Config.Bonded;
-    Config.ReplyNominal = (Config.RxCount > 1) || Config.Bonded || Config.IsDualBand;
+    Config.ReplyNominal = (Config.RxCount > 1) || Config.Lanes || Config.IsDualBand;
     // in the EU below 1 GHz the on-time limits are full with half frames
     bool eu_sub_ghz = (Config.Region == REGION_EU && Config.FrequencyBand != SETUP_FREQUENCY_BAND_2P4_GHZ);
     bool fixed = (Config.Mode == MODE_LONG_7X); // LoRa SF6 as the SX127x has it

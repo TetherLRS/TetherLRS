@@ -117,15 +117,19 @@ class tLinkMove
         uint8_t to = mode_auto_meeting();
         uint8_t to_band = band_auto_meeting();
         if (turns) {
-            uint8_t far = (mode_auto_farthest() != to) ? 1 : 0;
-            uint8_t fast = (fast_mode < MODE_AUTO && (fast_mode != to || fast_band != to_band)) ? 1 : 0;
-            uint8_t turn = (fhss.Time_ms() / mode_auto_turn_ms()) % (1 + far + fast);
-            if (far && turn == 1) {
-                to = mode_auto_farthest();
+            uint8_t far = mode_auto_farthest();
+            uint32_t meet_ms = mode_auto_turn_ms(to);
+            uint32_t far_ms = (far != to) ? mode_auto_turn_ms(far) : 0;
+            // the fastest one's turn is there also when this end knows none: the other end may
+            uint32_t t_ms = fhss.Time_ms() % (meet_ms + far_ms + MODE_AUTO_TURN_S * 1000);
+            if (t_ms >= meet_ms + far_ms) {
+                if (fast_mode < MODE_AUTO && fast_mode != far) {
+                    to = fast_mode;
+                    to_band = fast_band;
+                }
             } else
-            if (turn) {
-                to = fast_mode;
-                to_band = fast_band;
+            if (t_ms >= meet_ms) {
+                to = far;
             }
         }
         if (to != Config.Mode || to_band != Config.FrequencyBand) Go(to, to_band);
@@ -160,7 +164,8 @@ class tLinkMove
 tLinkMove link_move;
 
 
-// what both ends do at the end of a cycle. Returns how long after it the first cycle of the new mode begins
+// What both ends do at the end of a cycle, all but the radios. Returns how long after it the first cycle of the new mode
+// begins: the receiver's clock is set to it before link_move_radios(), or it runs out while they change
 uint32_t link_move_go(void)
 {
     link_move.go = false;
@@ -184,23 +189,27 @@ uint32_t link_move_go(void)
     uint32_t first = fhss.CycleAt(end_ms + ((same_band) ? LINK_MOVE_MS : LINK_MOVE_BAND_MS));
     fhss.SetCycle(first - 1);
 
+    frame_layout_init();
+    share.Init(frame_share_conf());
+    sender.SetRoom(Config.FrameLenCap - frame_layout.empty);
+    stats.SetRate(Config.frame_rate_hz, Config.frame_rate_ms);
+    tick_1hz_cycles = ((uint32_t)tick_1hz_cycles * Config.frame_rate_hz) / rate_hz;
+
+    mavlink.ModeChanged();
+
+    return fhss.TimeOf(first) - end_ms;
+}
+
+
+void link_move_radios(void) // two take 8 ms for another band
+{
     radios_start(); // one the link needs now and not before
     IF_SX(sx.Configure(&Config.Sx)); // from standby, as Configure begins
     IF_SX2(sx2.Configure(&Config.Sx2));
     radios_forget_events();
     rfpower.Init(); // with all the power first
-
     antennas_init();
-    frame_layout_init();
-    share.Init(frame_share_conf());
-    sender.SetRoom(Config.FrameLenCap - frame_layout.empty, Config.Bonded);
-    stats.SetRate(Config.frame_rate_hz, Config.frame_rate_ms);
-    tick_1hz_cycles = ((uint32_t)tick_1hz_cycles * Config.frame_rate_hz) / rate_hz;
-
-    mavlink.ModeChanged();
     fan.SetPower(radios_power_dbm());
-
-    return fhss.TimeOf(first) - end_ms;
 }
 
 

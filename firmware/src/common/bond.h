@@ -9,6 +9,8 @@
 // first bytes and B the next, and both carry the same seq no. So the receiving side can put A's payload out at once
 // and hold B's until A's of the same cycle is there: the order out is always A, B, A, B. A B whose A never came
 // (the retries ran out) goes out before the next A, so what did arrive keeps its order.
+// When the lanes become one frame on both radios, what is left goes on lane A: its payload, which may be cut then, and lane
+// B's behind it. One that is held here would go out before the rest of A's, so it has to come again.
 #ifndef BOND_H
 #define BOND_H
 #pragma once
@@ -16,6 +18,7 @@
 
 #include <inttypes.h>
 #include <string.h>
+#include "arq.h"
 #include "frame_types.h"
 
 
@@ -29,7 +32,7 @@ class tBondReorder
   public:
     void Init(void (*_emit)(uint8_t* const data, uint8_t len, bool packed));
     void Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, uint8_t len, bool packed);
-    bool GiveUp(void);
+    void GiveUp(tArqReceiver* const rarq_b);
     void Drop(void);
 
   private:
@@ -88,13 +91,11 @@ void tBondReorder::Accepted(uint8_t lane, uint8_t seq_no, uint8_t* const data, u
 }
 
 
-// The frames get shorter: a lane A payload to come may be cut, and what is held of lane B would go out before the rest
-// of it. True: there was one, and the other end has to send it again
-bool tBondReorder::GiveUp(void)
+// the lanes become one frame: the ack is again of the payload before the one held, and its sender knows that it is left
+void tBondReorder::GiveUp(tArqReceiver* const rarq_b)
 {
-    bool held = hold_valid;
+    if (hold_valid) rarq_b->seq = (rarq_b->seq - 1) & ARQ_SEQ_MASK;
     hold_valid = false;
-    return held;
 }
 
 
