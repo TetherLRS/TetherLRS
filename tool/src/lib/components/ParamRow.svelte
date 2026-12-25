@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '$lib/app.svelte';
   import { optionArg, type Param } from '$lib/device/cli-parse';
-  import { choicesOf, paramMeta } from '$lib/param-meta';
+  import { paramMeta } from '$lib/param-meta';
   import Hint from './Hint.svelte';
 
   let { param }: { param: Param } = $props();
@@ -16,7 +16,7 @@
     number = param.kind === 'value' ? parseInt(param.text, 10) || 0 : 0;
   });
 
-  const choices = $derived(choicesOf(param.name, opts?.list ?? (param.index !== undefined ? [{ index: param.index, text: param.text }] : [])));
+  const choices = $derived(opts?.list ?? (param.index !== undefined ? [{ index: param.index, text: param.text }] : []));
   const phraseOk = $derived(/^[a-z0-9#\-._]{6}$/.test(phrase));
   const disabled = $derived(app.state !== 'connected' || app.streaming);
 

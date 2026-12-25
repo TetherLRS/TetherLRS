@@ -1,6 +1,6 @@
 // How the parameters the firmware lists are shown: readable names, a line of help, and which ones stay hidden.
 
-import { MODES, type Param } from './device/cli-parse';
+import type { Param } from './device/cli-parse';
 
 export interface ParamMeta {
   label: string;
@@ -17,32 +17,13 @@ export const SECTIONS = [
 
 const ADVANCED = new Set(['Radio Scheme', 'Rx Count', 'RF Band 2', 'Rx Downlink', 'Rx Ser Out2', 'Rx Ser Baudrate2', 'Rx Test', 'Rx Slot']);
 
-// what a cycle carries each way, for one radio and one receiver, and its length in ms: kB/s, by the firmware's index.
-// With nothing to send the other way it is up to twice that, where the frames can be longer
-const MODE_CYCLES = [[118, 6], [101, 9], [101, 11], [82, 20], [82, 20], [82, 32], [82, 53], [82, 53], [82, 55], [82, 60], [82, 120], [82, 560]];
-
-// MAVLink telemetry on its way is 35 to 38 % of what it was, measured on recordings of real autopilots: that much more fits
-const TELEMETRY = 2.7;
-
-// an option as the list shows it: the speeds with what they carry; a 1.0 radio has other names, and other speeds by them
-export function choicesOf(name: string, list: { index: number; text: string }[]): { index: number; text: string }[] {
-  if (name !== 'Mode') return list;
-  return list.map((o) => {
-    const c = o.text === MODES[o.index] ? MODE_CYCLES[o.index] : undefined;
-    if (!c) return o;
-    const raw = c[0] / c[1];
-    const telemetry = raw * TELEMETRY;
-    return { ...o, text: `${o.text} · ${raw.toFixed(1)} kB/s, telemetry ${telemetry.toFixed(telemetry < 10 ? 1 : 0)}` };
-  });
-}
-
 export type SectionId = (typeof SECTIONS)[number]['id'];
 
 const META: Record<string, ParamMeta> = {
   'Bind Phrase': { label: 'Bind phrase', help: 'Six characters, the same on both radios. SiK programs set it as NETID: sik025 is NETID 25.' },
   Mode: {
     label: 'Speed',
-    help: 'Auto starts at Long, speeds up while the signal has margin to spare and slows down before it runs out; each change pauses the data for a few tenths of a second at most, and the Device page shows the speed in use. The first number is what goes over the air each way. MAVLink telemetry is compressed to about a third, so more of it gets through: the second number, when the serial ports are fast enough (115200 baud carry 11.5 kB/s). A fixed speed never pauses: faster carries more data, slower reaches further. Long+ and XLong use narrow channels, for custom plans below 1 GHz.',
+    help: 'Auto starts at Long, speeds up while the signal has margin to spare and slows down before it runs out; each change pauses the data for a few tenths of a second at most, and the Device page shows the speed in use. A fixed speed never pauses: faster carries more data, slower reaches further. Long+ and XLong use narrow channels, for custom plans below 1 GHz. The loopback test on the Link page measures what the link carries.',
   },
   'RF Band': {
     label: 'Band',

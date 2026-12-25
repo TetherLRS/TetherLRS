@@ -29,7 +29,7 @@
 
 <section class="card bench">
   <header>
-    <h2>Loopback test<Hint text="How much the link carries: the tool sends test data, the receiver sends it back up instead of out of its serial port, and the tool counts what comes back, what is missing and how long the round trip takes. The test data cannot be compressed: of telemetry about 2.5 times as much gets through." /></h2>
+    <h2>Loopback test<Hint text="How much the link carries: the tool sends test data, the receiver sends it back up instead of out of its serial port, and the tool counts what comes back, what is missing and how long the round trip takes. The test data cannot be compressed: of telemetry about 2.7 times as much gets through." /></h2>
     <div class="actions">
       {#if b.running}
         <span class="caption">{pct < 100 ? `Sending ${rate} B/s` : 'Waiting for the last of it'}</span>
