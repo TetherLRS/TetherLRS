@@ -181,7 +181,7 @@ class tRadio : public tChip
 
     void SpiSelect(void) override
     {
-        if (tChip::DESELECTED_NS) delay_ns(tChip::DESELECTED_NS);
+        if (tChip::DESELECTED_NS > 0) delay_ns(tChip::DESELECTED_NS);
         tSocket::SpiSelect();
         delay_ns(tChip::SELECT_NS);
     }
@@ -190,7 +190,7 @@ class tRadio : public tChip
     {
         delay_ns(tChip::DESELECT_NS);
         tSocket::SpiDeselect();
-        if (tChip::DESELECTED_NS) delay_ns(tChip::DESELECTED_NS);
+        if (tChip::DESELECTED_NS > 0) delay_ns(tChip::DESELECTED_NS);
     }
 
     void SpiTransfer(uint8_t* dataout, uint8_t* datain, uint8_t len) override { tSocket::SpiTransfer(dataout, datain, len); }

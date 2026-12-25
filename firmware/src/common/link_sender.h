@@ -170,7 +170,7 @@ class tLinkSender
         if (LINK_LANE_NUM > 1 && b_left) {
             if (left_len > room && left_len <= room_max && left_len <= room_now) return false; // the next cycle has the room
             len_a = (left_len < data_max) ? left_len : data_max;
-            memcpy(data[LINK_LANE_A], data[LINK_LANE_B], left_len);
+            memmove(data[LINK_LANE_A], data[LINK_LANE_B], left_len); // with one lane they are the same
             packed[LINK_LANE_A] = packed[LINK_LANE_B];
             rest_at = len_a;
             rest_len = left_len - len_a;
