@@ -41,10 +41,15 @@ export class DemoSerialPort {
   private linkKey = false;
   private plan = { centre: 869525, span: 250, lbt: 1, dbm: 27 };
   rxConnected = true;
-  readonly rxUpdate = new DemoRxUpdate(
-    (b) => this.sendBytes(b),
-    () => this.putsn('  update rx: over, nothing came for 3 s'),
+  txVersion = 'v2.0-dev';
+  private updates = [0, 1, 2, 3].map(
+    () =>
+      new DemoRxUpdate(
+        (b) => this.sendBytes(b),
+        () => this.putsn('  update rx: over, nothing came for 3 s'),
+      ),
   );
+  get rxUpdate() { return this.updates[this.selectedRx]; }
 
   constructor() {
     const p = (name: string): DemoParam => this.params.find((x) => x.name === name)!;
@@ -88,15 +93,36 @@ export class DemoSerialPort {
       { name: 'Rx Test', kind: 'list', options: ['off', 'loopback'], value: 0 },
       { name: 'Rx Slot', kind: 'list', options: ['0', '1', '2', '3'], value: 0 },
     ];
+    this.factory = this.rxValues();
   }
 
   // several receivers: the pretend ones beyond the first answer too, up to the count; the selected one is read
   private selectedRx = 0;
+  private others: Record<string, number>[] = [{}, { 'Rx Slot': 1, 'Rx Ser Baudrate': 0 }, { 'Rx Slot': 2 }, { 'Rx Slot': 3 }]; // what differs from the first one's defaults
+  private isRx(p: DemoParam) { return p.name.startsWith('Rx ') && p.name !== 'Rx Count'; }
+  private rxValues() { return Object.fromEntries(this.params.filter((p) => this.isRx(p)).map((p) => [p.name, p.value as number])); }
+  private selectRx(slot: number) {
+    this.others[this.selectedRx] = this.rxValues();
+    this.selectedRx = slot;
+    for (const p of this.params) if (this.isRx(p)) p.value = this.others[slot][p.name] ?? this.factory[p.name];
+  }
+  private factory: Record<string, number>;
+  private rxThere() { return this.rxConnected && this.rxUp(this.selectedRx) && this.rxUpdate.up; }
   private rxCount() { return (this.find('RX_COUNT')!.value as number) + 1; }
   private rxUp(slot: number) { return slot < Math.min(this.rxCount(), 3); } // the fourth never shows up
   private rxLine(slot: number) {
-    if (!this.rxUp(slot)) return `${slot === this.selectedRx ? '  *' : '   '}${slot}: not connected`;
-    return `${slot === this.selectedRx ? '  *' : '   '}${slot}: DAKEFPV 900 NANOPRO, v2.0-dev, LQ ${String(98 - slot).padStart(3, '0')} %, RSSI -0${62 + slot * 4} dBm`;
+    if (!this.rxUp(slot) || !this.updates[slot].up) return `${slot === this.selectedRx ? '  *' : '   '}${slot}: not connected`;
+    return `${slot === this.selectedRx ? '  *' : '   '}${slot}: DAKEFPV 900 NANOPRO, ${this.updates[slot].version}, LQ ${String(98 - slot).padStart(3, '0')} %, RSSI -0${62 + slot * 4} dBm`;
+  }
+
+  // its own new firmware, by cable
+  async update(version: string, progress: (part: number) => void): Promise<void> {
+    for (let i = 0; i <= 20; i++) {
+      progress(i / 20);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    this.txVersion = version;
+    this.command = false;
   }
 
   getInfo(): SerialPortInfo {
@@ -113,7 +139,7 @@ export class DemoSerialPort {
     clearInterval(this.scanTimer);
     clearTimeout(this.historyTimer);
     clearTimeout(this.plusTimer);
-    this.rxUpdate.stop();
+    for (const u of this.updates) u.stop();
     try {
       this.out?.close();
     } catch {
@@ -248,17 +274,16 @@ export class DemoSerialPort {
   }
 
   private cli(line: string) {
-    const isRx = (p: DemoParam) => p.name.startsWith('Rx ') && p.name !== 'Rx Count';
     if (line === 'v') {
-      this.putsn('  Tx: DAKEFPV 900 MAX 1W TX, v2.0-dev');
-      this.putsn(this.rxConnected ? '  Rx: DAKEFPV 900 NANOPRO, v2.0-dev' : '  Rx: receiver not connected');
+      this.putsn(`  Tx: DAKEFPV 900 MAX 1W TX, ${this.txVersion}`);
+      this.putsn(this.rxThere() ? `  Rx: DAKEFPV 900 NANOPRO, ${this.rxUpdate.version}` : '  Rx: receiver not connected');
     } else if (line === 'pl' || line === 'pl c' || line === 'pl tx' || line === 'pl rx') {
       this.putsn('ConfigId:0');
-      if (!this.rxConnected) this.putsn('warn: receiver not connected');
+      if (!this.rxThere()) this.putsn('warn: receiver not connected');
       for (const p of this.params) {
-        const g = p.name.startsWith('Tx ') ? 'tx' : isRx(p) ? 'rx' : 'c';
+        const g = p.name.startsWith('Tx ') ? 'tx' : this.isRx(p) ? 'rx' : 'c';
         if (line !== 'pl' && line !== `pl ${g}`) continue;
-        if (isRx(p) && !this.rxConnected) continue;
+        if (this.isRx(p) && !this.rxThere()) continue;
         this.printParam(p);
       }
     } else if (line.startsWith('p ') && /[A-Za-z]/.test(line[2] ?? '')) {
@@ -268,7 +293,7 @@ export class DemoSerialPort {
       const p = this.find((sep < 0 ? s : s.slice(0, sep)).toUpperCase());
       const v = sep < 0 ? '?' : s.slice(sep + 1);
       if (!p) return this.putsn('err: invalid parameter name');
-      if (isRx(p) && !this.rxConnected) return this.putsn('warn: receiver not connected');
+      if (this.isRx(p) && !this.rxThere()) return this.putsn('warn: receiver not connected');
       if (v === undefined) return this.printParam(p);
       if (v === '?') {
         this.putsn('ConfigId:0');
@@ -305,7 +330,7 @@ export class DemoSerialPort {
     } else if (/^setrx\s*=/.test(line)) {
       const n = parseInt(line.slice(line.indexOf('=') + 1).trim(), 10);
       if (!(n >= 0 && n < this.rxCount())) return this.putsn('err: the slot is 0 up to Rx Count - 1');
-      this.selectedRx = n;
+      this.selectRx(n);
       this.putsn(`  receiver ${n} selected, its parameters follow once it answers`);
     } else if (line === 'bind') {
       this.putsn('  Tx entered bind mode');
@@ -377,7 +402,17 @@ export class DemoSerialPort {
       this.printPlan();
       this.putsn('  pstore keeps it, Region = custom runs it');
     } else if (line === 'listfreqs') {
-      [863.325, 865.333, 864.0, 867.667, 868.3].forEach((f, i) => this.putsn(`  ${i}: ${Math.round(f * 1000)} kHz`));
+      const us = this.find('RF_BAND')!.value === 1;
+      const wide = this.find('RF_BAND_2')!.value !== 0;
+      const lists = [us ? [20, 3, 11, 38, 26, 7, 33, 15, 41, 1, 29, 18, 35, 9, 24] : [4, 0, 6, 2, 8, 5], ...(wide ? [[5, 40, 71, 18, 29, 64, 11, 52, 78, 24, 46, 2, 67, 33, 57, 14, 75, 8, 49, 21, 61, 27, 43, 69]] : [])];
+      lists.forEach((l, k) => {
+        this.putsn(`fhss${k + 1} (${String(l.length).padStart(3, '0')})`);
+        l.forEach((ch, i) => {
+          const khz = (k ? 2401000 : us ? 902400 : 863275) + ch * (k ? 1000 : us ? 600 : 525);
+          const p = (v: number, w: number) => String(v).padStart(w, '0');
+          this.putsn(`${p(i, 3)}  ch: ${p(ch, 3)}  f: ${p(khz, 10)} kHz  ${p(100 - ((ch * 7) % 4), 3)}${i === 5 ? ' %, in place of a disturbed one' : ' %'}`);
+        });
+      });
     } else {
       this.putsn('  invalid cmd');
     }

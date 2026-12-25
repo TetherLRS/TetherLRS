@@ -10,12 +10,14 @@ const ASK = 0;
 const BEGIN = 1;
 const DATA = 2;
 const END = 3;
+const GO = 4;
 
 const NOT_HERE = 0;
 export const READY = 1;
 export const WRITING = 2;
-export const DONE = 3;
-export const FAILED = 4;
+export const CHECKED = 3;
+export const DONE = 4;
+export const FAILED = 5;
 
 const STATUS_LEN = 18;
 const PIECE = 240;
@@ -43,7 +45,25 @@ export type RxUpdateProgress = (step: RxUpdateStep, sent: number, total: number)
 
 export interface RxUpdateResult {
   ok: boolean;
-  message?: string; // why not
+  message?: string; // why not; or 'already', 'checked' (hold), 'away' (waitMs is over)
+}
+
+export interface RxUpdateOptions {
+  look?: boolean; // only whether it runs this image
+  hold?: boolean; // the receiver has it, whole, and starts it when this is called again without
+  waitMs?: number; // how long it may take to come back: 'away' is good then, the ground radio may have to change first
+}
+
+// seconds left, from how the sending went so far
+export function pace(): (step: RxUpdateStep, sent: number, total: number) => number | undefined {
+  let from: { ms: number; sent: number } | undefined;
+  return (step, sent, total) => {
+    const now = performance.now();
+    if (step !== 'sending') from = undefined;
+    else from ??= { ms: now, sent };
+    const ran = from ? now - from.ms : 0;
+    return from && ran > 3000 && sent > from.sent ? Math.ceil(((total - sent) * ran) / (sent - from.sent) / 1000) : undefined;
+  };
 }
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
@@ -83,7 +103,7 @@ export function parseFrames(buf: Uint8Array): { frames: { what: number; value: n
   let i = 0;
   while (buf.length - i >= 9) {
     const n = buf[i + 2];
-    if (buf[i] !== START || buf[i + 1] > END || n > PIECE) {
+    if (buf[i] !== START || buf[i + 1] > GO || n > PIECE) {
       i++;
       continue;
     }
@@ -110,12 +130,13 @@ export function statusFrame(s: RxStatus): Uint8Array {
 }
 
 // in the ground radio's command mode, the receiver linked; the command line is back when it returns
-export async function updateReceiver(link: DeviceLink, image: Uint8Array, progress: RxUpdateProgress, stop: () => boolean): Promise<RxUpdateResult> {
+export async function updateReceiver(link: DeviceLink, image: Uint8Array, progress: RxUpdateProgress, stop: () => boolean, opts: RxUpdateOptions = {}): Promise<RxUpdateResult> {
   const ours = hex(image.subarray(ELF_SHA, ELF_SHA + 8));
   const id = image[image.length - 1];
   let rest: Uint8Array = new Uint8Array();
   let st: RxStatus | undefined; // the newest, about this transfer once it has begun
   let begun = false;
+  let heard = 0;
   const off = link.onBytes((bytes) => {
     const buf = new Uint8Array(rest.length + bytes.length);
     buf.set(rest);
@@ -124,6 +145,7 @@ export async function updateReceiver(link: DeviceLink, image: Uint8Array, progre
     rest = got.rest;
     // one that restarted knows of no transfer
     for (const s of got.statuses) if (!begun || s.id === id || s.state === READY) st = s;
+    if (got.statuses.length) heard = performance.now();
   });
 
   const now = () => performance.now();
@@ -159,6 +181,7 @@ export async function updateReceiver(link: DeviceLink, image: Uint8Array, progre
     }
     if (st.state === NOT_HERE) return no('this receiver has no room for a second firmware: update it by cable');
     const before = st.running;
+    if (opts.look) return { ok: before === ours, message: before === ours ? 'already' : 'it runs another firmware' };
 
     // the receiver erases first: the link stops for that, and comes back
     const begin = async () => {
@@ -187,9 +210,18 @@ export async function updateReceiver(link: DeviceLink, image: Uint8Array, progre
     let moved = now(); // when it last got further
     let again = now(); // or was sent again
     let ended = false;
-    while (s.state === WRITING || s.state === READY) {
+    let went = false;
+    while (s.state === WRITING || s.state === READY || s.state === CHECKED) {
       if (gone()) return left('stopped, the receiver keeps the firmware it runs. The next time it goes on from there');
       if (st) s = st;
+      if (s.state === CHECKED) {
+        if (opts.hold) return { ok: true, message: 'checked' };
+        if (!went || now() - spoke > 1000) await say(GO);
+        went = true;
+        if (now() - heard > 8000) break; // its last answer got lost: it restarts without
+        await sleep(20);
+        continue;
+      }
       if (s.state === READY) {
         if (s.running === ours) return { ok: true };
         s = await begin(); // it lost its power on the way
@@ -228,9 +260,9 @@ export async function updateReceiver(link: DeviceLink, image: Uint8Array, progre
     }
     if (s.state === FAILED) return no(ERRORS[s.error] || 'the receiver did not take the new firmware');
 
-    // it restarts; without a link the new one gives up after a minute, and the one before answers
+    // it restarts; without a link the new one gives way to the one before after a minute
     progress('restarting', image.length, image.length);
-    end = now() + 100000;
+    end = now() + (opts.waitMs ?? 130000);
     while (now() < end) {
       if (gone()) return left('stopped while the receiver restarts, Connect shows what it runs');
       if (st?.state === READY) {
@@ -240,7 +272,8 @@ export async function updateReceiver(link: DeviceLink, image: Uint8Array, progre
       await ask(500);
       await sleep(50);
     }
-    return no('the receiver has not come back: power it off and on');
+    if (opts.waitMs !== undefined) return { ok: true, message: 'away' };
+    return no('the receiver has not come back. Leave it powered: it tries the new firmware and the one before in turn, a minute each, until it finds the ground radio');
   };
 
   try {

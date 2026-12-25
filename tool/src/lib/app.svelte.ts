@@ -6,8 +6,9 @@ import { RX_BAUDS, RxSession } from './device/rx';
 import type { LinkStats, CustomPlan, DeviceVersion, Param, ParamOptions, RxInfo } from './device/cli-parse';
 import { runLoopback, type BenchmarkOptions, type BenchmarkProgress, type BenchmarkResult } from './device/benchmark';
 import type { Session, SessionRecord } from './device/history';
-import { addPass, type ScanBand } from './device/scan';
-import { updateReceiver, type RxUpdateResult, type RxUpdateStep } from './device/rx-update';
+import { addPass, type LinkChannel, type ScanBand } from './device/scan';
+import { copyToReceivers, type CopyResult } from './device/rx-copy';
+import { pace, updateReceiver, type RxUpdateResult, type RxUpdateStep } from './device/rx-update';
 import { resumeHistory, type History } from './link-metrics';
 import { loadNames, newcomer, receiversOf, saveNames, type RxNames } from './receivers';
 import { isDesktop, rememberRx, rememberTx, type PortEntry } from './serial/ports';
@@ -97,11 +98,12 @@ class App {
   private rxListAfter = $state.raw<LinkStats | undefined>(); // the last sample before the list was read: the list is newer
   rxNames = $state<RxNames>({});
   selecting = $state<number | undefined>(); // the receiver that is being asked for its setup
+  rxCopy = $state<{ slot?: number; checking?: boolean; done?: CopyResult[] }>({}); // the settings of one receiver on their way to the others
   private lastSample = $derived(this.stats.findLast((s) => s !== undefined));
   receivers = $derived(receiversOf(this.rxCount, this.rxList, this.lastSample === this.rxListAfter ? undefined : this.lastSample, this.rxNames)); // empty with one
   bench = $state<{ running: boolean; progress?: BenchmarkProgress; result?: BenchmarkResult; error?: string }>({ running: false });
   private benchStop = false;
-  scan = $state<{ running: boolean; ending?: boolean; bands: ScanBand[]; error?: string }>({ running: false, bands: [] });
+  scan = $state<{ running: boolean; ending?: boolean; bands: ScanBand[]; link: LinkChannel[]; error?: string }>({ running: false, bands: [], link: [] });
   private scanStop = false;
   private scanRun?: Promise<void>;
   history = $state<Recorded>({ list: [], records: {} });
@@ -259,7 +261,7 @@ class App {
     this.linkKeySet = undefined;
     this.customPlan = undefined;
     this.bench = { running: false };
-    this.scan = { running: false, bands: [] };
+    this.scan = { running: false, bands: [], link: [] };
     this.rxUpdate = { running: false, step: 'asking', sent: 0, total: 0 };
     this.history = { list: [], records: {} };
   }
@@ -284,7 +286,7 @@ class App {
     this.linkKeySet = undefined;
     this.customPlan = undefined;
     this.bench = { running: false };
-    this.scan = { running: false, bands: [] };
+    this.scan = { running: false, bands: [], link: [] };
     this.history = { list: [], records: {} };
     this.error = `${this.entry?.label ?? 'The radio'} was unplugged.`;
   }
@@ -334,6 +336,18 @@ class App {
     }
   }
 
+  // a longer conversation of the Firmware page with the ground radio
+  async talk<T>(fn: (link: DeviceLink, tx: TxSession) => Promise<T>): Promise<T> {
+    return this.withoutStats(async () => {
+      if (!this.link?.isOpen || !this.tx) throw new Error('the ground radio is not connected');
+      return fn(this.link, this.tx);
+    });
+  }
+
+  get port() {
+    return this.entry;
+  }
+
   // the receiver the parameters and stats are of: the Tx asks it for its setup, which takes a few cycles
   async selectRx(slot: number): Promise<boolean> {
     if (this.selecting !== undefined) return false;
@@ -346,13 +360,36 @@ class App {
         this.error = `${this.receivers[slot]?.title}: ${r.message ?? 'not selected'}`;
         return false;
       }
-      await sleep(1500);
+      if (this.receivers[slot]?.connected) await this.tx.pickRx(slot);
       await this.refresh();
       this.error = '';
       return true;
     }).finally(() => (this.selecting = undefined));
+    this.rxCopy = {};
     if (wanted) await this.startStats();
     return ok;
+  }
+
+  // what the receiver shown has, for the other connected ones too; not stored before Save
+  async applyToReceivers(): Promise<void> {
+    const from = this.receivers.find((r) => r.selected);
+    const to = this.receivers.filter((r) => r.connected && !r.selected).map((r) => r.slot);
+    if (!from || !to.length || this.state !== 'connected') return;
+    const wanted = this.statsWanted;
+    this.error = '';
+    try {
+      this.rxCopy = { slot: to[0] };
+      const done = await this.withoutStats(async () => {
+        if (!this.tx) return undefined;
+        this.unsaved = true;
+        return copyToReceivers(this.tx, $state.snapshot(this.params), from.slot, to, (slot, checking) => (this.rxCopy = { slot, checking }));
+      });
+      this.rxCopy = { done };
+    } catch (e) {
+      this.rxCopy = {};
+      this.fail(e);
+    }
+    if (wanted && this.tx) await this.startStats();
   }
 
   // the Tx into bind mode; with a slot the receiver binding now gets it, else it keeps its own
@@ -483,10 +520,12 @@ class App {
 
   private async runScan(): Promise<void> {
     this.scanStop = false;
-    this.scan = { running: true, bands: [] };
+    this.scan = { running: true, bands: [], link: [] };
     try {
       await this.withoutStats(async () => {
         if (!this.tx) return;
+        const heard = !!this.version?.rxConnected; // without a link nothing arrives or gets lost
+        this.scan.link = (await this.tx.linkChannels()).map((c) => (heard ? c : { ...c, good: undefined }));
         const r = await this.tx.scan((p) => (this.scan.bands = addPass(this.scan.bands, p)), () => this.scanStop);
         if (!r.ok) this.scan.error = r.message;
         else {
@@ -548,15 +587,8 @@ class App {
     this.rxUpdate = { running: true, step: 'asking', sent: 0, total: 0 };
     this.error = '';
     note(`${this.version?.rxName}, ${this.version?.rxVersion}: ${info.env} ${info.version} over the link`);
-    let from: { ms: number; sent: number } | undefined; // where the sending began
-    const progress = (step: RxUpdateStep, sent: number, total: number) => {
-      const now = performance.now();
-      if (step !== 'sending') from = undefined;
-      else from ??= { ms: now, sent };
-      const ran = from ? now - from.ms : 0;
-      const leftS = from && ran > 3000 ? Math.ceil(((total - sent) * ran) / (sent - from.sent) / 1000) : undefined;
-      Object.assign(this.rxUpdate, { step, sent, total, leftS });
-    };
+    const left = pace();
+    const progress = (step: RxUpdateStep, sent: number, total: number) => Object.assign(this.rxUpdate, { step, sent, total, leftS: left(step, sent, total) });
     let r: RxUpdateResult = { ok: false, message: 'the ground radio is not connected' };
     try {
       const image = await loadImage(this.firmwareBase, info, false);
@@ -592,6 +624,7 @@ class App {
     this.state = 'busy';
     try {
       const r = await this.tx.setParam(name, value);
+      this.rxCopy = {};
       if (!r.ok || !r.param) {
         this.error = `${name}: ${r.message ?? 'not accepted'}`;
         return false;
@@ -625,6 +658,7 @@ class App {
         if (!this.tx) return;
         await this.tx.store();
         this.unsaved = false;
+        this.rxCopy = {};
         await sleep(1500);
         if (!(await this.tx.enterCommandMode())) {
           this.error = `Saved, but the ${this.version?.onlyRx ? 'receiver' : 'Tx'} did not answer after its restart. Connect again.`;

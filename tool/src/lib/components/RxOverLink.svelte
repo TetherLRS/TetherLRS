@@ -77,7 +77,7 @@
 {/if}
 
 <p class="caption">
-  Its settings and the bind phrase stay. The new firmware counts only once it has found the ground radio: if it does not within a minute, the receiver goes back by itself to the one it runs now.
+  Its settings and the bind phrase stay. The new firmware stays once it has found the ground radio: until then the receiver tries it and the one before in turn, a minute each.
 </p>
 
 <style>

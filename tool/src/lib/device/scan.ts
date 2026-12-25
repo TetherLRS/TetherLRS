@@ -13,6 +13,14 @@ export interface ScanBand {
   passes: number;
   usual: number[]; // the passes' average
   most: number[];
+  heard: number[]; // passes with something on it, not only noise
+}
+
+// a channel the link hops over, from "listfreqs"
+export interface LinkChannel {
+  khz: number;
+  good?: number; // % of the frames there that arrived, over some ten rounds
+  swapped?: boolean; // it took the place of a disturbed one
 }
 
 // "scan 2401000+1000: 98 97 60 ...", in dBm without the minus
@@ -22,13 +30,26 @@ export function parseScanLine(line: string): ScanPass | undefined {
   return { firstKHz: parseInt(m[1], 10), stepKHz: parseInt(m[2], 10), dbm: m[3].trim().split(' ').map((v) => -parseInt(v, 10)) };
 }
 
+// "005  ch: 012  f: 0000869575 kHz  098 %, in place of a disturbed one"
+export function parseLinkChannels(text: string): LinkChannel[] {
+  return [...text.matchAll(/^ *\d+  ch: *\d+  f: *(\d+) kHz(?: +(\d+) %(, in place)?)?/gm)].map((m) => ({ khz: parseInt(m[1], 10), good: m[2] ? parseInt(m[2], 10) : undefined, swapped: !!m[3] }));
+}
+
+// more than the noise of this pass, which the quietest channels tell
+const OVER_NOISE_DB = 8;
+const something = (dbm: number[]) => {
+  const noise = Math.min(-90, [...dbm].sort((a, b) => a - b)[Math.floor(dbm.length / 10)]);
+  return dbm.map((v) => (v >= noise + OVER_NOISE_DB ? 1 : 0));
+};
+
 // a ground radio with two bands sends them in turn
 export function addPass(bands: ScanBand[], p: ScanPass): ScanBand[] {
   const i = bands.findIndex((b) => b.firstKHz === p.firstKHz && b.usual.length === p.dbm.length);
-  if (i < 0) return [...bands, { firstKHz: p.firstKHz, stepKHz: p.stepKHz, passes: 1, usual: p.dbm, most: p.dbm }];
+  if (i < 0) return [...bands, { firstKHz: p.firstKHz, stepKHz: p.stepKHz, passes: 1, usual: p.dbm, most: p.dbm, heard: something(p.dbm) }];
   const b = bands[i];
   const n = b.passes + 1;
-  const next = { ...b, passes: n, usual: b.usual.map((v, k) => v + (p.dbm[k] - v) / n), most: b.most.map((v, k) => Math.max(v, p.dbm[k])) };
+  const now = something(p.dbm);
+  const next = { ...b, passes: n, heard: b.heard.map((v, k) => v + now[k]), usual: b.usual.map((v, k) => v + (p.dbm[k] - v) / n), most: b.most.map((v, k) => Math.max(v, p.dbm[k])) };
   return bands.map((x, k) => (k === i ? next : x));
 }
 
@@ -42,6 +63,35 @@ export function bandName(b: ScanBand): string {
 }
 
 export const mhzOf = (b: ScanBand, i: number) => (b.firstKHz + b.stepKHz * i) / 1000;
+
+//-- what it says of a channel
+
+export type Traffic = 'free' | 'some' | 'busy';
+export const heardOf = (b: ScanBand, i: number) => b.heard[i] / b.passes;
+export const trafficOf = (b: ScanBand, i: number): Traffic => (heardOf(b, i) >= 0.5 ? 'busy' : heardOf(b, i) >= 0.1 ? 'some' : 'free');
+
+// the most channels side by side that are free
+export function freeStretch(b: ScanBand): { from: number; to: number } | undefined {
+  let best: { from: number; to: number } | undefined;
+  for (let i = 0; i < b.usual.length; i++) {
+    let k = i;
+    while (k < b.usual.length && trafficOf(b, k) === 'free') k++;
+    if (k > i && (!best || k - i > best.to - best.from + 1)) best = { from: i, to: k - 1 };
+    i = k;
+  }
+  return best;
+}
+
+// the one with the most on it: how often counts first, then how loud
+export function busiest(b: ScanBand): number {
+  const score = (i: number) => heardOf(b, i) * 1000 + b.usual[i];
+  return b.usual.reduce((best, _, i) => (score(i) > score(best) ? i : best), 0);
+}
+
+// the link's channel at each place of the band: a region's plan does not have the band's own steps
+export function linkOn(b: ScanBand, link: LinkChannel[]): (LinkChannel | undefined)[] {
+  return b.usual.map((_, i) => link.find((c) => Math.abs(c.khz - (b.firstKHz + b.stepKHz * i)) * 2 <= b.stepKHz));
+}
 
 //-- WiFi, in the 2.4 GHz band
 

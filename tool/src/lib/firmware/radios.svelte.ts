@@ -16,7 +16,7 @@ import { note } from '$lib/journal';
 import type { Running } from './detect';
 import { elrsToBootloader, romAnswers } from './elrs';
 import { keyBytes, randomStamp, writeBindPhrase } from './bindphrase';
-import { chooseEnv, keepsSettings, loadImage } from './manifest';
+import { chooseEnv, keepsSettings, loadImage, type FirmwareInfo } from './manifest';
 import { HEARTBEAT, listen, probeReceiver, RADIO_STATUS, receiverToBootloader, versionText } from './mavlink';
 import { RomSession, type Progress } from './rom-session';
 
@@ -99,6 +99,7 @@ class Radios {
     } finally {
       this.busy = false;
     }
+    if (app.page !== 'firmware') await this.release();
     if (this.stale) void this.portsChanged();
   }
 
@@ -234,29 +235,56 @@ class Radios {
     if (!r) return;
     this.log = [];
     this.progress = 0;
-    await this.run(async () => {
-      await this.release();
-      const e = r.entry;
-      closedFc(e);
-      let romBaud = 115200;
-      if (app.connected && app.portKey === e.key) {
+    await this.run(() => this.toRom(r));
+  }
+
+  private async toRom(r: Radio): Promise<void> {
+    await this.release();
+    const e = r.entry;
+    closedFc(e);
+    let romBaud = 115200;
+    if (app.connected && app.portKey === e.key) {
+      this.cb().log('asking it to restart into its bootloader');
+      await app.handOverForFlash();
+    } else if (!e.nativeUsb) {
+      if (byCommand(r.found)) {
         this.cb().log('asking it to restart into its bootloader');
-        await app.handOverForFlash();
-      } else if (!e.nativeUsb) {
-        if (byCommand(r.found)) {
-          this.cb().log('asking it to restart into its bootloader');
-          await this.txToBootloader(e);
-        } else if (byMavlink(r.found)) {
-          this.cb().log('asking it to restart into its bootloader');
-          if (!(await receiverToBootloader(e.port, r.found?.baud ?? RX_BAUD))) throw new Error('The receiver stopped answering. Power it off and on, then Identify.');
-        } else {
-          const rom = await this.romRate(e.port);
-          if (!rom) throw new Error('It is not in its bootloader: Identify it first, or hold its boot button while powering it on.');
-          romBaud = rom;
-        }
+        await this.txToBootloader(e);
+      } else if (byMavlink(r.found)) {
+        this.cb().log('asking it to restart into its bootloader');
+        if (!(await receiverToBootloader(e.port, r.found?.baud ?? RX_BAUD))) throw new Error('The receiver stopped answering. Power it off and on, then Identify.');
+      } else {
+        const rom = await this.romRate(e.port);
+        if (!rom) throw new Error('It is not in its bootloader: Identify it first, or hold its boot button while powering it on.');
+        romBaud = rom;
       }
-      await this.openRom(r, romBaud);
+    }
+    await this.openRom(r, romBaud);
+  }
+
+  // the ground radio the app is connected to, all in one go: only its application, its settings stay. Throws when it did
+  // not get it; it then runs the one before
+  async updateGround(info: FirmwareInfo): Promise<void> {
+    await this.scan();
+    const r = this.list.find((x) => x.entry.key === app.portKey);
+    if (!r || this.busy) throw new Error(r ? 'the Firmware page is busy with another radio' : 'its port is gone');
+    this.key = r.entry.key;
+    this.pick();
+    let failed: unknown;
+    await this.run(async () => {
+      try {
+        await this.toRom(r);
+        if (!app.manifest || chooseEnv(app.manifest, 'Tx', r.found?.family ?? '', r.found?.name) !== info.env) throw new Error(`its flash says it is another board, ${r.found?.name ?? 'an unknown one'}`);
+        await this.write(r, info, '');
+      } catch (e) {
+        failed = e;
+        const s = this.session;
+        await within(Promise.resolve(s?.close(true)), 5000); // back to what it runs
+        this.session = undefined;
+        this.inRom = false;
+      }
     });
+    if (failed) throw failed;
   }
 
   // a flight controller made a pipe to the UART of its radio; it forwards until it is powered off and on
@@ -411,49 +439,51 @@ class Radios {
   // too unless a new one was typed
   async flash(): Promise<void> {
     const r = this.selected;
-    const s = this.session;
     const info = app.manifest?.[this.env];
-    if (!r || !s || !info) return;
+    if (!r || !this.session || !info) return;
+    await this.run(() => this.write(r, info, this.phrase));
+  }
+
+  private async write(r: Radio, info: FirmwareInfo, phrase: string): Promise<void> {
+    const s = this.session!;
     this.progress = 0;
-    await this.run(async () => {
-      const update = r.found?.family === 'TetherLRS' && r.found.role === this.role;
-      const keeps = update && keepsSettings(r.found?.version, info.version);
-      this.cb().log(`downloading ${info.env} ${info.version}`);
-      const image = await loadImage(app.firmwareBase, info, !update);
-      if (this.phrase) {
-        const esp8266 = info.chip === 'esp8266'; // its application sits behind the boot loader in either file
-        await writeBindPhrase(image, esp8266 ? 0x1000 : update ? 0 : info.app_offset, !esp8266, this.phrase, randomStamp(), this.linkKey ? keyBytes(this.linkKey) : undefined, this.role === 'Rx' ? this.rxSlot : undefined, this.role === 'Rx' ? this.rxCount : undefined);
-        this.cb().log(`bind phrase${this.linkKey ? ' and link key' : ''} written into the image: it takes ${this.linkKey ? 'them' : 'it'} when it starts`);
-      } else if (!keeps) {
-        throw new Error('Type the bind phrase first: the same on the ground radio and on the receiver.');
-      }
-      this.cb().log(
-        keeps
-          ? `writing the application, the settings stay${this.phrase ? ' but the bind phrase' : ''}`
-          : update
-            ? `writing the application; the settings of ${r.found?.version ?? 'the firmware on it'} do not carry over, it starts from the defaults`
-            : 'writing the whole image',
-      );
-      let copies = false;
-      if (update) copies = await s.update(image, info.app_offset, this.cb());
-      else await s.write(image, 0, this.cb());
-      this.logRetries(s);
-      const started = await s.close(true);
-      this.session = undefined;
-      this.inRom = false;
-      // what the Device page shows for this port; an update keeps the Tx's serial rate, a new one starts at 115200
-      if (this.role === 'Tx') rememberTx(r.entry, info.device ?? info.env, keeps ? (r.entry.known?.baud ?? 115200) : 115200);
-      else rememberRx(r.entry, info.device);
-      this.cb().log(
-        !started
-          ? 'done: power it off and on to start TetherLRS'
-          : copies
-            ? 'written: the radio puts it in place itself now, about 15 seconds in which it must stay powered'
-            : 'done, it starts TetherLRS',
-      );
-      r.found = { family: 'TetherLRS', role: this.role, name: info.device, version: info.version, how: 'flashed', baud: keeps ? r.found?.baud : undefined };
-      if (started) await this.comesBack(r, info.version, copies ? 15000 : 2000);
-    });
+    const update = r.found?.family === 'TetherLRS' && r.found.role === this.role;
+    const keeps = update && keepsSettings(r.found?.version, info.version);
+    this.cb().log(`downloading ${info.env} ${info.version}`);
+    const image = await loadImage(app.firmwareBase, info, !update);
+    if (phrase) {
+      const esp8266 = info.chip === 'esp8266'; // its application sits behind the boot loader in either file
+      await writeBindPhrase(image, esp8266 ? 0x1000 : update ? 0 : info.app_offset, !esp8266, phrase, randomStamp(), this.linkKey ? keyBytes(this.linkKey) : undefined, this.role === 'Rx' ? this.rxSlot : undefined, this.role === 'Rx' ? this.rxCount : undefined);
+      this.cb().log(`bind phrase${this.linkKey ? ' and link key' : ''} written into the image: it takes ${this.linkKey ? 'them' : 'it'} when it starts`);
+    } else if (!keeps) {
+      throw new Error('Type the bind phrase first: the same on the ground radio and on the receiver.');
+    }
+    this.cb().log(
+      keeps
+        ? `writing the application, the settings stay${phrase ? ' but the bind phrase' : ''}`
+        : update
+          ? `writing the application; the settings of ${r.found?.version ?? 'the firmware on it'} do not carry over, it starts from the defaults`
+          : 'writing the whole image',
+    );
+    let copies = false;
+    if (update) copies = await s.update(image, info.app_offset, this.cb());
+    else await s.write(image, 0, this.cb());
+    this.logRetries(s);
+    const started = await s.close(true);
+    this.session = undefined;
+    this.inRom = false;
+    // what the Device page shows for this port; an update keeps the Tx's serial rate, a new one starts at 115200
+    if (this.role === 'Tx') rememberTx(r.entry, info.device ?? info.env, keeps ? (r.entry.known?.baud ?? 115200) : 115200);
+    else rememberRx(r.entry, info.device);
+    this.cb().log(
+      !started
+        ? 'done: power it off and on to start TetherLRS'
+        : copies
+          ? 'written: the radio puts it in place itself now, about 15 seconds in which it must stay powered'
+          : 'done, it starts TetherLRS',
+    );
+    r.found = { family: 'TetherLRS', role: this.role, name: info.device, version: info.version, how: 'flashed', baud: keeps ? r.found?.baud : undefined };
+    if (started) await this.comesBack(r, info.version, copies ? 15000 : 2000);
   }
 
   // a file of the user's onto the radio: a backup of all its flash, or ExpressLRS, mLRS or another image

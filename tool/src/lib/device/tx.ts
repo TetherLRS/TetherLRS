@@ -18,7 +18,7 @@ import {
   type ParamOptions,
 } from './cli-parse';
 import { parseSession, parseHistory, type Session, type SessionRecord } from './history';
-import { parseScanLine, type ScanPass } from './scan';
+import { parseLinkChannels, parseScanLine, type LinkChannel, type ScanPass } from './scan';
 
 export const TX_BAUDS = [115200, 57600, 230400]; // the default first, then SiK's 57600
 export const FAST_BAUDS = [460800, 921600]; // a radio has them only where somebody chose them: tried last
@@ -74,8 +74,8 @@ export class TxSession {
     return parseVersion(await this.command('v'));
   }
 
-  async params(): Promise<Param[]> {
-    return parseParamList(await this.command('pl', 300, 6000));
+  async params(group?: 'rx'): Promise<Param[]> {
+    return parseParamList(await this.command(group ? `pl ${group}` : 'pl', 300, 6000));
   }
 
   async options(name: string): Promise<ParamOptions> {
@@ -133,12 +133,24 @@ export class TxSession {
     return { ok: /selected/.test(out) };
   }
 
+  // selected, and its settings read: false when it does not answer. What was set last still goes to the one before
+  async pickRx(slot: number, maxMs = 12000): Promise<boolean> {
+    if (!(await this.selectRx(slot)).ok) return false;
+    for (const end = performance.now() + maxMs; performance.now() < end; ) if ((await this.version())?.rxConnected) return true;
+    return false;
+  }
+
   // with a slot the receiver binding now gets it, else it keeps its own
   async bind(slot?: number): Promise<SetResult> {
     const out = await this.command(slot !== undefined ? `bind = ${slot}` : 'bind');
     const err = /err: (.*?)\r?$/m.exec(out);
     if (err) return { ok: false, message: err[1] };
     return { ok: /bind mode/.test(out) };
+  }
+
+  // the channels the link hops over, none from a firmware that says it otherwise
+  async linkChannels(): Promise<LinkChannel[]> {
+    return parseLinkChannels(await this.command('listfreqs'));
   }
 
   // the link stands still while the Tx listens to the channels, until stop() says so or its own minute is over

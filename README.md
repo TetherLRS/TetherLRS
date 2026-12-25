@@ -20,7 +20,7 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
   Long (1.5) and XLong (0.7), on LoRa, FSK and FLRC, with frequency hopping; 2.4 GHz, 915 MHz (US), 868 MHz, 866 MHz (India) and 433 MHz, on SX1280,
   SX127x and LR1121 radios.
 - **More telemetry than the speed says**: the radios learn what the messages of MAVLink and MSP look like and send only
-  what is new in them, about 2.5 times as much telemetry in the same time, by themselves in every serial mode. The
+  what is new in them, about 2.7 times as much telemetry in the same time, by themselves in every serial mode. The
   speeds above are for data that cannot be made smaller.
 - **The air goes to whoever has data**: the two directions share every cycle by themselves, nothing to set. With data
   one way only it gets up to twice the speed, with data both ways half each.
@@ -54,9 +54,10 @@ libraries for the radio chips and much of its MAVLink handling; since 2.0 the li
 - **Little to set**: the speed, the use of two radios and what the autopilot is told about the link are automatic from the
   factory; every choice is still there for who needs it.
 - **A history of the link**: the ground radio writes down by itself how it was, second by second, and the tool draws it.
-- **A channel scan**: the ground radio listens on every channel of its band and the tool shows which ones are busy.
-- **The receiver updated over the link**, with the ground radio alone on USB, on ESP32 receivers; a firmware that does
-  not find the ground radio again gives way to the old one.
+- **A channel scan**: the ground radio listens on every channel of its band and the tool shows how busy each one is, and
+  which ones the link uses.
+- **Both radios updated in one go**, with the ground radio alone on USB: the receiver, or all of them, over the link, on ESP32
+  receivers. If something goes wrong on the way they still find each other.
 - **A log for when something goes wrong**: both radios remember their last events through a restart, and the tool saves
   them with the settings in one file to send, without the bind phrase and the key.
 - **The TetherLRS tool**, for Windows, macOS and Linux or in the browser: it finds the radios, backs them up, flashes

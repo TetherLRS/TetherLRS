@@ -7,6 +7,7 @@
   import Icon from './Icon.svelte';
   import Hint from './Hint.svelte';
   import ReceiverTabs from './ReceiverTabs.svelte';
+  import ApplyToAll from './ApplyToAll.svelte';
 
   const visible = $derived(app.params.filter((p) => !paramHidden(p)));
   const bySection = $derived(Object.fromEntries(SECTIONS.map((s) => [s.id, visible.filter((p) => paramSection(p.name) === s.id)])));
@@ -55,6 +56,7 @@
             <ParamRow param={p} />
           {/each}
           {#if s.id === 'advanced'}<AdvancedTools />{/if}
+          {#if s.id === 'air' && shownRx?.connected}<ApplyToAll from={shownRx} params={bySection.air} />{/if}
         {/if}
       </section>
     {/if}

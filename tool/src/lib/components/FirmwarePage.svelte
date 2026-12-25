@@ -3,10 +3,12 @@
   import { app, DEFAULT_FIRMWARE_BASE } from '$lib/app.svelte';
   import { randomKey, randomPhrase, validKey, validPhrase } from '$lib/firmware/bindphrase';
   import { keepsSettings } from '$lib/firmware/manifest';
+  import { pair } from '$lib/firmware/pair.svelte';
   import { byCommand, byMavlink, radios, type Found, type Radio } from '$lib/firmware/radios.svelte';
   import { hasWebSerial, isDesktop, requestPort, watchPorts } from '$lib/serial/ports';
   import { saveFile } from '$lib/save';
   import Icon from './Icon.svelte';
+  import PairUpdate from './PairUpdate.svelte';
   import RxOverLink from './RxOverLink.svelte';
 
   // the radios are looked at while the list loads, not after: an address that does not answer takes its time
@@ -18,14 +20,16 @@
   });
   onDestroy(() => {
     unwatch();
-    if (app.page !== 'firmware') void radios.release();
+    if (app.page !== 'firmware' && !radios.busy) void radios.release(); // a job goes on, and releases it at its end
   });
 
-  // the receiver behind the connected ground radio takes a new firmware over the link: a row of its own among the radios
-  let linkPicked = $state(app.rxUpdate.running);
+  // the receiver behind the connected ground radio takes a new firmware over the link, alone or with the ground radio:
+  // rows of their own among the radios
+  let picked = $state<'port' | 'link' | 'pair'>(app.rxUpdate.running ? 'link' : 'pair');
   const linkRx = $derived(app.connected && !app.version?.onlyRx && !!app.version?.rxName && (app.version.rxConnected || app.rxUpdate.running));
-  const overLink = $derived(linkPicked && linkRx);
-  const busy = $derived(radios.busy || app.rxUpdate.running);
+  const both = $derived(picked === 'pair' && (linkRx || pair.running || !!pair.error || !!pair.done));
+  const overLink = $derived(picked === 'link' && linkRx);
+  const busy = $derived(radios.busy || app.rxUpdate.running || pair.running);
 
   const sel = $derived(radios.selected);
   // identified on a click, or the Tx this app is connected to; every other port waits below until Identify
@@ -136,9 +140,9 @@
       </div>
     </header>
     {#snippet row(r: Radio)}
-      {@const checked = !overLink && r.entry.key === radios.key}
+      {@const checked = !overLink && !both && r.entry.key === radios.key}
       <label class="row" class:checked>
-        <input type="radio" name="fw-radio" {checked} onchange={() => { linkPicked = false; radios.select(r.entry.key); }} disabled={busy} />
+        <input type="radio" name="fw-radio" {checked} onchange={() => { picked = 'port'; radios.select(r.entry.key); }} disabled={busy} />
         <span class="text">
           <span class="title">
             <span>{r.entry.label}</span>
@@ -153,10 +157,19 @@
       <p class="caption busy-note">Working on {sel.entry.label}: another radio can be picked when it is done.</p>
     {/if}
     <div class="rows" role="radiogroup" aria-label="Radio">
+      {#if linkRx || both}
+        <label class="row" class:checked={both}>
+          <input type="radio" name="fw-radio" checked={both} onchange={() => (picked = 'pair')} disabled={busy} />
+          <span class="text">
+            <span class="title"><span>{app.receivers.length ? 'Ground radio and receivers' : 'Ground radio and receiver'}</span><span class="badge">TetherLRS</span></span>
+            <span class="caption">In one go: the {app.receivers.length ? 'receivers' : 'receiver'} over the link, the ground radio by cable</span>
+          </span>
+        </label>
+      {/if}
       {#each known as r (r.entry.key)}
         {@render row(r)}
       {:else}
-        {#if others.length || !linkRx}
+        {#if (others.length || !linkRx) && !pair.running}
           <p class="caption empty">
             {others.length ? 'None identified yet: pick a port below and Identify.' : 'No ports. Plug a radio in by its own USB, or through a USB serial adapter.'}
           </p>
@@ -164,7 +177,7 @@
       {/each}
       {#if linkRx}
         <label class="row" class:checked={overLink}>
-          <input type="radio" name="fw-radio" checked={overLink} onchange={() => (linkPicked = true)} disabled={busy} />
+          <input type="radio" name="fw-radio" checked={overLink} onchange={() => (picked = 'link')} disabled={busy} />
           <span class="text">
             <span class="title"><span>Over the link</span><span class="badge">TetherLRS</span><span class="kind">{shown?.title ?? app.version?.rxName}</span></span>
             <span class="caption">{shown ? app.version?.rxName : 'TetherLRS receiver'} · {app.version?.rxVersion} · through the ground radio {app.version?.txName.replace(/ TX$/i, '')}</span>
@@ -184,7 +197,9 @@
   </section>
 
   <section class="card detail">
-    {#if overLink}
+    {#if both}
+      <PairUpdate />
+    {:else if overLink}
       <RxOverLink />
     {:else if sel}
       <div class="head">

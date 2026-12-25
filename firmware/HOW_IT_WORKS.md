@@ -317,8 +317,13 @@ goes on beside them. The receiver writes the image into the application slot it 
 ESP32 family can. Each of its answers names the byte it waits for, and the tool sends on from there: whatever is lost goes
 again, and a transfer goes on after the link was away.
 
-Before it starts the new firmware the receiver checks that it is whole, for this board and of the same major version. The
-new one then has a minute to hear the ground radio. If it does not, or does not start at all, the one before comes back.
+The end of the transfer only makes the receiver check that the image is whole, for this board and of the same major version;
+another frame starts it. So the tool can give it to several receivers, which all start it at once, and then write the ground
+radio by cable (`tool/src/lib/firmware/pair.svelte.ts`). A new firmware that does not start at all gives way to the one before.
+
+Until one of them hears the ground radio, the new one and the one before take turns, a minute each, and the one that does
+stays. So it does not matter which of the two the ground radio can talk to in the end, if its own update went wrong or the power
+went in between. The names of the two are stored next to the settings: a third one, which came by cable, ends it.
 The receiver does not know what it is used for just then: that nobody needs the link is up to who presses the button.
 
 ## Parameters and the command line
