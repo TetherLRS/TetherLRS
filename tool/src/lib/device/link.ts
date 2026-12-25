@@ -121,14 +121,17 @@ export class DeviceLink {
     return undefined;
   }
 
-  // waits until nothing arrived for quietMs, at most maxMs; returns what came
-  async waitQuiet(quietMs: number, maxMs: number): Promise<string> {
+  // waits until nothing arrived for quietMs, at most maxMs; returns what came. The first of it may take firstMs
+  async waitQuiet(quietMs: number, maxMs: number, firstMs = quietMs): Promise<string> {
     const start = performance.now();
-    const end = start + maxMs;
+    let quiet = false;
     for (;;) {
       const now = performance.now();
       const last = Math.max(this.lastRxMs, start);
-      if (now - last >= quietMs || now >= end) return this.take();
+      const wasQuiet = quiet;
+      quiet = now - last >= (this.buf ? quietMs : Math.max(quietMs, firstMs));
+      // seen twice: when the page itself stood still, what came meanwhile is read only now
+      if ((quiet && wasQuiet) || now - start >= maxMs) return this.take();
       await sleep(10);
     }
   }

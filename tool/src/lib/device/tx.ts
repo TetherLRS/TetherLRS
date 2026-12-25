@@ -21,6 +21,7 @@ import { parseSession, parseHistory, type Session, type SessionRecord } from './
 import { parseScanLine, type ScanPass } from './scan';
 
 export const TX_BAUDS = [115200, 57600, 230400]; // the default first, then SiK's 57600
+const FIRST_ANSWER_MS = 1000; // of a command: a busy PC or a slow adapter may take that long
 const GUARD_MS = 1100; // the firmware wants 1 s of silence before and after "+++"
 
 // before "+++", for a Tx with Tx Ser Baudrate = auto: it finds the port's speed by bytes which are not whole at another,
@@ -65,7 +66,7 @@ export class TxSession {
   async command(cmd: string, quietMs = 250, maxMs = 3000): Promise<string> {
     this.link.take();
     await this.link.write(cmd + '\r');
-    return this.link.waitQuiet(quietMs, maxMs);
+    return this.link.waitQuiet(quietMs, maxMs, FIRST_ANSWER_MS);
   }
 
   async version(): Promise<DeviceVersion | undefined> {
