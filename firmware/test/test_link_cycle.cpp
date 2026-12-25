@@ -357,8 +357,9 @@ int main(void)
         check("  never where several receivers wait for it", out.Len(0) == 82);
     }
 
-    // bonded radios: two lanes that become one frame and lanes again, at random and with losses. The ground end sends
-    for (int lost_long : { 20, 90 }) { // of the frames with more than 40 bytes
+    // bonded radios: two lanes that become one frame and lanes again, at random and with losses. The ground end says when: it
+    // sends, or receives. The frames may be shorter after it
+    for (int leads : { 1, 0 }) for (int shorter : { 0, 1 }) for (int lost_long : { 20, 90 }) { // of the frames with more than 40 bytes
         srand(13);
         static std::deque<uint8_t> in;
         struct R { static void emit(uint8_t* const d, uint8_t n, bool) { for (int i = 0; i < n; i++) in.push_back(d[i]); } };
@@ -367,31 +368,55 @@ int main(void)
         tBondReorder order; order.Init(R::emit);
         tEnd e; fetching = &e;
         bool single = false, single_rx = false;
-        long got = 0, wrong = 0, moved = 0;
+        long got = 0, wrong = 0, moved = 0, waited = 0;
+        int well = 0;
         uint8_t want = 0;
         for (int i = 0; i < 60000; i++) {
-            if (i % 50 == 49) { // the sender's choice
+            auto turn = [&](void) { // the sender goes along
                 single = !single;
                 if (single) out.ToSingle(); else out.ToLanes();
                 if (out.Left()) moved++;
+            };
+            auto turn_rx = [&](void) {
+                single_rx = !single_rx;
+                if (single_rx) order.GiveUp(&rarq[1]); else rarq[1] = rarq[0];
+            };
+            // to one frame at any time, to the lanes after some good cycles in a row
+            if (single == single_rx && ((single) ? well >= 8 : rand() % 30 == 0)) {
+                well = 0;
+                if (leads) turn(); else turn_rx();
             }
+            well = (single && single_rx) ? well + 1 : 0;
+            if (!leads) { // no frame of its own before it has heard the ground end, which tells what arrived so far
+                if (lost(20)) { out.NoAnswer(0); out.NoAnswer(1); well = 0; continue; }
+                if (single != single_rx) turn();
+                if (single) out.Answer(1, out.arq[1].Has(rarq[1].seq));
+                out.Answer(0, out.arq[0].Has(rarq[0].seq));
+                if (!single) out.Answer(1, out.arq[1].Has(rarq[1].seq));
+            }
+            int room = (shorter && single) ? 41 : 82;
+            out.SetRoom(room);
             if (e.queue.size() < 500) e.Make(rand() % 300, i);
-            out.Load(!single, 82, fetch);
+            out.Load(!single, room, fetch);
             for (int l = 0; l < (single ? 1 : 2); l++) {
                 bool pend = out.Pending(l);
+                if (pend && !out.Fits(l, room)) { waited++; pend = false; } // for the next answer, and is cut
                 if (pend) out.Sent(l);
                 if (lost((pend && out.Len(l) > 40) ? lost_long : 20)) continue;
-                if (single != single_rx) { single_rx = single; if (!single) rarq[1] = rarq[0]; }
+                if (single != single_rx) turn_rx();
                 if (pend && rarq[l].Payload(out.arq[l].seq)) order.Accepted(l, out.arq[l].seq, out.Data(l), out.Len(l), false);
             }
             // an answer comes on each lane with that lane's ack, lane B's an old one until the lanes were heard again; as
             // one frame it has lane B's in the link header
-            if (!lost(20)) out.Answer(0, out.arq[0].Has(rarq[0].seq)); else out.NoAnswer(0);
-            if (!lost(20) && single == single_rx) out.Answer(1, out.arq[1].Has(rarq[1].seq)); else out.NoAnswer(1);
+            if (leads) {
+                if (!lost(20)) out.Answer(0, out.arq[0].Has(rarq[0].seq)); else { out.NoAnswer(0); well = 0; }
+                if (!lost(20) && single == single_rx) out.Answer(1, out.arq[1].Has(rarq[1].seq)); else out.NoAnswer(1);
+            }
             while (!in.empty()) { if (in.front() != want) wrong++; want = in.front() + 1; in.pop_front(); got++; }
         }
-        snprintf(s, sizeof(s), "lanes and one frame in turns, 20 %% lost, %d of long ones: %ld bytes, %ld wrong, %ld moved to lane A", lost_long, got, wrong, moved);
-        check(s, wrong == 0 && got > 60000L * ((lost_long > 20) ? 8 : 60) && moved > 50);
+        snprintf(s, sizeof(s), "lanes and one frame in turns, %s, 20 %% lost, %d of long ones%s: %ld bytes, %ld wrong, %ld moved to lane A, %ld waited",
+                 (leads) ? "out" : "in", lost_long, (shorter) ? ", half the room" : "", got, wrong, moved, waited);
+        check(s, wrong == 0 && got > 60000L * ((lost_long > 20) ? 7 : 40) && moved > 50);
     }
 
     printf("%s\n", fails ? "FAILED" : "all ok");

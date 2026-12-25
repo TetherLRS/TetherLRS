@@ -644,7 +644,7 @@ tTxCli::PRINT_ENUM tTxCli::print_stats(void)
         puts(" mode "); puts(u8toBCD_s(tx_mode_current())); putc(';');
         if (Config.Band2 < SETUP_FREQUENCY_BAND_NUM) { puts(" band "); puts(utoBCD_s(Config.FrequencyBand)); putc(';'); }
     }
-    if (Config.Bonded) { // 2: a lane out of each radio, 1: one frame on both while a channel is poor
+    if (Config.Lanes) { // 2: a lane out of each radio, 1: one frame on both while a channel is poor
         puts(" lanes "); puts(utoBCD_s(tx_bond_lanes())); putc(';');
     }
     if (USE_ANTENNA1 && USE_ANTENNA2) { // valid frames on each antenna, a channel's health
@@ -786,7 +786,7 @@ tTxCli::PRINT_ENUM tTxCli::print_log_rx(void)
 
 void tTxCli::history(void)
 {
-    if (!link_history.SectorNum()) { putsn("err: this radio keeps none"); return; }
+    if (!HISTORY_THERE || !link_history.SectorNum()) { putsn("err: this radio keeps none"); return; }
     if (!link_history.Last()) { putsn("  no session yet"); return; }
     history_wanted = (!number_there) ? 0 : (number < UINT16_MAX) ? number : UINT16_MAX;
     history_sector = link_history.SectorOldest();

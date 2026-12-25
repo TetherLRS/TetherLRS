@@ -461,6 +461,19 @@ typedef struct
 } tFhssGlobalConfig;
 
 
+// what only a board with two radios can be: without the 2nd one it is false for the compiler, which leaves out all that
+// hangs on it, see hardware.h
+class tIfTwoRadios
+{
+  public:
+    bool operator=(bool b) { on = b; return b; }
+    inline operator bool() const;
+
+  private:
+    bool on;
+};
+
+
 typedef struct
 {
     uint8_t ConfigId; // we take a copy at startup to avoid confusion
@@ -476,8 +489,9 @@ typedef struct
     uint16_t CustomSpanKHz;
     uint8_t RadioSchemeSet; // Radio Scheme as set, RADIO_SCHEME_SINGLE when an end has one radio
     uint8_t RadioScheme; // RADIO_SCHEME_ENUM resolved for this pair, never auto
-    bool TransmitBoth; // the same frame goes out of both radios, dual band or dual redundant
-    bool Bonded; // two radios, two lanes with a frame each: twice the data, one frame on both when a lane is poor
+    tIfTwoRadios TransmitBoth; // the same frame goes out of both radios, dual band or dual redundant
+    tIfTwoRadios Bonded; // two radios that can have a lane each: the same for all the modes and bands auto goes through
+    tIfTwoRadios Lanes; // and in this one they have, a frame each: twice the data, one frame on both when a lane is poor
     bool ModeAuto; // Mode is auto: the mode in use is mode_auto_current, Long at start and when the link is lost
     uint8_t Band1; // RF Band as set; FrequencyBand is the band in use
     uint8_t Band2; // RF Band 2 as SETUP_FREQUENCY_BAND_ENUM, SETUP_FREQUENCY_BAND_NUM = off
@@ -517,7 +531,7 @@ typedef struct
     bool ReceiveUseAntenna2;
     bool TransmitUseAntenna1;
     bool TransmitUseAntenna2;
-    bool IsDualBand;
+    tIfTwoRadios IsDualBand;
 
 
     // crypto

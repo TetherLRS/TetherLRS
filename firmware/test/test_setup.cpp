@@ -93,7 +93,8 @@ static const char* link_wrong(void) // nullptr: it can run
     if (rfpower_list[Config.PowerIdxMax].dbm < Config.Sx.Power_dbm) return "more power than the region has";
     if (Config.Region == REGION_EU && Config.Sx.Power_dbm > ((mode == MODE_XLONG_EU) ? 27 : (Config.FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ) ? 18 : 14)) return "too much power for the EU";
     if (!(Config.TransmitUseAntenna1 || Config.TransmitUseAntenna2) || !(Config.ReceiveUseAntenna1 || Config.ReceiveUseAntenna2)) return "no antenna";
-    if (Config.Bonded && (Config.RxCount > 1 || HW_RADIO_COUNT < 2 || Config.Fhss.Num < 2 || !Config.Fhss2.Offset)) return "bonded";
+    if (Config.Bonded && (Config.RxCount > 1 || HW_RADIO_COUNT < 2)) return "bonded";
+    if (Config.Lanes && (!Config.Bonded || Config.Fhss.Num < 2 || !Config.Fhss2.Offset)) return "lanes";
     // a radio in use is in a band it runs in, set up for the mode
     for (uint8_t a = ANTENNA_1; a <= ANTENNA_2; a++) {
         const tSxGlobalConfig& sx = (a == ANTENNA_1) ? Config.Sx : Config.Sx2;

@@ -70,7 +70,7 @@ class tCliBase
     {
         char* s = line;
         for (; *name; name++, s++) {
-            if (tolower((uint8_t)*s) != *name) return nullptr;
+            if (to_lower(*s) != *name) return nullptr;
             if (*name == ' ') while (s[1] == ' ') s++; // one or several
         }
         if (*s && *s != ' ' && *s != '=') return nullptr;

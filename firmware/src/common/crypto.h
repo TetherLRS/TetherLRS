@@ -53,7 +53,7 @@ Key handling:
 #define CRYPTO_HELLO_LEN      8
 #define CRYPTO_PLAIN_MAC_LEN  8 // of the STARTUP and the HELLO, at the end of their data
 #define CRYPTO_MAC_MAX_LEN    16
-#ifdef STM32F1 // the RAM is short
+#ifdef STM32F103xB // the RAM is short. STM32F1 comes from ST's headers, which crypto.cpp does not see
 #define CRYPTO_AHEAD_BLOCKS   1
 #else
 #define CRYPTO_AHEAD_BLOCKS   4 // of 64 bytes, the first 32 are the MAC's

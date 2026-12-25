@@ -101,6 +101,13 @@ bool history_rec_ok(const tHistoryRec* const r) { return r->what != HISTORY_REC_
 // The flash
 //-------------------------------------------------------
 
+#if defined ESP32 || defined ESP8266
+const bool HISTORY_THERE = true;
+#else // STM32: no flash to spare, and the code and the queue are left out
+const bool HISTORY_THERE = false;
+#endif
+
+
 #if defined ESP32
 
 const esp_partition_t* history_partition;
@@ -144,7 +151,7 @@ bool history_flash_erase(uint16_t sector)
     return ok;
 }
 
-#else // STM32: no flash to spare
+#else
 
 uint16_t history_flash_init(void) { return 0; }
 bool history_flash_read(uint32_t, void* const, uint16_t) { return false; }
@@ -215,13 +222,15 @@ class tLinkHistory
     bool held; // few sectors: the second before waits for this one
     tHistorySecond hold;
 
-    tHistoryRec queue[HISTORY_QUEUE_NUM];
+    tHistoryRec queue[(HISTORY_THERE) ? HISTORY_QUEUE_NUM : 1];
     uint8_t queue_num;
 };
 
 
 void tLinkHistory::Start(void)
 {
+    if (!HISTORY_THERE) return;
+
     memset((void*)this, 0, sizeof(*this));
     num = history_flash_init();
     if (num < 4) num = 0;
@@ -327,7 +336,7 @@ void tLinkHistory::Second(tHistorySecond* const s)
 
 void tLinkHistory::Do(bool may_erase)
 {
-    if (!num) return;
+    if (!HISTORY_THERE || !num) return;
     if (queue_num && (written || up_s >= HISTORY_MIN_S)) write_do(); else ahead_do(may_erase);
 }
 

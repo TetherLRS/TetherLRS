@@ -24,7 +24,7 @@
 #define REGULATORY_CCA_WINDOW_US        200 // EN 300 220-2 asks for >= 160 us
 #define REGULATORY_CCA_TIME_US          (REGULATORY_CCA_RSSI_VALID_US + REGULATORY_CCA_WINDOW_US + 50)
 #define REGULATORY_TOFF_MS              100
-#define REGULATORY_FREQ_NUM             32 // the EU's 9 LoRa, 21 FSK and one narrow channel: Mode = auto goes from one to the other
+#define REGULATORY_FREQ_NUM             ((HW_REGION_EU_868) ? 32 : 1) // the EU's 9 LoRa, 21 FSK and one narrow channel: Mode = auto goes from one to the other
 
 #ifndef SX_LNA_GAIN_DB
 #define SX_LNA_GAIN_DB                  0 // with an external LNA the chip reads the antenna level plus this
@@ -71,7 +71,7 @@ class tRegulatory
             tx[a].toa_us = radio_toa_us(a, len[a]);
             tx[a].listen = listens(a, r);
             tx[a].threshold_dbm = threshold_dbm(a, r);
-            if (r != REGULATORY_RULE_PSA && r != REGULATORY_RULE_DUTY10) continue;
+            if (!HW_REGION_EU_868 || (r != REGULATORY_RULE_PSA && r != REGULATORY_RULE_DUTY10)) continue;
             tx[a].slot = find_slot(khz[a], tnow_ms);
             if (tx[a].slot < 0 || !time_ok(tx[a].slot, r, tx[a].toa_us, tnow_ms)) { blocked_cnt++; allowed = false; } // the other channel's bucket fills too
         }

@@ -17,6 +17,7 @@
 void strbufstrcpy(char* const field, const char* const s, uint16_t len);
 void strstrbufcpy(char* const s, const char* const field, uint16_t len); // s has room for one more
 
+char to_lower(char c); // the C library's has a table of 257 bytes
 bool same_text(const char* a, const char* b);
 bool text_to_number(uint32_t* const n, const char* s);
 

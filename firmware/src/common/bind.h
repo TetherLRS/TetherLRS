@@ -196,7 +196,7 @@ void tBind::ConfigForBind(void)
     Config.RxCount = 1; // one receiver at a time, no link header, no reply slots, no lanes
     Config.RxSlot = 0;
     Config.LinkHeader = false;
-    Config.Bonded = false;
+    Config.Bonded = Config.Lanes = false;
     Config.ReplyNominal = false;
     Config.PowerIdxMax = 0;
     while (Config.PowerIdxMax + 1u < RFPOWER_LIST_NUM && rfpower_list[Config.PowerIdxMax].dbm < POWER_0_DBM) Config.PowerIdxMax++;

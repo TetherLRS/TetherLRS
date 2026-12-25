@@ -62,6 +62,7 @@ class tLinkSender
         for (uint8_t l = 0; l < LINK_LANE_NUM; l++) { arq[l].Init(); kind[l] = FRAME_KIND_DATA; packed[l] = false; tag[l] = 0; len[l] = 0; }
         b_left = false;
         b_answered = false;
+        left_unsure = false;
         rest_len = 0;
         room_max = room_now = FRAME_DATA_MAX;
         not_arrived = 0;
@@ -74,7 +75,7 @@ class tLinkSender
 
     void SetTries(uint8_t tries_max) { arq[0].SetTries(tries_max); arq[LINK_LANE_B].SetTries(tries_max); }
 
-    void Drop(void) { arq[0].Drop(); arq[LINK_LANE_B].Drop(); b_left = false; rest_len = 0; }
+    void Drop(void) { arq[0].Drop(); arq[LINK_LANE_B].Drop(); b_left = left_unsure = false; rest_len = 0; }
 
     // the link is not up yet, the other end took a payload of that number last
     void Skip(uint8_t ack) { arq[0].Skip(ack); arq[LINK_LANE_B].seq = arq[0].seq; }
@@ -113,8 +114,9 @@ class tLinkSender
             }
             return;
         }
-        if (b_left && has_it && !b_answered) { b_left = false; len[LINK_LANE_B] = 0; } // it had arrived before the lanes became one
-        if (b_left && !has_it) on_lanes = false; // nothing waits there to go out after lane A's
+        if (left_unsure && has_it) b_left = false; // it had arrived before the lanes became one
+        if (left_unsure && !has_it) on_lanes = false; // nothing waits there to go out after lane A's
+        left_unsure = false;
         b_answered = true;
         arq[LINK_LANE_B].Answer(has_it);
     }
@@ -123,14 +125,7 @@ class tLinkSender
 
     //-- the lanes
 
-    // what a payload may have from now on; not bonded any more: nobody tells of lane B's last one
-    void SetRoom(uint8_t data_max, bool bonded)
-    {
-        room_max = data_max;
-        if (bonded || LINK_LANE_NUM < 2) return;
-        arq[LINK_LANE_B].Drop();
-        b_left = false;
-    }
+    void SetRoom(uint8_t data_max) { room_max = data_max; } // what a payload may have from now on
 
     // as long as lane A's is not acked lane B's may have to go again, also when it was acked: see tBondReorder::GiveUp()
     void ToSingle(void)
@@ -138,8 +133,9 @@ class tLinkSender
         if (LINK_LANE_NUM < 2) return;
         if (b_left) { arq[LINK_LANE_B].pending = false; return; } // that one waits already, and nothing went beside it
         left_acked = !arq[LINK_LANE_B].pending;
-        if (arq[LINK_LANE_A].pending && left_acked && len[LINK_LANE_B]) { b_left = true; b_answered = false; }
-        if (arq[LINK_LANE_B].pending) b_left = true;
+        b_left = (len[LINK_LANE_B] && (arq[LINK_LANE_A].pending || !left_acked));
+        left_unsure = (b_left && (left_acked || !b_answered));
+        if (b_left && !left_unsure) on_lanes = false;
         left_len = len[LINK_LANE_B];
         arq[LINK_LANE_B].pending = false;
     }
@@ -149,7 +145,9 @@ class tLinkSender
         arq[LINK_LANE_B].Drop();
         arq[LINK_LANE_B].seq = arq[0].seq; // the lanes' payloads pair by their number
         // what is left of lane B goes on lane A, its own answers are of others now. No word of it since: the last one holds
-        if (b_left && !b_answered && left_acked) { b_left = false; len[LINK_LANE_B] = 0; }
+        if (left_unsure && left_acked) b_left = false;
+        if (!b_left) len[LINK_LANE_B] = 0; // it has arrived, the next number is not its own
+        left_unsure = false;
         b_answered = true;
     }
 
@@ -158,7 +156,7 @@ class tLinkSender
     // for a command: it does not wait for a payload of lane B that has no data, as the one beside another command
     bool Free(bool lanes, bool cmd = false) const
     {
-        if (LINK_LANE_NUM > 1 && b_left && !b_answered) return false; // whether lane B's last payload arrived is not known yet
+        if (left_unsure) return false; // whether lane B's last payload arrived is not known yet
         return arq[0].Free() && (!lanes || arq[LINK_LANE_B].Free() || (cmd && !len[LINK_LANE_B]));
     }
 
@@ -256,6 +254,7 @@ class tLinkSender
     uint8_t left_len; // its data
     bool left_acked; // it had arrived, as lane B's answers said
     bool b_answered; // the other end was heard since lane B sent last
+    bool left_unsure; // its next answer tells whether what is left had arrived
     uint8_t room_max; // what the mode has
     uint8_t room_now; // what gets through
     uint8_t not_arrived; // in a row

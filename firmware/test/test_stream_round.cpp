@@ -128,7 +128,7 @@ int main()
         tBytes m = attitude(v), out = rounded(first + m);
         float r = float_at(out, n + 14);
         if (std::isnan(v) || std::isinf(v) || v == 0) ok = ok && !memcmp(&out[n + 14], &b, 4);
-        else ok = ok && !std::isnan(r);
+        else ok = ok && !std::isnan(r) && !std::isinf(r);
         ok = ok && crc_right(tBytes(out.begin() + n, out.end()), 39);
     }
     check(ok, "0, infinity and NaN stay what they are");

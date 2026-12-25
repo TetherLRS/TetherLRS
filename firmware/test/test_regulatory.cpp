@@ -12,6 +12,7 @@
 
 // what regulatory.h takes from the firmware
 #define USE_REGION_EU // as on LR11xx, SX126x and SX128x devices
+const bool HW_REGION_EU_868 = true;
 #define ANTENNA_1 0
 #define ANTENNA_2 1
 

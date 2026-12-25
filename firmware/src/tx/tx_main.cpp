@@ -430,7 +430,7 @@ INITCONTROLLER_END
     if (cycle_guard || link_state == LINK_STATE_TRANSMIT_SEND) return; // the frame has to go at its time
 
     // the frame is on its way or the answer is: the keys of the next ones
-    if (!bind.IsInBind() && crypto.Ahead(fhss.Time_ms(), fhss.Next_ms(), Config.Bonded, Config.RxCount, FRAME_DATA_MAX)) return;
+    if (!bind.IsInBind() && crypto.Ahead(fhss.Time_ms(), fhss.Next_ms(), Config.Lanes, Config.RxCount, FRAME_DATA_MAX)) return;
 
     //-- Do MAVLink & MSP
 

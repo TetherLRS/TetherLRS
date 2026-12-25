@@ -39,6 +39,13 @@ const uint8_t HW_RADIO_COUNT = 1;
 #endif
 
 
+#ifdef USE_SX2
+inline tIfTwoRadios::operator bool() const { return on; }
+#else
+inline tIfTwoRadios::operator bool() const { return false; }
+#endif
+
+
 //-- bands, a bit per SETUP_FREQUENCY_BAND_ENUM
 
 #define BAND_BIT(band)  (1 << SETUP_FREQUENCY_##band)
@@ -64,6 +71,13 @@ const uint8_t HW_RADIO_BANDS = 0 // what its radios run in
 #endif
 ;
 static_assert(HW_RADIO_BANDS != 0, "no frequency band");
+
+// the EU's rules count the time on the air on 868 MHz only, see regulatory.h
+#ifdef USE_REGION_EU
+const bool HW_REGION_EU_868 = (HW_RADIO_BANDS & BAND_BIT(BAND_868_MHZ)) != 0;
+#else
+const bool HW_REGION_EU_868 = false;
+#endif
 
 // two radios can be on two bands at once: each has its own, or its chip runs both
 #ifdef USE_SX2
