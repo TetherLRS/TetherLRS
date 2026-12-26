@@ -67,6 +67,14 @@ bool band_edges(uint8_t band, uint32_t* const min_khz, uint32_t* const max_khz)
 }
 
 
+// how far a plan can go from its centre to both sides
+uint32_t plan_room(uint32_t centre_khz, uint32_t min_khz, uint32_t max_khz)
+{
+    if (centre_khz < min_khz || centre_khz > max_khz) return 0;
+    return MIN(centre_khz - min_khz, max_khz - centre_khz);
+}
+
+
 // what a band loses over a lower one on the same path, free space: 20 log10(f / f_low)
 int8_t band_offset_db(uint8_t band, uint8_t band_low)
 {

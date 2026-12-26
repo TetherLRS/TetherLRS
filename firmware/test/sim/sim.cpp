@@ -2165,7 +2165,11 @@ static void s_custom_band(void) // Region = custom with the plan of another band
     board_tx = board_rx = "-lr";
     world_init(1, 88);
     bind_all({ { "Bind Phrase", "simula" }, { "RF Band", "2.4" }, { "Mode", "Fast" } });
-    static const struct { const char* set; double min_mhz, max_mhz; } to[] = { { "p region = custom;", 2400, 2483.5 }, { "p rf_band = 915 MHz US;", 902, 928 }, { "p rf_band = 868;", 863, 870 }, { "p rf_band = 2.4;", 2400, 2483.5 } };
+    run_ms(1100);
+    type(0, "+++", 1500);
+    check(has(type(0, "customplan = 2482000/4000/0/10;", 500), "err: the plan leaves the band") && has(type(0, "customplan = 2481000/4000/0/10;", 500), "4000 kHz span"), "a plan has to be all inside the band");
+    type(0, "exit;", 300);
+    static const struct { const char* set; double min_mhz, max_mhz; } to[] = { { "p region = custom;", 2479, 2483 }, { "p rf_band = 915 MHz US;", 902, 928 }, { "p rf_band = 868;", 863, 870 }, { "p rf_band = 2.4;", 2400, 2483.5 } };
     for (auto& t : to) {
         run_ms(1100);
         check(has(type(0, "+++", 1500), "OK"), "+++ opens the command line");

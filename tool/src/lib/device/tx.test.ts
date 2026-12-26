@@ -108,6 +108,7 @@ describe('the 2.0 commands on the demo Tx', () => {
     expect(r.ok).toBe(true);
     expect(r.plan).toMatchObject({ centreKHz: 869500, spanKHz: 300, lbt: false, maxDbm: 20, bwKHz: 250 });
     expect(await tx.setCustomPlan({ centreKHz: 1, spanKHz: 300, lbt: false, maxDbm: 20 })).toMatchObject({ ok: false });
+    expect(await tx.setCustomPlan({ centreKHz: 869500, spanKHz: 1100, lbt: false, maxDbm: 20 })).toMatchObject({ ok: false });
     await link.close();
   }, 10000);
 });

@@ -157,9 +157,6 @@ int main(void)
         setup_init();
         if (!options_ok(Setup)) options = false;
         const char* w = link_wrong();
-        if (Setup.Common[0].Region == REGION_CUSTOM) { // the user's own frequencies, in whatever band
-            if (w && !strcmp(w, "a radio which hops in another band")) w = nullptr;
-        }
         if (w && !wrong) { wrong = w; printf("    band %u mode %u region %u scheme %u receivers %u\n", Config.FrequencyBand, Config.Mode, Config.Region, Config.RadioScheme, Config.RxCount); }
         tSetup once = Setup;
         setup_sanitize_config(Config.ConfigId);

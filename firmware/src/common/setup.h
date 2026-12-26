@@ -206,10 +206,13 @@ void setup_sanitize_common(uint8_t config_id)
     SetupMetaData.FrequencyBand_allowed_mask = bands;
 
     uint32_t min_khz, max_khz;
-    if (common->Region == REGION_CUSTOM && band_edges(common->FrequencyBand, &min_khz, &max_khz) &&
-        (common->CustomFreqKHz < min_khz || common->CustomFreqKHz > max_khz)) { // the plan is another band's: all of this one
-        common->CustomFreqKHz = (min_khz + max_khz) / 2;
-        common->CustomSpanKHz = (max_khz - min_khz < UINT16_MAX) ? max_khz - min_khz : UINT16_MAX;
+    if (common->Region == REGION_CUSTOM && band_edges(common->FrequencyBand, &min_khz, &max_khz)) {
+        if (plan_room(common->CustomFreqKHz, min_khz, max_khz) < 25 / 2) { // the plan is another band's: all of this one
+            common->CustomFreqKHz = (min_khz + max_khz) / 2;
+            common->CustomSpanKHz = UINT16_MAX;
+        }
+        uint32_t span_max = 2 * plan_room(common->CustomFreqKHz, min_khz, max_khz);
+        if (common->CustomSpanKHz > span_max) common->CustomSpanKHz = span_max;
     }
 
     //-- mode: instead of one it cannot run the one auto starts from, which both ends pick alike

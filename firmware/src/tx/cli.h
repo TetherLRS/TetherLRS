@@ -494,11 +494,8 @@ void tTxCli::custom_plan(void)
 
     uint32_t fmin, fmax;
     if (!band_edges(c->FrequencyBand, &fmin, &fmax)) { putsn("err: a dual band pair has no custom plan"); return; }
-    if (v[0] < fmin || v[0] > fmax) {
-        say("err: the centre is outside the band, %u to %u kHz\n", fmin, fmax);
-        return;
-    }
-    if (v[1] < 25 || v[1] > fmax - fmin || v[1] > UINT16_MAX) { putsn("err: the span is 25 kHz up to the band's width, 65535 at most"); return; }
+    if (v[1] < 25 || v[1] > UINT16_MAX) { putsn("err: the span is 25 to 65535 kHz"); return; }
+    if (v[1] / 2 > plan_room(v[0], fmin, fmax)) { say("err: the plan leaves the band, %u to %u kHz\n", fmin, fmax); return; }
     if (v[2] > 1) { putsn("err: lbt is 0 or 1"); return; }
     if (v[3] > 33) { putsn("err: the power cap is 0 to 33 dBm"); return; }
 

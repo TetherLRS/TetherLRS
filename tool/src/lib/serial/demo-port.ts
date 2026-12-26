@@ -401,8 +401,8 @@ export class DemoSerialPort {
       const v = line.slice(line.indexOf('=') + 1).split('/').map((x) => x.trim());
       if (v.length !== 4 || v.some((x) => !/^\d+$/.test(x))) return this.putsn('err: customplan = <centre kHz>/<span kHz>/<lbt 0 or 1>/<max dBm>');
       const [centre, span, lbt, dbm] = v.map((x) => parseInt(x, 10));
-      if (centre < 863000 || centre > 870000) return this.putsn('err: the centre is outside the band, 863000 to 870000 kHz');
-      if (span < 25 || span > 7000) return this.putsn("err: the span is 25 kHz up to the band's width");
+      if (span < 25 || span > 65535) return this.putsn('err: the span is 25 to 65535 kHz');
+      if (centre - span / 2 < 863000 || centre + span / 2 > 870000) return this.putsn('err: the plan leaves the band, 863000 to 870000 kHz');
       if (lbt > 1) return this.putsn('err: lbt is 0 or 1');
       if (dbm > 33) return this.putsn('err: the power cap is 0 to 33 dBm');
       this.plan = { centre, span, lbt, dbm };
