@@ -7,8 +7,8 @@ receivers and modules, and mLRS boards. The core is [mLRS](https://github.com/ol
 protocol and MAVLink handling. TetherLRS turns that into a plain data modem, like a SiK radio, and runs it on any
 receiver, which can be the aircraft radio or the ground radio.
 
-**Status: 1.0.** Built for the boards in
-[Hardware](#hardware)). Read the [disclaimer](#disclaimer-and-responsibility) before you transmit.
+**Status: 1.0.3.** Built for the boards in [Hardware](#hardware). Do not transmit with an older version: on many boards it
+sends the wrong power. Read the [disclaimer](#disclaimer-and-responsibility) before you transmit.
 
 ## What it does
 
@@ -101,6 +101,7 @@ TetherLRS can always be replaced, and the radio put back as it was:
 - **Questions**: [Discussions](https://github.com/TetherLRS/TetherLRS/discussions/categories/q-a).
 - **A board tried**, working or not: a [hardware report](https://github.com/TetherLRS/TetherLRS/issues/new?template=hardware-report.yml).
 - **A bug**: a [bug report](https://github.com/TetherLRS/TetherLRS/issues/new?template=bug-report.yml).
+- **A security problem**: in private, see [SECURITY.md](SECURITY.md).
 
 ## Building
 
