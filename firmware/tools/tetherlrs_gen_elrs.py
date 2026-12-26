@@ -143,6 +143,11 @@ def levels(hw, values):
     return out
 
 
+def chip_values(radio, values):
+    # ExpressLRS gives an SX1280's in dBm, -18 to 13, where our driver takes the chip's own 0 to 31
+    return [min(max(v, -18), 13) + 18 for v in values] if radio == 'SX1280' else values
+
+
 def power_block(radio, hw):
     lines = ['//-- POWER', '']
     dac, sub = None, 'power_values'
@@ -163,7 +168,7 @@ def power_block(radio, hw):
         table = sorted(set((d, m) for d, m, _ in hf + lf))
     else:
         if hw.get(sub) is not None:
-            t = distinct(levels(hw, hw[sub]), dac)
+            t = distinct(levels(hw, chip_values(radio, hw[sub])), dac)
         else:  # an SX127x behind a DAC with no radio table: ELRS leaves PA_BOOST at OutputPower 0
             t = distinct([(d, m, 0) for d, m, _ in levels(hw, hw['power_values'])], dac)
         lines += [f'void {RADIO[radio]["calc"]}(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm)', '{']
