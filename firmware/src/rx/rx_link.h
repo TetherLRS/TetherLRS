@@ -777,7 +777,7 @@ bool read_frame(uint8_t antenna)
 
     tFrame* frame = in_frame(antenna);
     uint8_t len = radio_read_frame(antenna, FRAME_AIR(frame), FRAME_LEN_MAX);
-    bool valid = frame_check(frame, len);
+    bool valid = frame_check(frame, len, antenna);
 #ifdef TLRS_TEST_LOSS // bench builds only: so many of 100 frames count as broken
     if (rand() % 100 < TLRS_TEST_LOSS) valid = false;
 #endif

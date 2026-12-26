@@ -175,6 +175,7 @@ bool frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
     }
 
     if (net_on()) frame_net(frame)[0] = 0;
+    if (lane == LINK_LANE_B) frame->body[frame_layout.plain - 1] |= LINK_HDR_LANE_B;
     uint8_t* header = (uint8_t*)&(frame->status);
     uint8_t header_len = FRAME_STATUS_LEN + frame_layout.plain;
     bool ok = true;
@@ -211,15 +212,19 @@ bool frame_whole(tFrame* const frame, uint8_t len)
 }
 
 
-// and of the other end: another receiver's answer has the link's sync word too
-bool frame_check(tFrame* const frame, uint8_t len)
+// and of the other end: another receiver's answer has the link's sync word too. Bonded radios: and of the lane of this antenna,
+// which also hears a strong frame of the other one on the channel beside
+bool frame_check(tFrame* const frame, uint8_t len, uint8_t antenna)
 {
 #ifdef DEVICE_IS_RECEIVER
     if (frame->status.from_rx) return false;
 #else
     if (!frame->status.from_rx) return false;
 #endif
-    return frame_whole(frame, len);
+    if (!frame_whole(frame, len)) return false;
+    if (!Config.Bonded || frame->status.kind == FRAME_KIND_PLAIN) return true;
+    uint8_t link_header = frame_link_header(frame);
+    return (link_header & LINK_HDR_BOND_SINGLE) || !(link_header & LINK_HDR_LANE_B) == (antenna == ANTENNA_1);
 }
 
 

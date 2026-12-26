@@ -230,7 +230,7 @@ static float air_dbm(const tSimFrame* f, int node, int radio, const tSimListen* 
 }
 
 
-// the frame the radio is locked on: the first one it could catch
+// the frame the radio is locked on: the first one it could catch, or one much stronger that began while it was still at the preamble
 static const tSimFrame* air_locked(int node, int radio, int64_t now, const tSimListen* l, bool ended)
 {
     const tSimFrame* first = nullptr;
@@ -239,7 +239,10 @@ static const tSimFrame* air_locked(int node, int radio, int64_t now, const tSimL
         if (f.node == node || f.sf != l->sf || f.sync != l->sync || f.fixed_len != l->fixed_len || f.bw_khz != l->bw_khz || fabs(f.hz - l->hz) > 1.35e3 * f.bw_khz) continue;
         if (l->since > f.t0 + f.preamble / 2) continue;
         if (air_dbm(&f, node, radio, l) < floor_dbm(f.hz, f.bw_khz) + snr_needed(&f) - 4) continue;
-        if (!first || f.t0 < first->t0) first = &f;
+        if (!first) { first = &f; continue; }
+        const tSimFrame* a = (f.t0 < first->t0) ? &f : first;
+        const tSimFrame* b = (a == first) ? &f : first;
+        first = (b->t0 < a->t0 + a->preamble / 2 && air_dbm(b, node, radio, l) > air_dbm(a, node, radio, l) + 6) ? b : a;
     }
     return first;
 }

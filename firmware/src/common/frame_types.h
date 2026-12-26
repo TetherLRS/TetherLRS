@@ -59,6 +59,7 @@ typedef enum {
 #define LINK_HDR_TX_REPEAT      0x08 // Tx, Relay: the first turn is for a receiver that repeats this frame
 #define LINK_HDR_RX_DIRECT      0x40 // Rx, Relay: it heard the Tx itself in this cycle
 #define LINK_HDR_TX_ALL         0x40 // Tx: a command for every receiver; the slot field names the one whose own settings it carries
+#define LINK_HDR_LANE_B         0x04 // bonded radios, a frame each: this one is lane B's
 #define LINK_HDR_BOND_SINGLE    0x80 // bonded radios: this frame went out of both, read it as one lane
 
 
