@@ -175,7 +175,7 @@ bool frame_close(tFrame* const frame, uint8_t lane, uint8_t data_len)
     }
 
     if (net_on()) frame_net(frame)[0] = 0;
-    if (lane == LINK_LANE_B) frame->body[frame_layout.plain - 1] |= LINK_HDR_LANE_B;
+    if (lane != LINK_LANE_A) frame->body[frame_layout.plain - 1] |= LINK_HDR_LANE_B;
     uint8_t* header = (uint8_t*)&(frame->status);
     uint8_t header_len = FRAME_STATUS_LEN + frame_layout.plain;
     bool ok = true;
