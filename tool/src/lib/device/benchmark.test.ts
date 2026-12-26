@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DemoSerialPort } from '../serial/demo-port';
 import { DeviceLink } from './link';
 import { TxSession } from './tx';
-import { FASTEST, Window, WordChecker, runLoopback, words } from './benchmark';
+import { FASTEST, RepeatedPackets, Window, WordChecker, runLoopback, words, type BenchmarkOptions } from './benchmark';
 
 describe('the word stream of the loopback test', () => {
   it('has every 16 bit word once, and goes round', () => {
@@ -22,6 +22,7 @@ describe('the word stream of the loopback test', () => {
 
   it('follows a clean stream, a gap, a byte out of place', () => {
     const c = new WordChecker();
+    c.sent = 125;
     c.feed(words(0, 100));
     expect([c.lost, c.errors, c.expected]).toEqual([0, 0, 100]);
     c.feed(words(110, 10)); // ten words skipped
@@ -35,6 +36,7 @@ describe('the word stream of the loopback test', () => {
     const c = new WordChecker();
     let from = 0;
     for (let i = 1; i <= 500; i++) {
+      c.sent += 20;
       c.feed(new Uint8Array(1 + (i % 3)).fill((i * 37) & 0xff));
       c.feed(words(from, 20));
       from += 20;
@@ -42,6 +44,91 @@ describe('the word stream of the loopback test', () => {
     }
     expect(c.lost).toBe(0);
   });
+});
+
+// what comes back 20 ms after it went, as the test's own link gives it back
+const loopback = async (opts: BenchmarkOptions, back: (b: Uint8Array, at: number, give: (b: Uint8Array) => void) => void) => {
+  let listener: (b: Uint8Array) => void = () => {};
+  let at = 0;
+  const link = {
+    take: () => new Uint8Array(),
+    onBytes: (f: (b: Uint8Array) => void) => ((listener = f), () => (listener = () => {})),
+    writeBytes: async (b: Uint8Array) => {
+      const from = at;
+      at += b.length;
+      setTimeout(() => back(b, from, (b) => listener(b)), 20);
+    },
+  };
+  const tx = { exitCommandMode: async () => {}, enterCommandMode: async () => {} };
+  const r = await runLoopback(link as unknown as DeviceLink, tx as unknown as TxSession, opts, () => {});
+  expect(r.received + r.lost).toBe(r.sent);
+  return r;
+};
+
+describe('a serial adapter that gives a packet again', () => {
+  it('is told by the same 62 bytes three times in a row', () => {
+    const r = new RepeatedPackets();
+    r.feed(words(0, 20000));
+    const packet = words(20000, 31);
+    r.feed(packet);
+    r.feed(packet); // twice may be anything
+    r.feed(words(20031, 500));
+    expect(r.seen).toBe(false);
+    for (let i = 0; i < 3; i++) r.feed(packet);
+    expect(r.seen).toBe(true);
+  });
+
+  it('does not count as data that came back, nor as speed', async () => {
+    const r = await loopback({ seconds: 1, rateBps: 8000 }, (b, at, give) => {
+      if (at < 6000 && at + b.length >= 6000) {
+        for (let i = 0; i < 58; i++) give(b.slice(0, 62));
+        give(b.slice(124)); // the second packet came meanwhile
+      } else give(b);
+    });
+    expect([r.repeats, r.lost, r.errors]).toEqual([true, 62, 57 * 62]);
+    expect(r.receivedBps).toBeLessThanOrEqual(r.sentBps);
+  }, 10000);
+
+  it('may take its time over it: the test goes on after, as fast as before', async () => {
+    let received = 0;
+    const r = await loopback({ seconds: 5, rateBps: FASTEST }, (b, at, give) => {
+      if (at >= 20000 && at < 22000) return; // all that was on its way
+      if (at >= 22000) received += b.length;
+      give(b);
+    });
+    expect(received).toBeGreaterThan(20000);
+    expect(r.lost).toBeGreaterThan(0);
+    expect(r.lost).toBeLessThanOrEqual(2000 + 1600);
+  }, 15000);
+});
+
+describe('the loopback test on a bad link', () => {
+  it('ends in time when the last of it is lost and something else keeps coming', async () => {
+    let more: ReturnType<typeof setInterval> | undefined;
+    const start = performance.now();
+    const r = await loopback({ seconds: 1, rateBps: 4000 }, (b, at, give) => {
+      if (at < 3000) give(b);
+      else more ??= setInterval(() => give(new Uint8Array([0x55, 0x55, 0x55])), 50);
+    });
+    clearInterval(more);
+    expect(performance.now() - start).toBeLessThan(4000);
+    expect(r.received).toBeLessThan(3500);
+  }, 15000);
+
+  it('goes on after a gap of any length', async () => {
+    const r = await loopback({ seconds: 3, rateBps: 8000 }, (b, at, give) => {
+      if (at < 2000 || at >= 14000) give(b);
+    });
+    expect(r.received).toBeGreaterThan(10000);
+    expect(r.errors).toBe(0);
+  }, 15000);
+
+  it('takes nothing else for its own data', async () => {
+    let noise = 1;
+    const r = await loopback({ seconds: 1, rateBps: 8000 }, (b, _, give) => give(b.map(() => (noise = Math.imul(noise, 0x41c64e6d) + 12345) >>> 16)));
+    expect(r.received).toBe(0);
+    expect(r.errors).toBeGreaterThan(7000);
+  }, 10000);
 });
 
 describe('as fast as it goes', () => {

@@ -4,7 +4,7 @@
   import Hint from './Hint.svelte';
   import Icon from './Icon.svelte';
 
-  // the loopback test on the Link page: the receiver sends back up what came down, the tool counts
+  // the loopback test on the Test page: the receiver sends back up what came down, the tool counts
   let seconds = $state(10);
   let rate = $state(FASTEST);
 
@@ -16,20 +16,22 @@
   const others = $derived(app.receivers.filter((r) => r.connected && !r.selected).length > 0);
   const tested = $derived(app.receivers.find((r) => r.selected)?.title);
 
-  const back = $derived(p?.sent ? Math.min(100, (p.received / p.sent) * 100) : 0);
+  const back = $derived(p?.sent ? (p.received / p.sent) * 100 : 0);
+  const all = $derived(!p?.lost && back > 99.9);
   const missing = $derived([p?.lost ? `${p.lost} B lost` : '', p?.errors ? `${p.errors} B out of place` : ''].filter(Boolean).join(', '));
   const bps = $derived(b.result?.receivedBps ?? p?.nowBps ?? (p && p.elapsedMs > 500 ? Math.round((p.received / Math.min(p.elapsedMs, seconds * 1000)) * 1000) : undefined)); // the wait for the tail is not feeding time
   const verdict = $derived.by(() => {
     if (!b.result) return undefined;
     if (!b.result.received) return { kind: 'err', icon: 'warning', text: 'Nothing came back: is the receiver still connected?' };
-    if (!missing && back > 99.9) return { kind: 'ok', icon: 'check', text: b.portFull ? 'Everything came back, in order, and the serial port was full: the link may carry more, with a faster Tx Ser Baudrate' : 'Everything came back, in order' };
+    if (b.result.repeats) return { kind: 'warn', icon: 'warning', text: 'The USB serial adapter got stuck, not the link: unplug it, plug it in and run the test again' };
+    if (all) return { kind: 'ok', icon: 'check', text: `Everything came back, ${b.result.errors ? 'with other data in between' : 'in order'}${b.portFull ? ', and the serial port was full: the link may carry more, with a faster Tx Ser Baudrate' : ''}` };
     return { kind: 'warn', icon: 'warning', text: 'Some of it did not come back: try a lower rate, or a faster speed of the link' };
   });
 </script>
 
 <section class="card bench">
   <header>
-    <h2>Loopback test<Hint text="How much the link carries: the tool sends test data, the receiver sends it back up instead of out of its serial port, and the tool counts what comes back, what is missing and how long the round trip takes. The test data cannot be compressed: of telemetry about 3 times as much gets through." /></h2>
+    <h2>Loopback test<Hint text="The tool sends test data, and the receiver sends it back up instead of out of its serial port. The test data cannot be compressed: of telemetry about 3 times as much gets through." /></h2>
     <div class="actions">
       {#if b.running}
         <span class="caption">{pct < 100 ? (rate === FASTEST ? 'Sending as fast as it goes' : `Sending ${rate} B/s`) : 'Waiting for the last of it'}</span>
@@ -46,6 +48,7 @@
       {/if}
     </div>
   </header>
+  <p class="caption">How much the link carries: what comes back, what is missing, how fast and in how long.</p>
 
   {#if others}
     <p class="caption">The other receivers put the test data out of their serial ports meanwhile, and what they send counts as out of place: best with only this one powered.</p>
@@ -63,7 +66,7 @@
     <div class="figures">
       <div>
         <span class="caption">Came back</span>
-        <span class="figure">{back > 99.9 ? 100 : back.toFixed(1)}<small>%</small></span>
+        <span class="figure">{all ? 100 : (Math.floor(back * 10) / 10).toFixed(1)}<small>%</small></span>
         <span class="caption">{p.received} of {p.sent} B{missing ? `, ${missing}` : ''}</span>
       </div>
       <div>

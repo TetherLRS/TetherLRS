@@ -12,9 +12,10 @@ export interface BenchmarkOptions {
 export interface BenchmarkProgress {
   elapsedMs: number;
   sent: number;
-  received: number;
-  lost: number; // bytes the stream skipped, counted from the gaps in the sequence
+  received: number; // of the stream: not what is out of sequence
+  lost: number; // bytes the stream skipped, counted from the gaps in the sequence, and at the end what never came
   errors: number; // bytes out of sequence
+  repeats: boolean; // the serial adapter gave the same USB packet again and again
   rttMs?: number; // the first byte, out and back
   nowBps?: number; // with FASTEST: what comes back just now
 }
@@ -54,7 +55,8 @@ export function words(from: number, count: number): Uint8Array {
 // follows the words coming back: ok, a gap (lost), or a byte out of place (error, then one byte on to realign). Two
 // words in a row make a gap: one alone may look like it by chance
 export class WordChecker {
-  expected = 0;
+  sent = 0; // words: what comes back is one of them
+  expected = 0; // words: all before it came back or were lost
   lost = 0;
   errors = 0;
   private pending: number[] = [];
@@ -64,19 +66,36 @@ export class WordChecker {
     while (this.pending.length >= 2) {
       const w = counted[this.pending[0] | (this.pending[1] << 8)];
       const ahead = (w - this.expected) & 0xffff;
-      if (ahead === 0) {
-        this.expected = (this.expected + 1) & 0xffff;
-        this.pending.splice(0, 2);
-      } else if (ahead < 2048 && this.pending.length < 4) {
-        return; // the next one tells
-      } else if (ahead < 2048 && counted[this.pending[2] | (this.pending[3] << 8)] === ((w + 1) & 0xffff)) {
+      const onItsWay = ahead < this.sent - this.expected;
+      if (onItsWay && ahead && this.pending.length < 4) return; // the next one tells
+      if (onItsWay && (!ahead || counted[this.pending[2] | (this.pending[3] << 8)] === ((w + 1) & 0xffff))) {
         this.lost += ahead * 2;
-        this.expected = (w + 1) & 0xffff;
+        this.expected += ahead + 1;
         this.pending.splice(0, 2);
       } else {
         this.errors++;
         this.pending.shift();
       }
+    }
+  }
+}
+
+// An FTDI serial adapter that hangs for a moment gives one USB packet, 62 bytes of data, again and again, and loses what
+// came meanwhile. The stream never repeats itself: the same one three times in a row is that, not the link
+const PACKET = 62;
+
+export class RepeatedPackets {
+  seen = false;
+  private last = new Uint8Array(PACKET);
+  private at = 0;
+  private same = 0; // bytes in a row that are what came one packet before
+
+  feed(bytes: Uint8Array): void {
+    for (const b of bytes) {
+      this.same = b === this.last[this.at] ? this.same + 1 : 0;
+      this.last[this.at] = b;
+      this.at = (this.at + 1) % PACKET;
+      if (this.same === 2 * PACKET) this.seen = true;
     }
   }
 }
@@ -116,44 +135,53 @@ export async function runLoopback(
   stop: () => boolean = () => false,
 ): Promise<BenchmarkResult> {
   const checker = new WordChecker();
+  const repeated = new RepeatedPackets();
   const fastest = opts.rateBps === FASTEST;
   const window = new Window();
   let settled = { ms: 0, received: 0 };
-  let received = 0;
-  let lastMs = 0; // when the last byte came
   let rttMs: number | undefined;
   let firstSentAt = 0;
   await tx.exitCommandMode(); // its answer is not part of the count
   link.take();
   const stopListen = link.onBytes((b) => {
     if (rttMs === undefined && firstSentAt) rttMs = performance.now() - firstSentAt;
-    received += b.length;
-    lastMs = performance.now();
+    const { expected } = checker;
     checker.feed(b);
+    if (checker.expected > expected) {
+      movedMs = performance.now();
+      gaveUp = 0;
+    }
+    repeated.feed(b);
   });
+  const sent = () => 2 * checker.sent;
+  const received = () => 2 * checker.expected - checker.lost;
   const start = performance.now();
-  let sent = 0;
-  let next = 0;
+  let movedMs = start; // when the last of the stream came
+  let gaveUp = 0; // bytes on their way that will not come any more
   let feedEnd = start;
   let fedBps = 0;
   let shownMs = -Infinity;
   const progress = (): BenchmarkProgress => ({
-    elapsedMs: performance.now() - start, sent, received, lost: checker.lost, errors: checker.errors, rttMs,
+    elapsedMs: performance.now() - start, sent: sent(), received: received(), lost: checker.lost, errors: checker.errors, repeats: repeated.seen, rttMs,
     nowBps: fastest && window.bps ? Math.round(window.bps) : undefined,
   });
-  const waiting = () => sent - received - checker.lost;
+  const waiting = () => 2 * (checker.sent - checker.expected);
   try {
     while (performance.now() - start < opts.seconds * 1000 && !stop()) {
       const ms = performance.now() - start;
-      if (fastest) window.update(ms, received, checker.lost);
-      if (fastest && !settled.ms && ms >= SETTLE_MS) settled = { ms, received };
-      const due = fastest ? window.size - waiting() : Math.floor((ms / 1000) * opts.rateBps) - sent; // what is owed by now
+      if (fastest) window.update(ms, received(), checker.lost);
+      if (fastest && !settled.ms && ms >= SETTLE_MS) settled = { ms, received: received() };
+      if (performance.now() - movedMs > 1000) {
+        movedMs = performance.now();
+        gaveUp = waiting(); // or nothing more would be sent
+      }
+      const due = fastest ? window.size + gaveUp - waiting() : Math.floor((ms / 1000) * opts.rateBps) - sent(); // what is owed by now
       const count = Math.min(Math.max(0, Math.floor(due / 2)), 512);
       if (count) {
         if (!firstSentAt) firstSentAt = performance.now();
-        await link.writeBytes(words(next, count));
-        next = (next + count) & 0xffff;
-        sent += count * 2;
+        const from = checker.sent;
+        checker.sent += count; // before it goes: it may be back at once
+        await link.writeBytes(words(from, count));
       }
       if (ms - shownMs >= 50) {
         shownMs = ms;
@@ -163,8 +191,8 @@ export async function runLoopback(
     }
     // the tail comes back within a second or two, or as long as it takes; the CLI's escape wants a quiet second anyway
     feedEnd = performance.now();
-    fedBps = ((received - settled.received) * 1000) / Math.max(1, feedEnd - start - settled.ms);
-    while (performance.now() - feedEnd < 2000 || (waiting() > 0 && performance.now() - lastMs < 1000)) {
+    fedBps = ((received() - settled.received) * 1000) / Math.max(1, feedEnd - start - settled.ms);
+    while (performance.now() - feedEnd < 2000 || (waiting() > 0 && performance.now() - movedMs < 1000)) {
       await sleep(100);
       onProgress(progress());
     }
@@ -173,6 +201,7 @@ export async function runLoopback(
     await tx.enterCommandMode();
   }
   const p = progress();
+  p.lost = p.sent - p.received;
   const seconds = Math.max(0.001, (feedEnd - start) / 1000); // the feeding time: not the tail, not the way back into the CLI
-  return { ...p, sentBps: Math.round(sent / seconds), receivedBps: Math.round(fastest ? fedBps : received / seconds) };
+  return { ...p, sentBps: Math.round(p.sent / seconds), receivedBps: Math.round(fastest ? fedBps : p.received / seconds) };
 }
