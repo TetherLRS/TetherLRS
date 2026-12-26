@@ -238,7 +238,7 @@ class tRxNet
             radios_forget_events();
             radio_send_loaded(antenna);
             state = NET_SENDING;
-            sent = 0;
+            sent = radios_stuck(); // nobody waits for that one's
             repeated++;
         }
         f->len = 0; // once
