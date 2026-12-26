@@ -373,7 +373,8 @@ void tBind::frame_taken(void)
     tCommonSetup* const common = &Setup.Common[Config.ConfigId];
     unanswered = 0;
     if (HW_PRIVACY && peer.key_kind == BIND_KEY_PUBLIC) key.Peer(peer.key, true);
-    common->PeerRadioCount = peer.radio_count;
+    // one receiver with two radios among them listens on two channels: then this end sends on both
+    if (!others || peer.radio_count > common->PeerRadioCount) common->PeerRadioCount = peer.radio_count;
     common->PeerRadioBands = peer.radio_bands;
     if (!others) take_band(common, peer.radio_bands);
     take_modes(peer.modes);

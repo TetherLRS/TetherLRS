@@ -64,7 +64,7 @@ const META: Record<string, ParamMeta> = {
   'Rx Snd RadioStat': { label: 'RADIO_STATUS to the autopilot', help: 'What the autopilot slows its telemetry by when the link is full, in the MAVLink modes. Auto uses the way of the autopilot it hears: PX4 has its own, every other gets ArduPilot\'s. Off sends none.' },
   'Radio Scheme': {
     label: 'Radio scheme', experimental: true,
-    help: 'With two radios on both ends: dual bonded runs two lanes for twice the data and falls back to one frame on both radios while a channel is poor; dual redundant always sends every frame on two channels; single keeps the second radio for receiving only. Auto is bonded when the pair can. In the EU on 868 MHz one radio sends whatever the scheme: the on-time limits there are used up by one.',
+    help: 'With two radios on both ends: dual bonded runs two lanes for twice the data and falls back to one frame on both radios while a channel is poor; dual redundant always sends every frame on two channels; single keeps the second radio for receiving only. Auto is bonded when the pair can, with one receiver, and redundant with several. In the EU on 868 MHz one radio sends whatever the scheme: the on-time limits there are used up by one.',
   },
   'Rx Count': {
     label: 'Receivers', experimental: true,
