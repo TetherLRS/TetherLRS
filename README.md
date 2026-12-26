@@ -8,7 +8,7 @@ radio, and any receiver board can be either end of it. It began as [mLRS](https:
 libraries for the radio chips and much of its MAVLink handling; since 2.0 the link is its own
 ([how it works](firmware/HOW_IT_WORKS.md)).
 
-**Status: 2.0 is a release candidate**, on the `dev` branch; 1.0 is the stable version. Built for the boards in
+**Status: 2.0 is a release candidate**, on the `dev` branch; 1.0.3 is the stable version. Built for the boards in
 [Hardware](#hardware). Read the [disclaimer](#disclaimer-and-responsibility) before you transmit.
 
 ## What it does
@@ -139,6 +139,7 @@ TetherLRS can always be replaced, and the radio put back as it was:
 - **Questions**: [Discussions](https://github.com/TetherLRS/TetherLRS/discussions/categories/q-a).
 - **A board tried**, working or not: a [hardware report](https://github.com/TetherLRS/TetherLRS/issues/new?template=hardware-report.yml).
 - **A bug**: a [bug report](https://github.com/TetherLRS/TetherLRS/issues/new?template=bug-report.yml).
+- **A security problem**: in private, see [SECURITY.md](SECURITY.md).
 
 ## Building
 
