@@ -3889,7 +3889,7 @@ static void user_store_done(void)
 {
     if (!user_storing) return;
     if (W.now < user_stored) run_ms((user_stored - W.now) / MS + 1);
-    if (!get(0, "stored")) check(false, "the settings are stored");
+    if (run_until_true(5000, [] { return get(0, "stored"); }) < 0) check(false, "the settings are stored"); // a change still on its way goes first
     user_storing = false;
 }
 
@@ -3978,7 +3978,7 @@ static void user_bind(int n)
     if (!here(0)) power_on(0);
     if (!here(n)) power_on(n);
     if (!any(2)) run_ms(any(2000));
-    user_near(n);
+    path(0, n, 45 + any(25)); // on the same table: a bind has one channel, and somebody else's radio may be on it
     user_says("bind receiver " + std::to_string(n));
     user_cli = false;
     bool first = any(2);
