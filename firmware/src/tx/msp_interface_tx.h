@@ -83,6 +83,7 @@ void tTxMsp::take(void)
 
 void tTxMsp::Do(void)
 {
+    if (Setup.Rx.Test == RX_TEST_LOOPBACK) flush(); // as with MAVLink
     if (!SERIAL_LINK_MODE_IS_MSP(link_mode_now())) return;
 
     take();

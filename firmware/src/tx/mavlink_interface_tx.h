@@ -206,6 +206,7 @@ void tTxMavlink::Do(void)
 #endif
     }
 
+    if (Setup.Rx.Test == RX_TEST_LOOPBACK) flush(); // after the test it would be as old as that is long
     if (!SERIAL_LINK_MODE_IS_MAVLINK(link_mode_now())) return;
 
     take();
