@@ -38,7 +38,7 @@ jobs:
         run: |
           npm ci
           npx vitest run
-          npx svelte-check --threshold error
+          npm run check -- --threshold error
 
   # with Arm's toolchain, ST's drivers and the DroneCAN library
   stm32:

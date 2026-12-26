@@ -30,7 +30,7 @@ const manifest: Manifest = {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function serve(files: Record<string, Uint8Array | string>) {
+function serve(files: Record<string, Uint8Array<ArrayBuffer> | string>) {
   vi.stubGlobal('fetch', async (url: URL) => {
     const name = String(url).split('/').pop()!;
     const body = files[name];
