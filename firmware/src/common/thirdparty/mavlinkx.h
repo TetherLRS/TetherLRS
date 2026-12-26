@@ -16,7 +16,6 @@
 #define MAVLINKX_H
 
 
-#define MAVLINKX_CRC8_LOOKUP_TABLE
 #define MAVLINKX_COMPRESSION // compression with O3 costs ca 8 kB flash
 #define MAVLINKX_O3
 #define MAVLINKX_CHECKRANGE // enables CHECKRANGE, CHECKRANGEBUF, but only if also DEBUG_ENABLED
@@ -214,79 +213,11 @@ FASTMAVLINK_FUNCTION_DECORATOR void fmavX_init(void)
 // we prefer to follow common practice and init with 0xFF.
 //
 // check "123456789" -> 0xFB
-//
-// interestingly, using the lookup table requires not more flash since the code becomes that much smaller!
-// => use it always
 
 
 #define MAVLINKX_CRC8_INIT  0xFF
 #define MAVLINKX_CRC8_POLY  0x07
 
-
-#ifdef MAVLINKX_CRC8_LOOKUP_TABLE
-
-#ifdef __GNUC__
-  #pragma GCC push_options
-  #pragma GCC optimize ("O3")
-#endif
-
-// generated from https://crccalc.com/, for CRC-8
-const uint8_t fmavx_crc8_table[256] = {
-    0x00 , 0x07 , 0x0e , 0x09 , 0x1c , 0x1b , 0x12 , 0x15,
-    0x38 , 0x3f , 0x36 , 0x31 , 0x24 , 0x23 , 0x2a , 0x2d,
-    0x70 , 0x77 , 0x7e , 0x79 , 0x6c , 0x6b , 0x62 , 0x65,
-    0x48 , 0x4f , 0x46 , 0x41 , 0x54 , 0x53 , 0x5a , 0x5d,
-    0xe0 , 0xe7 , 0xee , 0xe9 , 0xfc , 0xfb , 0xf2 , 0xf5,
-    0xd8 , 0xdf , 0xd6 , 0xd1 , 0xc4 , 0xc3 , 0xca , 0xcd,
-    0x90 , 0x97 , 0x9e , 0x99 , 0x8c , 0x8b , 0x82 , 0x85,
-    0xa8 , 0xaf , 0xa6 , 0xa1 , 0xb4 , 0xb3 , 0xba , 0xbd,
-    0xc7 , 0xc0 , 0xc9 , 0xce , 0xdb , 0xdc , 0xd5 , 0xd2,
-    0xff , 0xf8 , 0xf1 , 0xf6 , 0xe3 , 0xe4 , 0xed , 0xea,
-    0xb7 , 0xb0 , 0xb9 , 0xbe , 0xab , 0xac , 0xa5 , 0xa2,
-    0x8f , 0x88 , 0x81 , 0x86 , 0x93 , 0x94 , 0x9d , 0x9a,
-    0x27 , 0x20 , 0x29 , 0x2e , 0x3b , 0x3c , 0x35 , 0x32,
-    0x1f , 0x18 , 0x11 , 0x16 , 0x03 , 0x04 , 0x0d , 0x0a,
-    0x57 , 0x50 , 0x59 , 0x5e , 0x4b , 0x4c , 0x45 , 0x42,
-    0x6f , 0x68 , 0x61 , 0x66 , 0x73 , 0x74 , 0x7d , 0x7a,
-    0x89 , 0x8e , 0x87 , 0x80 , 0x95 , 0x92 , 0x9b , 0x9c,
-    0xb1 , 0xb6 , 0xbf , 0xb8 , 0xad , 0xaa , 0xa3 , 0xa4,
-    0xf9 , 0xfe , 0xf7 , 0xf0 , 0xe5 , 0xe2 , 0xeb , 0xec,
-    0xc1 , 0xc6 , 0xcf , 0xc8 , 0xdd , 0xda , 0xd3 , 0xd4,
-    0x69 , 0x6e , 0x67 , 0x60 , 0x75 , 0x72 , 0x7b , 0x7c,
-    0x51 , 0x56 , 0x5f , 0x58 , 0x4d , 0x4a , 0x43 , 0x44,
-    0x19 , 0x1e , 0x17 , 0x10 , 0x05 , 0x02 , 0x0b , 0x0c,
-    0x21 , 0x26 , 0x2f , 0x28 , 0x3d , 0x3a , 0x33 , 0x34,
-    0x4e , 0x49 , 0x40 , 0x47 , 0x52 , 0x55 , 0x5c , 0x5b,
-    0x76 , 0x71 , 0x78 , 0x7f , 0x6a , 0x6d , 0x64 , 0x63,
-    0x3e , 0x39 , 0x30 , 0x37 , 0x22 , 0x25 , 0x2c , 0x2b,
-    0x06 , 0x01 , 0x08 , 0x0f , 0x1a , 0x1d , 0x14 , 0x13,
-    0xae , 0xa9 , 0xa0 , 0xa7 , 0xb2 , 0xb5 , 0xbc , 0xbb,
-    0x96 , 0x91 , 0x98 , 0x9f , 0x8a , 0x8d , 0x84 , 0x83,
-    0xde , 0xd9 , 0xd0 , 0xd7 , 0xc2 , 0xc5 , 0xcc , 0xcb,
-    0xe6 , 0xe1 , 0xe8 , 0xef , 0xfa , 0xfd , 0xf4 , 0xf3
-};
-
-
-FASTMAVLINK_FUNCTION_DECORATOR void fmavX_crc8_accumulate(uint8_t* const crc, uint8_t data)
-{
-    *crc = fmavx_crc8_table[*crc ^ data];
-}
-
-
-FASTMAVLINK_FUNCTION_DECORATOR uint8_t fmavX_crc8_calculate(const uint8_t* buf, uint16_t len)
-{
-    uint8_t crc = MAVLINKX_CRC8_INIT;
-    while (len--) {
-        crc = fmavx_crc8_table[crc ^ *buf++];
-    }
-    return crc;
-}
-
-#ifdef __GNUC__
-  #pragma GCC pop_options
-#endif
-
-#else
 
 FASTMAVLINK_FUNCTION_DECORATOR void fmavX_crc8_accumulate(uint8_t* const crc, uint8_t data)
 {
@@ -301,7 +232,8 @@ uint8_t tmp1, tmp2;
 }
 
 
-FASTMAVLINK_FUNCTION_DECORATOR uint8_t fmavX_crc8_calculate(const uint8_t* buf, uint16_t len)
+// TetherLRS: once, and without a table of 256 bytes: the header is all it is for
+__attribute__((noinline)) FASTMAVLINK_FUNCTION_DECORATOR uint8_t fmavX_crc8_calculate(const uint8_t* buf, uint16_t len)
 {
     uint8_t crc = MAVLINKX_CRC8_INIT;
     while (len--) {
@@ -309,8 +241,6 @@ FASTMAVLINK_FUNCTION_DECORATOR uint8_t fmavX_crc8_calculate(const uint8_t* buf, 
     }
     return crc;
 }
-
-#endif
 
 
 FASTMAVLINK_FUNCTION_DECORATOR void fmavX_crc8_init(uint8_t* crc)
@@ -475,7 +405,7 @@ CHECKRANGEBUF(pos);
 // parse the fmavX stream into regular fmav frame_buf
 // returns NONE, HAS_HEADER, or OK
 
-FASTMAVLINK_FUNCTION_DECORATOR void _fmavX_parse_headerX_to_frame_buf(uint8_t* const buf, fmav_status_t* const status, uint8_t c)
+__attribute__((noinline)) FASTMAVLINK_FUNCTION_DECORATOR void _fmavX_parse_headerX_to_frame_buf(uint8_t* const buf, fmav_status_t* const status, uint8_t c)
 {
 CHECKRANGE(fmavx_status.pos,MAVLINKX_HEADER_LEN_MAX + 2);
     fmavx_status.header[fmavx_status.pos++] = c; // memorize
@@ -900,31 +830,18 @@ void _fmavX_encode_flush_bits(uint8_t* payload_out, uint16_t* len_out)
 void _fmavX_encode_rle(uint8_t* const payload_out, uint16_t* const len_out, uint8_t c, uint8_t RLE_cnt)
 {
 uint16_t code;
+uint8_t bits;
 
     if (c == 0x00) {
-        if (RLE_cnt <= 4) { // 3 * x <= 13 => x <= 4
-            for (uint16_t i = 0; i < RLE_cnt; i++) {
-                code = (uint16_t)0b000; // 3 bit code = 3 bits length
-                _fmavX_encode_put_bits(payload_out, len_out, code, 3);
-            }
-        } else {
-            code = (uint16_t)0b00110 << 8; // 5 bit code + 8 bits = 13 bits length
-            code += RLE_cnt;
-            _fmavX_encode_put_bits(payload_out, len_out, code, 13);
-        }
-    } else
-    if (c == 0xFF) {
-        if (RLE_cnt <= 3) { // 4 * x <= 13 -> x <= 3
-            for (uint16_t i = 0; i < RLE_cnt; i++) {
-                code = (uint16_t)0b0010; // 4 bit code = 4 bits length
-                _fmavX_encode_put_bits(payload_out, len_out, code, 4);
-            }
-        } else {
-            code = (uint16_t)0b00111 << 8; // 5 bit code + 8 bits = 13 bits length
-            code += RLE_cnt;
-            _fmavX_encode_put_bits(payload_out, len_out, code, 13);
-        }
+        code = 0; // each 000, 3 bits: up to 4 of them are shorter
+        bits = 3 * RLE_cnt;
+        if (RLE_cnt > 4) { code = ((uint16_t)0b00110 << 8) + RLE_cnt; bits = 13; } // 5 bit code + 8 bits
+    } else { // 0xFF
+        bits = 4 * RLE_cnt; // each 0010, 4 bits: up to 3 of them are shorter
+        code = 0b001000100010 >> ((12 - bits) & 0x0F);
+        if (RLE_cnt > 3) { code = ((uint16_t)0b00111 << 8) + RLE_cnt; bits = 13; } // 5 bit code + 8 bits
     }
+    _fmavX_encode_put_bits(payload_out, len_out, code, bits);
 }
 
 
@@ -935,6 +852,7 @@ uint8_t is_in_RLE;
 uint8_t RLE_char;
 uint16_t RLE_cnt;
 
+    code = 0;
     *len_out = 0;
     payload_out[0] = 0xFF; // we use 1's as stop marker in last byte, so it's easier to fill with 0xFF
 
@@ -963,6 +881,7 @@ CHECKRANGE(*len_out,256);
 
         // handle c
         if (!is_in_RLE) {
+            uint8_t bits = 8;
             if (c == 0x00 || c == 0xFF) {
                 is_in_RLE = 1;
                 RLE_char = c;
@@ -971,18 +890,17 @@ CHECKRANGE(*len_out,256);
             if (c >= 1 && c <= 64) {
                 code = (uint16_t)0b10 << 6; // 10: 2 bit code + 6 bits = 8 bits length
                 code += (c - 1); // 0 .. 63
-                _fmavX_encode_put_bits(payload_out, len_out, code, 8);
             } else
             if (c >= 191 && c <= 254) {
                 code = (uint16_t)0b11 << 6; // 11: 2 bit code + 6 bits = 8 bits length
                 code += (c - 191); // 0 .. 63
-                _fmavX_encode_put_bits(payload_out, len_out, code, 8);
             } else {
                 // 65 .. 190
                 code = (uint16_t)0b01 << 7; // 01: 2 bit code + 7 bits = 9 bits length
                 code += (c - 65); // 0 .. 125
-                _fmavX_encode_put_bits(payload_out, len_out, code, 9);
+                bits = 9;
             }
+            if (!is_in_RLE) _fmavX_encode_put_bits(payload_out, len_out, code, bits);
         }
 
         // compression doesn't reduce payload len
@@ -1139,17 +1057,11 @@ CHECKRANGE(*len_out,256);
                 payload_out[(*len_out)++] = 0xFF;
                 break;
             case MAVLINKX_CODE_0_RLE:
-                if (!_fmavX_decode_get_bits(&c, len, 8)) return; // end
-CHECKRANGE(*len_out+c,256);
-                if (*len_out + c > UINT8_MAX) return;
-                memset(&payload_out[*len_out], 0, c);
-                *len_out += c;
-                break;
             case MAVLINKX_CODE_255_RLE:
                 if (!_fmavX_decode_get_bits(&c, len, 8)) return; // end
 CHECKRANGE(*len_out+c,256);
                 if (*len_out + c > UINT8_MAX) return;
-                memset(&payload_out[*len_out], 0xFF, c);
+                memset(&payload_out[*len_out], (code == MAVLINKX_CODE_0_RLE) ? 0 : 0xFF, c);
                 *len_out += c;
                 break;
             case MAVLINKX_CODE_1_64:

@@ -239,19 +239,14 @@ u64 crypto_chacha20_djb(u8 *cipher_text, const u8 *plain_text,
 	size_t nb_blocks = text_size >> 6;
 	FOR (i, 0, nb_blocks) {
 		chacha20_rounds(pool, input);
-		if (plain_text != NULL) {
-			FOR (j, 0, 16) {
-				u32 p = pool[j] + input[j];
-				store32_le(cipher_text, p ^ load32_le(plain_text));
-				cipher_text += 4;
-				plain_text  += 4;
+		FOR (j, 0, 16) {
+			u32 p = pool[j] + input[j];
+			if (plain_text != NULL) {
+				p ^= load32_le(plain_text);
+				plain_text += 4;
 			}
-		} else {
-			FOR (j, 0, 16) {
-				u32 p = pool[j] + input[j];
-				store32_le(cipher_text, p);
-				cipher_text += 4;
-			}
+			store32_le(cipher_text, p);
+			cipher_text += 4;
 		}
 		input[12]++;
 		if (input[12] == 0) {
@@ -262,16 +257,13 @@ u64 crypto_chacha20_djb(u8 *cipher_text, const u8 *plain_text,
 
 	// Last (incomplete) block
 	if (text_size > 0) {
-		if (plain_text == NULL) {
-			plain_text = zero;
-		}
 		chacha20_rounds(pool, input);
 		u8 tmp[64];
 		FOR (i, 0, 16) {
 			store32_le(tmp + i*4, pool[i] + input[i]);
 		}
 		FOR (i, 0, text_size) {
-			cipher_text[i] = tmp[i] ^ plain_text[i];
+			cipher_text[i] = tmp[i] ^ ((plain_text != NULL) ? plain_text[i] : 0);
 		}
 		WIPE_BUFFER(tmp);
 	}
@@ -531,12 +523,8 @@ void crypto_blake2b_keyed_init(crypto_blake2b_ctx *ctx, size_t hash_size,
 
 	// if there is a key, the first block is that key (padded with zeroes)
 	if (key_size > 0) {
-		u8 key_block[128] = {0};
-		COPY(key_block, key, key_size);
-		// same as calling crypto_blake2b_update(ctx, key_block , 128)
-		load64_le_buf(ctx->input, key_block, 16);
+		crypto_blake2b_update(ctx, key, key_size);
 		ctx->input_idx = 128;
-		WIPE_BUFFER(key_block);
 	}
 }
 
@@ -548,68 +536,14 @@ void crypto_blake2b_init(crypto_blake2b_ctx *ctx, size_t hash_size)
 void crypto_blake2b_update(crypto_blake2b_ctx *ctx,
                            const u8 *message, size_t message_size)
 {
-	// Avoid undefined NULL pointer increments with empty messages
-	if (message_size == 0) {
-		return;
-	}
-
-	// Align with word boundaries
-	if ((ctx->input_idx & 7) != 0) {
-		size_t nb_bytes = MIN(gap(ctx->input_idx, 8), message_size);
-		size_t word     = ctx->input_idx >> 3;
-		size_t byte     = ctx->input_idx & 7;
-		FOR (i, 0, nb_bytes) {
-			ctx->input[word] |= (u64)message[i] << ((byte + i) << 3);
-		}
-		ctx->input_idx += nb_bytes;
-		message        += nb_bytes;
-		message_size   -= nb_bytes;
-	}
-
-	// Align with block boundaries (faster than byte by byte)
-	if ((ctx->input_idx & 127) != 0) {
-		size_t nb_words = MIN(gap(ctx->input_idx, 128), message_size) >> 3;
-		load64_le_buf(ctx->input + (ctx->input_idx >> 3), message, nb_words);
-		ctx->input_idx += nb_words << 3;
-		message        += nb_words << 3;
-		message_size   -= nb_words << 3;
-	}
-
-	// Process block by block
-	size_t nb_blocks = message_size >> 7;
-	FOR (i, 0, nb_blocks) {
-		if (ctx->input_idx == 128) {
-			blake2b_compress(ctx, 0);
-		}
-		load64_le_buf(ctx->input, message, 16);
-		message += 128;
-		ctx->input_idx = 128;
-	}
-	message_size &= 127;
-
-	if (message_size != 0) {
-		// Compress block & flush input buffer as needed
-		if (ctx->input_idx == 128) {
+	// TetherLRS: byte by byte, and only on little endian machines
+	FOR (i, 0, message_size) {
+		if (ctx->input_idx == 128) { // the last block waits for what follows
 			blake2b_compress(ctx, 0);
 			ctx->input_idx = 0;
-		}
-		if (ctx->input_idx == 0) {
 			ZERO(ctx->input, 16);
 		}
-		// Fill remaining words (faster than byte by byte)
-		size_t nb_words = message_size >> 3;
-		load64_le_buf(ctx->input, message, nb_words);
-		ctx->input_idx += nb_words << 3;
-		message        += nb_words << 3;
-		message_size   -= nb_words << 3;
-
-		// Fill remaining bytes
-		FOR (i, 0, message_size) {
-			size_t word = ctx->input_idx >> 3;
-			size_t byte = ctx->input_idx & 7;
-			ctx->input[word] |= (u64)message[i] << (byte << 3);
-			ctx->input_idx++;
-		}
+		((u8*)ctx->input)[ctx->input_idx++] = message[i];
 	}
 }
 
@@ -617,9 +551,7 @@ void crypto_blake2b_final(crypto_blake2b_ctx *ctx, u8 *hash)
 {
 	blake2b_compress(ctx, 1); // compress the last block
 	size_t hash_size = MIN(ctx->hash_size, 64);
-	size_t nb_words  = hash_size >> 3;
-	store64_le_buf(hash, ctx->hash, nb_words);
-	FOR (i, nb_words << 3, hash_size) {
+	FOR (i, 0, hash_size) {
 		hash[i] = (ctx->hash[i >> 3] >> (8 * (i & 7))) & 0xff;
 	}
 	WIPE_CTX(ctx);
@@ -986,16 +918,11 @@ static void fe_sub (fe h,const fe f,const fe g){FOR(i,0,10) h[i] = f[i] - g[i];}
 static void fe_cswap(fe f, fe g, int b)
 {
 	volatile i32 mask = -b; // -1 = 0xffffffff
-	i32 x0 = (f[0] ^ g[0]) & mask;    f[0] = f[0] ^ x0;    g[0] = g[0] ^ x0;
-	i32 x1 = (f[1] ^ g[1]) & mask;    f[1] = f[1] ^ x1;    g[1] = g[1] ^ x1;
-	i32 x2 = (f[2] ^ g[2]) & mask;    f[2] = f[2] ^ x2;    g[2] = g[2] ^ x2;
-	i32 x3 = (f[3] ^ g[3]) & mask;    f[3] = f[3] ^ x3;    g[3] = g[3] ^ x3;
-	i32 x4 = (f[4] ^ g[4]) & mask;    f[4] = f[4] ^ x4;    g[4] = g[4] ^ x4;
-	i32 x5 = (f[5] ^ g[5]) & mask;    f[5] = f[5] ^ x5;    g[5] = g[5] ^ x5;
-	i32 x6 = (f[6] ^ g[6]) & mask;    f[6] = f[6] ^ x6;    g[6] = g[6] ^ x6;
-	i32 x7 = (f[7] ^ g[7]) & mask;    f[7] = f[7] ^ x7;    g[7] = g[7] ^ x7;
-	i32 x8 = (f[8] ^ g[8]) & mask;    f[8] = f[8] ^ x8;    g[8] = g[8] ^ x8;
-	i32 x9 = (f[9] ^ g[9]) & mask;    f[9] = f[9] ^ x9;    g[9] = g[9] ^ x9;
+	FOR (i, 0, 10) {
+		i32 x = (f[i] ^ g[i]) & mask;
+		f[i] ^= x;
+		g[i] ^= x;
+	}
 }
 
 static void fe_ccopy(fe f, const fe g, int b)
@@ -1203,14 +1130,13 @@ static void fe_tobytes(u8 s[32], const fe h)
 	}
 	// h is now fully reduced, and q represents the excess bit.
 
-	store32_le(s +  0, ((u32)t[0] >>  0) | ((u32)t[1] << 26));
-	store32_le(s +  4, ((u32)t[1] >>  6) | ((u32)t[2] << 19));
-	store32_le(s +  8, ((u32)t[2] >> 13) | ((u32)t[3] << 13));
-	store32_le(s + 12, ((u32)t[3] >> 19) | ((u32)t[4] <<  6));
-	store32_le(s + 16, ((u32)t[5] >>  0) | ((u32)t[6] << 25));
-	store32_le(s + 20, ((u32)t[6] >>  7) | ((u32)t[7] << 19));
-	store32_le(s + 24, ((u32)t[7] >> 13) | ((u32)t[8] << 12));
-	store32_le(s + 28, ((u32)t[8] >> 20) | ((u32)t[9] <<  6));
+	ZERO(s, 32);
+	unsigned bit = 0;
+	FOR (i, 0, 10) { // limbs of 26 and 25 bits
+		u8 *to = s + bit / 8;
+		store32_le(to, load32_le(to) | ((u32)t[i] << (bit % 8)));
+		bit += 26 - (i & 1);
+	}
 
 	WIPE_BUFFER(t);
 }
@@ -1431,14 +1357,26 @@ static int invsqrt(fe isr, const fe x)
 //
 // A fully optimised exponentiation by p-1 would save 6 field
 // multiplications, but it would require more code.
+// TetherLRS: a chain of its own, without the tables of invsqrt(). x^(p-2) = x^(2^255 - 21)
 static void fe_invert(fe out, const fe x)
 {
-	fe tmp;
-	fe_sq(tmp, x);
-	invsqrt(tmp, tmp);
-	fe_sq(tmp, tmp);
-	fe_mul(out, tmp, x);
-	WIPE_BUFFER(tmp);
+	fe t0, t1;
+	fe_copy(t0, x);
+	unsigned n = 1; // t0 = x^(2^n - 1), n = 1, 3, 7, 15, 31, 62, 125, 250
+	for (int i = 6; i >= 0; i--) {
+		fe_copy(t1, t0);
+		FOR (j, 0, n) { fe_sq(t1, t1); }
+		fe_mul(t0, t0, t1);
+		n = 250 >> i;
+		if (n & 1) { fe_sq(t0, t0); fe_mul(t0, t0, x); }
+	}
+	for (int i = 4; i >= 0; i--) { // 2^255 - 32 + 11
+		fe_sq(t0, t0);
+		if ((11 >> i) & 1) { fe_mul(t0, t0, x); }
+	}
+	fe_copy(out, t0);
+	WIPE_BUFFER(t0);
+	WIPE_BUFFER(t1);
 }
 
 // trim a scalar for scalar multiplication
@@ -1464,11 +1402,19 @@ static void scalarmult(u8 q[32], const u8 scalar[32], const u8 p[32],
                        int nb_bits)
 {
 	// computes the scalar product
-	fe x1;
-	fe_frombytes(x1, p);
+	fe x1; // TetherLRS: limbs of 26 and 25 bits, within the precondition of fe_mul without a carry
+	unsigned bit = 0;
+	FOR (i, 0, 10) {
+		unsigned n = 26 - (i & 1);
+		x1[i] = (i32)((load32_le(p + bit / 8) >> (bit % 8)) & ((1u << n) - 1));
+		bit += n;
+	}
 
 	// computes the actual scalar product (the result is in x2 and z2)
 	fe x2, z2, x3, z3, t0, t1;
+	fe a24; // TetherLRS: a constant for fe_mul() is less than a multiplication of its own
+	fe_0(a24);
+	a24[0] = 121666;
 	// Montgomery ladder
 	// In projective coordinates, to avoid divisions: x = X / Z
 	// We don't care about the y coordinate, it's only 1 bit of information
@@ -1498,7 +1444,7 @@ static void scalarmult(u8 q[32], const u8 scalar[32], const u8 p[32],
 		fe_mul(x2, t1, t0);
 		fe_sub(t1, t1, t0);
 		fe_sq (z2, z2    );
-		fe_mul_small(z3, t1, 121666);
+		fe_mul(z3, t1, a24);
 		fe_sq (x3, x3    );
 		fe_add(t0, t0, z3);
 		fe_mul(z3, x1, z2);
