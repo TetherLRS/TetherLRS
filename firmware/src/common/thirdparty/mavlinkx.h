@@ -1059,7 +1059,6 @@ CHECKRANGE(*len_out,256);
             case MAVLINKX_CODE_0_RLE:
             case MAVLINKX_CODE_255_RLE:
                 if (!_fmavX_decode_get_bits(&c, len, 8)) return; // end
-CHECKRANGE(*len_out+c,256);
                 if (*len_out + c > UINT8_MAX) return;
                 memset(&payload_out[*len_out], (code == MAVLINKX_CODE_0_RLE) ? 0 : 0xFF, c);
                 *len_out += c;

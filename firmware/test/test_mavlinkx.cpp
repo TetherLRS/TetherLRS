@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstring>
 #include <random>
+#include <unistd.h>
+#define DEBUG_ENABLED // its range checks stop the processor
 #include "../src/common/mavlink/fmav.h"
 #include "../src/common/thirdparty/mavlinkx.h"
 
@@ -35,6 +37,8 @@ static int unpacked(uint8_t len) // the bytes of buf it wrote to
 
 int main()
 {
+    alarm(60); // a range check which is met never ends
+
     int wrong = 0;
     for (int i = 0; i < 60000; i++) {
         uint8_t plain[255], len = 1 + rng() % 255;
