@@ -23,7 +23,11 @@ extern bool connected(void);
 
 
 #define NET_LOAD_US      1000 // before a turn: the radio stops listening and gets its frame
+#define NET_BEGIN_US     200 // from a turn's time until its frame begins, about: an SX1280 100 to 200 us, an LR1121 300
+#define NET_LATE_US      1000 // so much later than it should a turn's frame may end: with NET_LOAD_US the guard between turns
+#define NET_CCA_US       (REGULATORY_CCA_TIME_US + 100) // sooner where the channel is listened to first, and the frame loaded after it
 #define NET_BLIND_MAX    2 // cycles without the Tx in a row in which this end still answers, as nobody else has its turn
+STATIC_ASSERT(NET_LATE_US + NET_LOAD_US <= RX_SLOT_GUARD_US, "a turn is over before the next one's frame is loaded")
 
 
 typedef enum {
@@ -66,7 +70,7 @@ class tRxNet
     uint32_t ShiftUs(void) const
     {
         uint8_t at = (known) ? own : (may_answer()) ? Config.RxSlot : Config.RxCount;
-        return (at < Config.RxCount) ? net_turn_us(at) : over_us(Config.RxCount - 1);
+        return (at < Config.RxCount) ? begin_us(at, tdiversity.Antenna()) : over_us(Config.RxCount - 1);
     }
 
     // whether this end has a turn
@@ -95,7 +99,7 @@ class tRxNet
     // how much later the Tx's own would have ended than a frame of one of the turns
     static int32_t LateUs(tFrame* const f, uint8_t antenna)
     {
-        return -(int32_t)(net_turn_us((frame_net(f)[0] >> NET_BY_TURN_SHIFT) & NET_BY_TURN_MASK) + radio_toa_us(antenna, f->len));
+        return -(int32_t)(net_turn_us((frame_net(f)[0] >> NET_BY_TURN_SHIFT) & NET_BY_TURN_MASK) + NET_BEGIN_US + radio_toa_us(antenna, f->len));
     }
 
     // the cycle in which it came
@@ -189,7 +193,9 @@ class tRxNet
   private:
     bool may_answer(void) const { return connected() && blind < NET_BLIND_MAX; }
 
-    uint32_t over_us(uint8_t _turn) const { return net_turn_us(_turn) + link_toa_us(Config.FrameLenHalf) + 500; }
+    // when this end begins with a turn's frame, and when it waits no longer for another's
+    uint32_t begin_us(uint8_t _turn, uint8_t _antenna) const { return net_turn_us(_turn) - ((transmit_listens_first(_antenna)) ? NET_CCA_US : 0); }
+    uint32_t over_us(uint8_t _turn) const { return net_turn_us(_turn) + link_toa_us(Config.FrameLenHalf) + NET_LATE_US; }
 
     void next_turn(void)
     {
@@ -224,7 +230,7 @@ class tRxNet
             if (!transmit_listens_first(antenna)) { radio_load_frame(antenna, FRAME_AIR(f), f->len); loaded = true; } else loaded = false;
             ready = true;
         }
-        if (t_us < (int32_t)net_turn_us(turn)) return;
+        if (t_us < (int32_t)begin_us(turn, antenna)) return;
         ready = false;
         done = true;
         if (transmit_go(antenna, f->len, f->len)) {

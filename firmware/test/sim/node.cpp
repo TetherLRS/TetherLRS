@@ -21,7 +21,7 @@
 #include "sim.h"
 
 
-#define LOOP_NS  5000 // of the main loop, beside what it waits for
+#define LOOP_NS  50000 // of the main loop, beside what it waits for: an ESP8285 begins to send 55 to 110 us after the time
 
 
 static tSimHost* H;
@@ -679,6 +679,7 @@ static void node_store(void) { doParamsStore = true; }
 
 static bool node_set(const char* name, const char* value)
 {
+    if (!strcmp(name, "most power")) { Setup.Tx[0].Power = Setup.Rx.Power = RFPOWER_LIST_NUM - 1; return true; }
     tParams p;
     uint8_t idx;
     char s[PARAM_OPTION_LEN];
@@ -799,6 +800,9 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "start_bind")) { bind.Start(); return 1; }
     if (!strcmp(what, "net_level")) return net.level[i];
     if (!strcmp(what, "net_repeated")) return net.repeated;
+#endif
+    if (!strcmp(what, "listens_first")) return transmit_listens_first(ANTENNA_1);
+#ifndef SIM_TX
     if (!strcmp(what, "state")) return connect_state;
     if (!strcmp(what, "task")) return link_task;
 #endif

@@ -566,7 +566,7 @@ bool read_frame(uint8_t antenna)
         if (more) radio_listen(antenna); // it comes while this one is opened
         if (!slot_receive(slot, frame)) return !more;
         uint16_t mark_us = radio_mark_us[antenna];
-        if (!slot && sent_marked) cycle_times.Answer(mark_us - sent_mark_us - radio_toa_us(antenna, frame->len),
+        if (!slot && sent_marked && !(net_on() && frame_net(frame)[0])) cycle_times.Answer(mark_us - sent_mark_us - radio_toa_us(antenna, frame->len),
                                       Config.frame_rate_ms * 1000 - (uint16_t)(mark_us - cycle_tstamp_us));
         cycle_times.Read(micros16() - mark_us);
     }

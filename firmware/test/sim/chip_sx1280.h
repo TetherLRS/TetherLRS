@@ -8,6 +8,8 @@
 
 const uint32_t CHIP_SENT = SX1280_IRQ_TX_DONE, CHIP_HEARD = SX1280_IRQ_RX_DONE, CHIP_TIMEOUT = SX1280_IRQ_RX_TX_TIMEOUT;
 
+#define TX_START_US  90 // from the command to the frame: the synthesizer locks and the PA ramps. Measured on boards, as the next one
+
 
 static void chip_wakes(tChip* c)
 {
@@ -71,10 +73,10 @@ static void chip_command(int r)
         if (d[0] != SX1280_PERIODBASE_62p5_US) H->fail(H, "period base the simulation does not know");
         c->mode = CHIP_TX;
         c->tx_cut = (tmo_us && toa_us > tmo_us);
-        c->until = H->now + ((c->tx_cut) ? tmo_us : toa_us) * 1000LL;
+        c->until = H->now + (TX_START_US + ((c->tx_cut) ? tmo_us : toa_us)) * 1000LL;
         f.node = H->node;
         f.radio = r;
-        f.t0 = H->now + 60000; // the synthesizer locks and the PA ramps
+        f.t0 = H->now + TX_START_US * 1000LL;
         f.t1 = c->until;
         f.cut = 0;
         f.preamble = (SIM_IS_LORA(c->sf)) ? (LORA_PREAMBLE * 1000000LL << c->sf) / 812.5 : (c->sf == SIM_FLRC) ? 49000 : 24600;

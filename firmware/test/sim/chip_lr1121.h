@@ -9,6 +9,8 @@
 
 const uint32_t CHIP_SENT = LR11XX_IRQ_TX_DONE, CHIP_HEARD = LR11XX_IRQ_RX_DONE, CHIP_TIMEOUT = LR11XX_IRQ_TIMEOUT;
 
+#define TX_START_US  215
+
 
 static void chip_wakes(tChip* c) {}
 
@@ -93,10 +95,10 @@ static void chip_command(int r)
         uint32_t tmo_us = ((d[0] << 16) | (d[1] << 8) | d[2]) * 1000000ULL / 32768;
         c->mode = CHIP_TX;
         c->tx_cut = (tmo_us && toa_us > tmo_us);
-        c->until = H->now + ((c->tx_cut) ? tmo_us : toa_us) * 1000LL;
+        c->until = H->now + (TX_START_US + ((c->tx_cut) ? tmo_us : toa_us)) * 1000LL;
         f.node = H->node;
         f.radio = r;
-        f.t0 = H->now + 60000; // the synthesizer locks and the PA ramps
+        f.t0 = H->now + TX_START_US * 1000LL;
         f.t1 = c->until;
         f.cut = 0;
         f.preamble = (is_lora) ? (LORA_PREAMBLE * 1000000LL << c->sf) / c->bw_khz : fsk_preamble_bits(kbps) * 1000000LL / kbps;
