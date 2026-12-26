@@ -96,22 +96,22 @@ IRAM_ATTR bool button_pressed(void)
 void sx128x_rfpower_calc(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm)
 {
     if (power_dbm >= POWER_30_DBM) {
-        *sx_power = 1;
+        *sx_power = 19;
         *actual_power_dbm = 30;
     } else if (power_dbm >= POWER_27_DBM) {
-        *sx_power = -3;
+        *sx_power = 15;
         *actual_power_dbm = 27;
     } else if (power_dbm >= POWER_24_DBM) {
-        *sx_power = -6;
+        *sx_power = 12;
         *actual_power_dbm = 24;
     } else if (power_dbm >= POWER_20_DBM) {
-        *sx_power = -9;
+        *sx_power = 9;
         *actual_power_dbm = 20;
     } else if (power_dbm >= POWER_17_DBM) {
-        *sx_power = -13;
+        *sx_power = 5;
         *actual_power_dbm = 17;
     } else {
-        *sx_power = -17;
+        *sx_power = 1;
         *actual_power_dbm = 14;
     }
 }

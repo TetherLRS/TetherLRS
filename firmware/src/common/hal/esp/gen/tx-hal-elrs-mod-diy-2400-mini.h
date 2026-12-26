@@ -76,10 +76,10 @@ IRAM_ATTR void led_red_toggle(void) {}
 void sx128x_rfpower_calc(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm)
 {
     if (power_dbm >= POWER_14_DBM) {
-        *sx_power = 13;
+        *sx_power = 31;
         *actual_power_dbm = 14;
     } else {
-        *sx_power = 8;
+        *sx_power = 26;
         *actual_power_dbm = 10;
     }
 }

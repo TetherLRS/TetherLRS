@@ -98,16 +98,16 @@ IRAM_ATTR void led_red_toggle(void) { gpio_toggle(LED_RED); }
 void sx128x_rfpower_calc(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm)
 {
     if (power_dbm >= POWER_20_DBM) {
-        *sx_power = 5;
+        *sx_power = 23;
         *actual_power_dbm = 20;
     } else if (power_dbm >= POWER_17_DBM) {
-        *sx_power = 2;
+        *sx_power = 20;
         *actual_power_dbm = 17;
     } else if (power_dbm >= POWER_14_DBM) {
-        *sx_power = -2;
+        *sx_power = 16;
         *actual_power_dbm = 14;
     } else {
-        *sx_power = -4;
+        *sx_power = 14;
         *actual_power_dbm = 10;
     }
 }

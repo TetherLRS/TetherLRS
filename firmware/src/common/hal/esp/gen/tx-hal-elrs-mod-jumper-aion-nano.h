@@ -116,22 +116,22 @@ IRAM_ATTR uint8_t fiveway_read(void)
 void sx128x_rfpower_calc(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm)
 {
     if (power_dbm >= POWER_27_DBM) {
-        *sx_power = 3;
+        *sx_power = 21;
         *actual_power_dbm = 27;
     } else if (power_dbm >= POWER_24_DBM) {
-        *sx_power = -4;
+        *sx_power = 14;
         *actual_power_dbm = 24;
     } else if (power_dbm >= POWER_20_DBM) {
-        *sx_power = -8;
+        *sx_power = 10;
         *actual_power_dbm = 20;
     } else if (power_dbm >= POWER_17_DBM) {
-        *sx_power = -11;
+        *sx_power = 7;
         *actual_power_dbm = 17;
     } else if (power_dbm >= POWER_14_DBM) {
-        *sx_power = -15;
+        *sx_power = 3;
         *actual_power_dbm = 14;
     } else {
-        *sx_power = -18;
+        *sx_power = 0;
         *actual_power_dbm = 10;
     }
 }

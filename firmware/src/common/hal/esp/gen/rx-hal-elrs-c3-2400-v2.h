@@ -83,7 +83,7 @@ IRAM_ATTR bool button_pressed(void)
 void sx128x_rfpower_calc(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm)
 {
     {
-        *sx_power = 13;
+        *sx_power = 31;
         *actual_power_dbm = 10;
     }
 }
