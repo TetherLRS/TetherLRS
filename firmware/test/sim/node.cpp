@@ -774,7 +774,11 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "lanes")) return tx_bond_lanes();
     if (!strcmp(what, "start_bind")) { bind.Start(i); return 1; }
     if (!strcmp(what, "storing")) return setup_storing();
-    if (!strcmp(what, "set_mode")) return params.Set(PARAM_OF(Common[0].Mode), i) != PARAM_REFUSED; // as who changes it by hand
+    if (!strcmp(what, "set_mode")) { // as who changes it by hand
+        uint8_t res = params.Set(PARAM_OF(Common[0].Mode), i);
+        if (res == PARAM_CHANGED) tasks.Set(TASK_RX_PARAM_SET);
+        return res != PARAM_REFUSED;
+    }
     if (!strcmp(what, "state")) return rxslot[i].connect_state;
     if (!strcmp(what, "task")) return link_task | (link_task_slot << 4);
 #else

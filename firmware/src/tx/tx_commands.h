@@ -84,7 +84,7 @@ bool link_task_set(uint8_t task, uint8_t slot = 0xFF) // 0xFF: the selected rece
         break;
     case LINK_TASK_TX_STORE_RX_PARAMS: // store rx parameters
         link_task_delay_ms = (link_one_way()) ? 500 + 3 * Config.frame_rate_ms : 2000 + 24 * Config.frame_rate_ms; // at most
-        store_slots = slots_connected();
+        store_slots |= slots_connected();
         break;
     case LINK_TASK_TX_SET_RX_PARAMS: // the receiver, or every connected one, answers it, or it ends here
         link_task_delay_ms = 5000 + ((net_on()) ? 24 * Config.frame_rate_ms : 0);
@@ -169,9 +169,10 @@ void link_task_from_queue(void)
     uint8_t task = link_task_queue[0];
     link_task_queue_len--;
     for (uint8_t i = 0; i < link_task_queue_len; i++) link_task_queue[i] = link_task_queue[i + 1];
-    if (connected()) {
+    bool stores = (task == LINK_TASK_TX_STORE_RX_PARAMS);
+    if (connected() || (stores && (store_slots || link_one_way()))) {
         link_task_set(task);
-    } else if (task == LINK_TASK_TX_STORE_RX_PARAMS) {
+    } else if (stores) {
         doParamsStore = true;
     }
 }
@@ -362,6 +363,7 @@ void link_task_update(void)
 // what the CLI, the tool or the display ask for: now, or when the command that runs is over
 void link_task_request(uint8_t task)
 {
+    if (task == LINK_TASK_TX_STORE_RX_PARAMS && !setup_storing()) store_slots = slots_connected(); // may be out of reach when its turn comes
     if (!link_task_set(task)) link_task_queue_add(task);
 }
 

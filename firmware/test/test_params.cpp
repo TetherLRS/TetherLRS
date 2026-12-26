@@ -24,6 +24,7 @@ uint8_t crypto_key_tag(const uint8_t* const bind_key, const uint8_t* const) { re
 #include "../src/common/params.h"
 static bool shared = true;
 bool key_shared(void) { return shared; }
+bool setup_storing(void) { return false; }
 static uint16_t rx_bands = UINT16_MAX, rx_modes = UINT16_MAX, rx_regions = UINT16_MAX; // nobody there
 void receivers_can(uint16_t* const bands, uint16_t* const modes, uint16_t* const regions) { *bands &= rx_bands; *modes &= rx_modes; *regions &= rx_regions; }
 uint8_t mode_auto_base(uint16_t) { return MODE_LONG; }
