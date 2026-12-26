@@ -73,6 +73,12 @@ struct tChip
 static tChip chip[SIM_RADIO_NUM];
 static int air_seen;
 
+#ifndef USE_SX2 // a board with one radio: the second is there, but nothing leads to it
+  #define SX2_CS_IO  63
+  #define SX2_RESET  63
+  #define SX2_BUSY   63
+  #define SX2_DIO    63
+#endif
 static const uint8_t pin_cs[SIM_RADIO_NUM] = { SPI_CS_IO, SX2_CS_IO };
 static const uint8_t pin_reset[SIM_RADIO_NUM] = { SX_RESET, SX2_RESET };
 static const uint8_t pin_busy[SIM_RADIO_NUM] = { SX_BUSY, SX2_BUSY };
@@ -415,6 +421,7 @@ static void task_do(void) {}
 //-------------------------------------------------------
 
 HardwareSerial Serial(0), Serial1(1), Serial2(2);
+HWCDC USBSerial;
 
 
 void HardwareSerial::begin(uint32_t baud, uint32_t config, int, int)
@@ -670,7 +677,18 @@ static void node_start(tSimHost* h)
 }
 
 
-static void node_loop(void) { sim_advance(LOOP_NS); loop(); }
+#ifndef SIM_TX
+static bool tells_nothing; // the ground radio asks for its setup, and never gets it
+#endif
+
+static void node_loop(void)
+{
+    sim_advance(LOOP_NS);
+#ifndef SIM_TX
+    if (tells_nothing) link_task = LINK_TASK_NONE;
+#endif
+    loop();
+}
 
 static void node_rtc_save(void) { memcpy(H->rtc, __start_rtcnoinit, __stop_rtcnoinit - __start_rtcnoinit); }
 
@@ -680,6 +698,7 @@ static void node_store(void) { doParamsStore = true; }
 static bool node_set(const char* name, const char* value)
 {
     if (!strcmp(name, "most power")) { Setup.Tx[0].Power = Setup.Rx.Power = RFPOWER_LIST_NUM - 1; return true; }
+    if (!strcmp(name, "power level")) { Setup.Tx[0].Power = Setup.Rx.Power = std::min<int>(atoi(value), RFPOWER_LIST_NUM - 1); return true; }
     tParams p;
     uint8_t idx;
     char s[PARAM_OPTION_LEN];
@@ -754,6 +773,9 @@ static int node_get(const char* what, int i)
     }
     if (!strcmp(what, "clock_ahead")) { fhss.SetCycle(fhss.Cycle() + i); return 1; } // the link's, by so many cycles
     if (!strcmp(what, "radio_well")) { chip[i].dead = false; return 1; } // at its next reset
+#ifndef SIM_TX
+    if (!strcmp(what, "tells_nothing")) return tells_nothing = i;
+#endif
     if (!strcmp(what, "radio_restarts")) { chip_reset(&chip[i]); return 1; } // by itself, the firmware does not know
     if (!strcmp(what, "radio_hangs") || !strcmp(what, "radio_dead")) { // from here on
         if (chip_sends(&chip[i])) H->air_cut(H, i);

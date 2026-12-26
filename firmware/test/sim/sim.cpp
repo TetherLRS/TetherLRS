@@ -122,6 +122,13 @@ static void set_path(float db) { for (int n = 1; n < W.num; n++) W.path_db[0][n]
 static void path(int a, int b, float db) { W.path_db[a][b] = W.path_db[b][a] = db; }
 static void set_loss(float loss) { for (int n = 1; n < W.num; n++) W.loss[0][n] = W.loss[n][0] = loss; }
 
+// so much of each radio, where a board has two: one that has only one loses as many frames as both of them
+static void set_loss_of_two(float loss)
+{
+    auto of = [&](int n) { std::string b = board(n); return (b == "-1" || b == "-lr1") ? loss * loss : loss; };
+    for (int n = 1; n < W.num; n++) { W.loss[0][n] = of(n); W.loss[n][0] = of(0); }
+}
+
 
 // what a device on the ground radio's serial port types and reads; +++ first, then the commands
 static void put(int n, const std::string& data, uint32_t baud = 115200)
@@ -145,7 +152,9 @@ static std::string type(int n, const char* text, int ms, uint32_t baud = 115200)
 }
 
 
-static bool has(const std::string& s, const char* what) { return s.find(what) != std::string::npos; }
+static bool has(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
+
+static std::string board_name(void) { return (one_radio) ? "C3 2400 PA V1" : "GENERIC 2400 TD PA"; } // unless a scenario chose another
 
 
 //-------------------------------------------------------
@@ -160,6 +169,28 @@ static void s_defaults(void)
     check_ms(run_until_true(20000, all_up), 20000, "connected out of the box");
     check(get(0, "scheme") == 1, "not bound: one radio at a time"); // the peer's radios come with the bind
     data_both_ways(400, 800, 10, "data");
+}
+
+
+template <int BOARD> static void s_power(void) // each board sends with the power that is set: their tables come from different places
+{
+    static const char* const boards[] = { "", "-1r", "-1", "-lr", "-lr1" };
+    board_tx = board_rx = boards[BOARD];
+    for (const char* level : { "0", "1", "3" }) { // 3: the most it has
+        world_init(1, 3);
+        tSettings power = { { "power level", level } };
+        tSettings settings = { { "Bind Phrase", "simula" }, { "Dyn Power", "off" } };
+        settings.push_back(power[0]);
+        bind_all(settings, power);
+        run_ms(1000);
+        for (int n = 0; n < 2; n++) {
+            float dbm = -100;
+            for (auto& f : W.air) if (f.node == n) dbm = f.dbm;
+            char s[100];
+            snprintf(s, sizeof(s), "level %s, %s: %d dBm set, %.0f sent", level, (n) ? "receiver" : "ground radio", get(n, "power"), dbm);
+            check(fabs(dbm - get(n, "power")) <= 3, s);
+        }
+    }
 }
 
 
@@ -226,7 +257,7 @@ template <int SEED> static void s_bind_eu(void)
         get(0, "start_bind", 0);
         get(1, "start_bind");
         run_ms(200);
-        set_loss(0.45); // of each radio: a fifth of the frames
+        set_loss_of_two(0.45); // a fifth of the frames
         int ms = run_until_true(90000, [] { return !get(0, "bind") && !get(1, "bind"); });
         set_loss(0);
         if (ms < 0 || run_until_true(20000, all_up) < 0) {
@@ -261,9 +292,10 @@ static void s_bind_given_up(void) // no new receiver comes, and the settings are
 
 template <int MODE> static void s_mode(void) // each mode, one radio at a time
 {
-    static const char* const names[] = { "Turbo+", "Turbo", nullptr, "Fast", nullptr, "Medium", "Long" }; // as MODE_ENUM has them, those of an SX1280
+    static const char* const names[] = { "Turbo+", "Turbo", nullptr, "Fast", nullptr, "Medium", "Long", "Long 7x" }; // as MODE_ENUM has them: those of an SX1280, and one that only the others have
     world_init(1, 10 + MODE);
-    bind_all({ { "Bind Phrase", "simula" }, { "Mode", names[MODE] }, { "Radio Scheme", "single" }, { "Tx Ser Baudrate", "230400" } }, { { "Rx Ser Baudrate", "230400" } });
+    if (MODE == 7) board_tx = board_rx = "-lr";
+    bind_all({ { "Bind Phrase", "simula" }, { "RF Band", (MODE == 7) ? "868" : "2.4" }, { "Mode", names[MODE] }, { "Radio Scheme", "single" }, { "Tx Ser Baudrate", "230400" } }, { { "Rx Ser Baudrate", "230400" } });
     check(get(0, "mode") == MODE && get(1, "mode") == MODE, names[MODE]);
     int up, down;
     data_most(10, &up, &down, 230400);
@@ -272,7 +304,7 @@ template <int MODE> static void s_mode(void) // each mode, one radio at a time
     data_both_ways(up / 3, down / 3, 10, "a third of it", 1, 230400);
     char s[80];
     snprintf(s, sizeof(s), "the answer comes %d to %d us after the frame", get(0, "turn_min"), get(0, "turn_max"));
-    check(get(0, "turn_min") > 450 && get(0, "turn_max") < 700, s);
+    check(get(0, "turn_min") > 450 && get(0, "turn_max") < ((MODE == 7) ? 845 : 720), s); // an LR1121 begins later
 }
 
 
@@ -1086,6 +1118,17 @@ template <int NUM> static void s_receivers(void) // several receivers; one goes 
 }
 
 
+static void s_receivers_mixed(void) // the last one bound has one radio, the others two: they still get each frame on two channels
+{
+    world_init(3, 61);
+    board_of[3] = "-1";
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", "3" } });
+    check(get(0, "scheme") == 2 && get(1, "scheme") == 2 && get(2, "scheme") == 2, "the ends with two radios use both");
+    check(get(3, "scheme") == 1, "the one with one radio has the first channel");
+    data_both_ways(200, 200, 5, "data");
+}
+
+
 static void s_receivers_far(void) // one of them is far away: what goes to all waits for it, not for ever
 {
     world_init(3, 60);
@@ -1283,7 +1326,7 @@ static void s_net_silent(void) // a receiver that only listens, in the slot of o
 template <int REDUNDANT> static void s_net_radios(void) // boards with two radios: they listen with both, and send with one or both
 {
     world_init(3, 313 + REDUNDANT);
-    bind_all(net_settings("3", "Fast", "auto", "off", (REDUNDANT) ? "dual redund" : "auto"));
+    bind_all(net_settings("3", "Fast", "auto", "off", (REDUNDANT) ? "dual redund" : "single"));
     data_both_ways(150, 150, 5, "all near");
     path(0, 3, 200);
     run_ms(3000);
@@ -1297,6 +1340,19 @@ template <int REDUNDANT> static void s_net_radios(void) // boards with two radio
     W.antenna_db[1][0] = 60; // the one in between has one antenna left
     run_ms(2000);
     data_both_ways(100, 100, 8, "one antenna of the one in between is broken");
+    W.antenna_db[1][0] = 0;
+    path(2, 3, 200); // no other one can help
+    for (int radio = 0; radio < 2; radio++) { // it does not wait for the end of what that one never sends
+        get(1, "radio_dead", radio);
+        run_ms(3000);
+        int down = 0;
+        for (int i = 0; i < 100; i++) { run_ms(100); if (!all_up()) down++; }
+        char s[90];
+        snprintf(s, sizeof(s), "a radio of the one in between is dead: %d ms without all of them", 100 * down);
+        check(!down, s);
+        get(1, "radio_well", radio);
+        run_ms(61000);
+    }
 }
 
 
@@ -1862,7 +1918,7 @@ template <int KIND> static void s_settings_far(void)
         feeds = { &gcs };
         run_ms(4000);
         W.node[0].fn->set("Mode", (i & 1) ? "Fast" : "Medium");
-        set_loss(0.7); // of each radio: half of the frames for the two
+        set_loss_of_two(0.7); // half of the frames
         get(0, "pstore");
         run_ms(4000);
         feeds.clear();
@@ -1904,6 +1960,45 @@ template <int ONE, int SETS> static void s_settings_gap(void)
     char s[80];
     snprintf(s, sizeof(s), "left behind %d times of 12", behind);
     check(!behind, s);
+}
+
+
+// the receivers are away while Relay changes: they must not half hear a ground radio whose frames they cannot read. With the
+// old setting they are back, without a bind
+static void s_settings_relay(void)
+{
+    world_init(2, 218);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", "2" } });
+    for (const char* relay : { "auto", "off" }) {
+        for (int n : { 1, 2 }) path(0, n, 200);
+        W.node[0].fn->set("Relay", relay);
+        get(0, "pstore");
+        run_ms(6000);
+        check(get(0, "stored") && !strcmp(relay, "auto") == get(0, "net"), (std::string("stored: Relay = ") + relay).c_str());
+        for (int n : { 1, 2 }) path(0, n, 70);
+        if (get(0, "net")) {
+            run_ms(8000);
+            check(!get(0, "connected") && !get(1, "connected") && !get(2, "connected"), "nobody takes the other for its own");
+        }
+    }
+    check_ms(run_until_true(15000, all_up), 15000, "all of them are back");
+    data_both_ways(300, 400, 3, "data");
+}
+
+
+// a receiver that is there and does not answer what it is asked for: what is stored waits for that, but not for ever
+static void s_settings_unanswered(void)
+{
+    world_init(1, 219);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
+    get(1, "tells_nothing", 1);
+    get(0, "reload");
+    run_ms(200);
+    W.node[0].fn->set("Tx Snd RadioStat", "off");
+    get(0, "pstore");
+    check_ms(run_until_true(10000, [] { return get(0, "stored"); }), 10000, "stored");
+    get(1, "tells_nothing", 0);
+    check_ms(run_until_true(15000, all_up), 15000, "and the link goes on");
 }
 
 
@@ -2133,7 +2228,7 @@ static void s_receivers_set(void) // each one's own settings, one receiver right
         auto select = [&](int slot) {
             ask("setrx = " + std::to_string(slot));
             int64_t t = W.now;
-            while (!has(s = ask("v"), "Rx: GENERIC") && W.now - t < 10000 * MS) {}
+            while (!has(s = ask("v"), "Rx: " + board_name()) && W.now - t < 10000 * MS) {}
         };
         auto see_all = [&](const char* what) {
             bool ok = true;
@@ -2170,7 +2265,7 @@ static void s_receivers_set(void) // each one's own settings, one receiver right
             const char* baud = (i < 3) ? "115200" : bauds[slot];
             select(slot);
             s = type(0, ("p rx_ser_baudrate = " + std::string(baud) + "\rp rx_ser_link_mode = " + ((i < 3) ? "mspx" : "mavlink") + "\rsetrx = " + std::to_string(next) + "\rv\r").c_str(), 1500);
-            if (has(s.substr(std::min(s.size(), s.find("setrx"))), "Rx: GENERIC")) soon = true;
+            if (has(s.substr(std::min(s.size(), s.find("setrx"))), "Rx: " + board_name())) soon = true;
             select(slot);
             s = ask("pl rx", 300);
             if (!has(s, (std::string("Rx Ser Baudrate = ") + baud).c_str()) || !has(s, (i < 3) ? "Rx Ser Link Mode = mspX" : "Rx Ser Link Mode = mavlink [1]")) { right = false; printf("receiver %d:\n%s", slot, s.c_str()); }
@@ -3311,13 +3406,13 @@ static uint16_t crc_x25(const uint8_t* data, size_t len)
 }
 
 
-static std::string update_image(int len, const char* marker, uint8_t id)
+static std::string update_image(int len, const std::string& marker, uint8_t id)
 {
     std::string s;
     for (int i = 0; i < len; i++) s += (char)rnd();
     s[0] = 0xE9;
     for (int i = 0; i < 32; i++) s[SIM_ID_AT + i] = id;
-    s.replace(len / 2, strlen(marker), marker);
+    s.replace(len / 2, marker.size(), marker);
     do { // its last byte is not one of an erased flash
         s[1]++;
         uint32_t sum = 0;
@@ -3424,7 +3519,7 @@ struct tUpdater
 };
 
 
-#define MARKER "TetherLRS:Rx:GENERIC 2400 TD PA:v2."
+static std::string marker(void) { return "TetherLRS:Rx:" + board_name() + ":v2."; }
 
 static void update_open(void)
 {
@@ -3445,7 +3540,7 @@ static void s_update(void)
 {
     world_init(1, 97);
     bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" } });
-    std::string good = update_image(80000, MARKER, 0x5A);
+    std::string good = update_image(80000, marker(), 0x5A);
 
     update_open();
     size_t fc_from = W.node[1].out.size();
@@ -3467,7 +3562,7 @@ static void s_update(void)
     data_both_ways(400, 800, 5, "data");
 
     set_loss(0.1); // and the ground radio goes in between
-    std::string next = update_image(80000, MARKER, 0x33);
+    std::string next = update_image(80000, marker(), 0x33);
     update_open();
     tUpdater a(next);
     a.Run(60000, 30000);
@@ -3535,11 +3630,11 @@ static void s_update_bad(void)
 
     int starts = W.node[1].starts;
 
-    static const struct { const char* marker; bool damaged; int error; const char* what; } bad[] = {
+    const struct { std::string marker; bool damaged; int error; const char* what; } bad[] = {
         { "TetherLRS:Rx:GENERIC 900 TD PA:v2.", false, 3, "another board's firmware is refused" },
         { "TetherLRS:Tx:GENERIC 2400 TD PA:v2.", false, 3, "a ground radio's too" },
         { "TetherLRS:Rx:GENERIC 2400 TD PA:v1.", false, 3, "and one of another major version" },
-        { MARKER, true, 4, "a damaged one too" },
+        { marker(), true, 4, "a damaged one too" },
     };
     for (auto& b : bad) {
         std::string image = update_image(20000, b.marker, 0x77);
@@ -3550,7 +3645,7 @@ static void s_update_bad(void)
         check(u.state == tUpdater::FAILED && u.error == b.error, b.what);
         update_close();
     }
-    std::string large = update_image(SIM_SLOT_SIZE + 4, MARKER, 0x78);
+    std::string large = update_image(SIM_SLOT_SIZE + 4, marker(), 0x78);
     update_open();
     tUpdater l(large);
     l.Run(30000);
@@ -3558,7 +3653,7 @@ static void s_update_bad(void)
     update_close();
     check(get(1, "slot_running") == 0 && W.node[1].starts == starts, "the receiver runs what it ran");
 
-    std::string deaf = update_image(20000, MARKER, 0x44);
+    std::string deaf = update_image(20000, marker(), 0x44);
     update_open();
     tUpdater u(deaf);
     u.Run(30000);
@@ -3599,10 +3694,10 @@ static void s_update_pair(void)
         run_ms(1100);
         if (!has(type(0, "+++", 1500), "OK")) type(0, ";", 200); // it was in command mode already
         ask("setrx = " + std::to_string(slot));
-        check(run_until_true(10000, [] { return has(ask("v"), "Rx: GENERIC"); }) >= 0, "the receiver is picked");
+        check(run_until_true(10000, [] { return has(ask("v"), "Rx: " + board_name()); }) >= 0, "the receiver is picked");
     };
 
-    std::string image = update_image(60000, MARKER, 0x5A);
+    std::string image = update_image(60000, marker(), 0x5A);
     for (int round = 0; round < 2; round++) { // 0: the ground radio does not get it after all
         for (int slot = 0; slot < 2; slot++) {
             select(slot);
@@ -4089,10 +4184,10 @@ static void user_bind(int n)
     run_ms(any(3000));
     get((first) ? n : 0, "start_bind", n - 1);
     run_ms(200);
-    for (int i = 0; i < 5; i++) { // one that was about to start over with new settings: its LED tells
-        if (get(0, "bind") && get(n, "bind")) break;
+    auto both = [&] { return get(0, "bind") && get(n, "bind"); };
+    for (int i = 0; i < 5 && !both(); i++) { // one that was about to start over with new settings: its LED tells
         for (int k : { 0, n }) if (!get(k, "bind")) get(k, "start_bind", n - 1);
-        run_ms(1000);
+        if (run_until_true(1000, both) >= 0) break;
     }
     int ms = run_until_true(90000, [&] { return !get(0, "bind") && !get(n, "bind"); });
     if (ms < 0) { printf("       the ground radio %s, the receiver %s\n", (get(0, "bind")) ? "binds" : "does not", (get(n, "bind")) ? "binds" : "does not"); check(false, "it binds"); }
@@ -4174,7 +4269,7 @@ static void user_one_way(void) // the ground radio does not listen for a while
 
 static void user_look(void)
 {
-    set_loss(0.05 * any(3));
+    set_loss_of_two(0.05 * any(3));
     W.jammer.clear();
     for (int n = 0; n < W.num; n++) if (!here(n)) power_on(n);
     if (user_cli) { ask("exit"); user_cli = false; }
@@ -4204,16 +4299,15 @@ template <int SEED> static void s_user(void)
     static const char* const commands[] = { "v", "stats", "log", "log rx", "history", "rxlist", "timing", "listfreqs", "pl", "scan" };
     world_init(SIM_NODES - 1, 1000 + SEED);
     W.num = 2 + ((any(3)) ? any(SIM_NODES - 1) : 1);
-    board_of[0] = (any(2)) ? "-lr" : "";
-    for (int n = 1; n < W.num; n++) board_of[n] = (any(2)) ? "-lr" : "";
+    static const struct { const char *board, *radios; } boards[] = { { "", "2 SX1280" }, { "-lr", "2 LR1121" }, { "-1", "SX1280" }, { "-lr1", "LR1121" } };
+    std::string radios;
+    for (int n = 0; n < W.num; n++) { int b = any(4); board_of[n] = boards[b].board; radios += std::string((n) ? ", " : " ") + boards[b].radios; }
     static const char* const kinds[] = { "transp.", "mavlink", "mavlinkX", "mspX" };
     static const char* const bauds[] = { "57600", "115200", "230400", "460800" };
     user_kind = any((W.num > 2) ? 3 : 4);
     int baud = any(4);
     user_baud = atoi(bauds[baud]);
-    printf("       %s at %s, radios:", kinds[user_kind], bauds[baud]);
-    for (int n = 0; n < W.num; n++) printf(" %s", (*board_of[n]) ? "LR1121" : "SX1280");
-    printf("\n");
+    printf("       %s at %s, radios:%s\n", kinds[user_kind], bauds[baud], radios.c_str());
     char count[2] = { (char)('0' + W.num - 1), 0 };
     bind_all({ { "Bind Phrase", "simula" }, { "RF Band", "2.4" }, { "Rx Count", count }, { "Mode", "Fast" }, { "Relay", (any(2)) ? "auto" : "off" } },
              { { "Rx Ser Link Mode", kinds[user_kind] }, { "Rx Ser Baudrate", bauds[baud] } });
@@ -4246,7 +4340,7 @@ template <int SEED> static void s_user(void)
             run_ms(any(6000));
             for (int m = 1; m < W.num; m++) user_near(m);
             break;
-        case 7: set_loss(0.1 * any(4)); user_says("frames get lost"); break;
+        case 7: set_loss_of_two(0.1 * any(4)); user_says("frames get lost"); break;
         case 8: {
             if (!here(0) || !user_open()) break;
             const char* c = commands[any(10)];
@@ -4272,14 +4366,14 @@ template <int SEED> static void s_user(void)
 
 
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
-    { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad }, { "bind_eu1", s_bind_eu<1> }, { "bind_eu2", s_bind_eu<2> }, { "bind_eu3", s_bind_eu<3> }, { "bind_eu4", s_bind_eu<4> }, { "bind_given_up", s_bind_given_up },
-    { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
+    { "defaults", s_defaults }, { "bind", s_bind }, { "power0", s_power<0> }, { "power1", s_power<1> }, { "power2", s_power<2> }, { "power3", s_power<3> }, { "power4", s_power<4> }, { "bind_bad", s_bind_bad }, { "bind_eu1", s_bind_eu<1> }, { "bind_eu2", s_bind_eu<2> }, { "bind_eu3", s_bind_eu<3> }, { "bind_eu4", s_bind_eu<4> }, { "bind_given_up", s_bind_given_up },
+    { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> }, { "long_7x", s_mode<7> },
     { "lr1121", s_lr1121<0> }, { "lr1121_bonded", s_lr1121<1> }, { "dual_band", s_dual_band }, { "dual_band_single", s_dual_band_single }, { "back_soon", s_back_soon<0> }, { "back_soon_bonded", s_back_soon<1> }, { "back_told", s_back_told }, { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0, 0> }, { "radio_restarts", s_radio_hangs<1, 0> }, { "one_reset_hangs", s_radio_hangs<0, 1> }, { "one_reset_restarts", s_radio_hangs<1, 1> }, { "lr1121_hangs", s_radio_hangs<0, 2> }, { "lr1121_restarts", s_radio_hangs<1, 2> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "stands_still_keyed1", s_stands_still_keyed<1, 0> }, { "stands_still_keyed3", s_stands_still_keyed<3, 0> }, { "stands_still_relay", s_stands_still_keyed<2, 1> }, { "sends_late", s_sends_late<0> }, { "sends_late_lr1121", s_sends_late<1> }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
     { "rounded0", s_rounded<0> }, { "rounded1", s_rounded<1> }, { "loopback0", s_loopback<0, 1> }, { "loopback1", s_loopback<1, 1> }, { "loopback2", s_loopback<2, 1> }, { "loopback3", s_loopback<3, 1> }, { "loopback_of2_0", s_loopback<0, 2> }, { "loopback_of2_1", s_loopback<1, 2> }, { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
-    { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_lanes0", s_auto_lanes<0> }, { "auto_lanes10", s_auto_lanes<10> }, { "auto_rough", s_auto_rough<0> }, { "auto_rough_lanes", s_auto_rough<1> }, { "auto_return", s_auto_return<0> }, { "auto_return_eu", s_auto_return<1> }, { "auto_back", s_auto_back }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "custom_band", s_custom_band }, { "lane_beside", s_lane_beside<0> }, { "lane_beside_keyed", s_lane_beside<1> }, { "no_key", s_no_key }, { "settings", s_settings }, { "settings_slow", s_settings_slow }, { "settings_far1", s_settings_far<0> }, { "settings_far2", s_settings_far<1> }, { "settings_far3", s_settings_far<2> }, { "settings_gap1", s_settings_gap<1, 0> }, { "settings_gap2", s_settings_gap<0, 0> }, { "settings_gap3", s_settings_gap<1, 1> }, { "settings_gap4", s_settings_gap<0, 1> }, { "settings_silent", s_settings_silent }, { "settings_then_bind", s_settings_then_bind }, { "settings_then_bind_fewer", s_settings_then_bind_fewer }, { "settings_then_line", s_settings_then_line }, { "settings_dead", s_settings_dead<0> }, { "settings_busy", s_settings_dead<1> }, { "change_region", s_change_region }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },
+    { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_lanes0", s_auto_lanes<0> }, { "auto_lanes10", s_auto_lanes<10> }, { "auto_rough", s_auto_rough<0> }, { "auto_rough_lanes", s_auto_rough<1> }, { "auto_return", s_auto_return<0> }, { "auto_return_eu", s_auto_return<1> }, { "auto_back", s_auto_back }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "custom_band", s_custom_band }, { "lane_beside", s_lane_beside<0> }, { "lane_beside_keyed", s_lane_beside<1> }, { "no_key", s_no_key }, { "settings", s_settings }, { "settings_slow", s_settings_slow }, { "settings_far1", s_settings_far<0> }, { "settings_far2", s_settings_far<1> }, { "settings_far3", s_settings_far<2> }, { "settings_gap1", s_settings_gap<1, 0> }, { "settings_gap2", s_settings_gap<0, 0> }, { "settings_gap3", s_settings_gap<1, 1> }, { "settings_gap4", s_settings_gap<0, 1> }, { "settings_silent", s_settings_silent }, { "settings_relay", s_settings_relay }, { "settings_unanswered", s_settings_unanswered }, { "settings_then_bind", s_settings_then_bind }, { "settings_then_bind_fewer", s_settings_then_bind_fewer }, { "settings_then_line", s_settings_then_line }, { "settings_dead", s_settings_dead<0> }, { "settings_busy", s_settings_dead<1> }, { "change_region", s_change_region }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },
     { "user1", s_user<1> }, { "user2", s_user<2> }, { "user3", s_user<3> }, { "user4", s_user<4> }, { "user5", s_user<5> }, { "user6", s_user<6> }, { "user7", s_user<7> }, { "user8", s_user<8> },
-    { "net_bind", s_net_bind }, { "net_messages1", s_net_messages<1> }, { "net_messages2", s_net_messages<2> }, { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> }, { "receivers_set", s_receivers_set }, { "net_two_ways", s_net_two_ways }, { "net_two", s_net_two }, { "net_moves", s_net_moves }, { "net_late", s_net_late }, { "net_starts_hidden", s_net_starts_hidden<0> }, { "net_starts_lbt", s_net_starts_hidden<1> }, { "net_cut", s_net_cut }, { "net_eu", s_net_eu }, { "net_silent", s_net_silent }, { "net_radios", s_net_radios<0> }, { "net_redundant", s_net_radios<1> }, { "net_area_off", s_net_area<0> }, { "net_area", s_net_area<1> }, { "net", s_net<0> }, { "net_keyed", s_net<1> },
+    { "net_bind", s_net_bind }, { "net_messages1", s_net_messages<1> }, { "net_messages2", s_net_messages<2> }, { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> }, { "receivers_set", s_receivers_set }, { "receivers_mixed", s_receivers_mixed }, { "net_two_ways", s_net_two_ways }, { "net_two", s_net_two }, { "net_moves", s_net_moves }, { "net_late", s_net_late }, { "net_starts_hidden", s_net_starts_hidden<0> }, { "net_starts_lbt", s_net_starts_hidden<1> }, { "net_cut", s_net_cut }, { "net_eu", s_net_eu }, { "net_silent", s_net_silent }, { "net_radios", s_net_radios<0> }, { "net_redundant", s_net_radios<1> }, { "net_area_off", s_net_area<0> }, { "net_area", s_net_area<1> }, { "net", s_net<0> }, { "net_keyed", s_net<1> },
     { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "silent_back", s_silent_back }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "old_keys", s_old_keys }, { "old_one_way", s_old_one_way }, { "old_session", s_old_session }, { "short_commands", s_short_commands }, { "held_back", s_held_back }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },
 };
 
@@ -4294,6 +4388,21 @@ static void crashed(int sig)
 }
 
 
+// also on boards with one radio; the others can be run so by hand
+static const char* const with_one_radio[] = {
+    "turbo_plus", "fast", "medium", "long_7x", "lr1121", "bind_bad", "bind_eu1", "bind_given_up", "loss", "range",
+    "old_data", "restart", "radio_restarts", "one_direction1", "stands_still", "stands_still_keyed1", "sends_late",
+    "sends_late_lr1121", "clocks", "serial", "slow_port_of2", "compressed", "compressed_of4", "rounded1", "loopback1",
+    "loopback_of2_1", "messages1", "messages_of2_1", "privacy1", "privacy4", "auto_band2", "auto_fade", "auto_rough",
+    "auto_return", "wifi", "elrs", "crowd", "disturbed", "europe", "custom", "custom_band", "no_key", "settings",
+    "settings_far3", "settings_gap1", "settings_silent", "settings_then_bind", "settings_then_line", "settings_busy",
+    "change_region", "scan", "history", "update", "update_bad", "update_pair", "receivers2", "receivers4",
+    "receivers_set", "receivers_far", "net_bind", "net_messages1", "net_two_ways", "net_moves", "net_starts_hidden",
+    "net_starts_lbt", "net_silent", "net_area", "net_keyed", "commands", "silent_back", "recorded", "replays2",
+    "forged", "old_keys", "short_commands", "held_back", "stranger", "back1",
+};
+
+
 int main(int argc, char** argv)
 {
     static char stack[65536]; // the radios' own may be what is broken
@@ -4306,13 +4415,20 @@ int main(int argc, char** argv)
     act.sa_flags = SA_ONSTACK;
     for (int sig : { SIGSEGV, SIGFPE, SIGBUS, SIGABRT }) sigaction(sig, &act, nullptr);
 
-    if (argc < 3) { for (auto& s : scenarios) printf("%s\n", s.name); return 0; }
+    if (argc < 3) {
+        for (auto& s : scenarios) printf("%s\n", s.name);
+        for (auto name : with_one_radio) printf("%s@1\n", name);
+        return 0;
+    }
     lib_dir = argv[1];
+    std::string wanted = argv[2];
+    one_radio = (wanted.size() > 2 && wanted.compare(wanted.size() - 2, 2, "@1") == 0);
+    if (one_radio) wanted.resize(wanted.size() - 2);
     for (auto& s : scenarios) {
-        if (strcmp(s.name, argv[2])) continue;
+        if (s.name != wanted) continue;
         s.run();
         for (int n = 0; n < W.num; n++) if (W.node[n].on && get(n, "stream_asked")) printf("       radio %d: the compressed stream broke %d times\n", n, get(n, "stream_asked"));
-        printf("%s: %s, %.0f s simulated, %d frames sent, %d spoiled\n", s.name, (failures) ? "FAILED" : "ok", W.now / 1e9, W.sent, W.spoiled);
+        printf("%s: %s, %.0f s simulated, %d frames sent, %d spoiled\n", argv[2], (failures) ? "FAILED" : "ok", W.now / 1e9, W.sent, W.spoiled);
         fflush(stdout);
         _exit(failures != 0); // the radios' own objects are not taken apart
     }

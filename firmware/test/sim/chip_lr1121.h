@@ -47,6 +47,7 @@ static void chip_command(int r)
     bool is_2p4 = (c->hz > 1e9);
     bool is_lora = (c->packet_type == LR11XX_PACKET_TYPE_LORA);
 
+    if (!c->modulated && !op) return; // it started over just before it was asked for its answer
     if (!c->modulated && (op == LR11XX_CMD_SET_TX || op == LR11XX_CMD_SET_RX)) { c->busy_until = H->now + 60000; return; } // see the SX1280
 
     switch (op) {
@@ -91,7 +92,8 @@ static void chip_command(int r)
         tModeRadio radio = { MODEM_LORA, c->sf, (uint16_t)((c->bw_khz == 812) ? 800 : c->bw_khz), 0 };
         uint16_t kbps = (c->sf == SIM_FSK_250) ? 250 : 100;
         uint32_t toa_us = (is_lora) ? lora_toa_us(&radio, c->li, c->tx_len) : fsk_toa_us(kbps, c->tx_len);
-        if (c->implicit) toa_us -= (8000UL << c->sf) / c->bw_khz; // the header's symbols
+        int bits = 8 * c->tx_len - 1, group = 4 * c->sf; // the header has 20 more
+        if (c->implicit) toa_us -= 5 * ((bits + 20) / group - bits / group) * ((1000UL << c->sf) / c->bw_khz);
         uint32_t tmo_us = ((d[0] << 16) | (d[1] << 8) | d[2]) * 1000000ULL / 32768;
         c->mode = CHIP_TX;
         c->tx_cut = (tmo_us && toa_us > tmo_us);

@@ -43,6 +43,7 @@ static std::string lib_dir = ".";
 static const char* board_tx = ""; // which build of the radios: with two SX1280, or "-lr" with two LR1121
 static const char* board_rx = "";
 static const char* board_of[8]; // one radio's own
+static bool one_radio; // a scenario named with "@1": the same chips, but each board has only one
 static int failures;
 
 
@@ -364,13 +365,20 @@ static void node_unload(int n)
 }
 
 
+static std::string board(int n)
+{
+    std::string b = (board_of[n]) ? board_of[n] : (W.node[n].is_tx) ? board_tx : board_rx;
+    return (!one_radio) ? b : (b.compare(0, 3, "-lr")) ? "-1" : "-lr1";
+}
+
+
 static void node_load(int n, int reset_reason)
 {
     tNode* node = &W.node[n];
     // a library is loaded once by its name, so each start has a copy
     static int copies;
     char from[300], to[300], cmd[700];
-    snprintf(from, sizeof(from), "%s/%s%s.so", lib_dir.c_str(), (node->is_tx) ? "tx" : "rx", (board_of[n]) ? board_of[n] : (node->is_tx) ? board_tx : board_rx);
+    snprintf(from, sizeof(from), "%s/%s%s.so", lib_dir.c_str(), (node->is_tx) ? "tx" : "rx", board(n).c_str());
     snprintf(to, sizeof(to), "%s/run-%d-%d.so", lib_dir.c_str(), getpid(), copies++);
     snprintf(cmd, sizeof(cmd), "cp %s %s", from, to);
     if (system(cmd)) { printf("no %s\n", from); exit(1); }
@@ -424,6 +432,7 @@ static void world_init(int receivers, uint64_t seed)
     W.num = 1 + receivers;
     for (int n = 0; n < W.num; n++) {
         tNode* node = &W.node[n];
+        power_off(n); // of the world before
         node->is_tx = (n == 0);
         tSimHost* h = &node->host;
         h->node = n;

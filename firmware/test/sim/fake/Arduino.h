@@ -133,4 +133,19 @@ class HardwareSerial
 };
 extern HardwareSerial Serial, Serial1, Serial2;
 
+class HWCDC // the chip's own USB, with no cable in
+{
+  public:
+    void begin(void) {}
+    void setRxBufferSize(size_t) {}
+    void setTxBufferSize(size_t) {}
+    void setTxTimeoutMs(uint32_t) {}
+    int available(void) { return 0; }
+    int read(void) { return -1; }
+    int availableForWrite(void) { return 0; }
+    size_t write(const uint8_t*, size_t len) { return len; }
+    operator bool() const { return false; }
+};
+extern HWCDC USBSerial;
+
 #endif
