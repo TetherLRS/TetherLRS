@@ -108,6 +108,7 @@ void link_init(void)
     cycle_taken = false;
     answer_ready = false;
     hopped = false;
+    hops_ahead = 0;
 }
 
 
@@ -183,7 +184,9 @@ bool hops_catch_up(void)
 {
     uint16_t missed = rxclock.TakeMissed();
     uint16_t cycles = missed + ((hopped) ? 0 : 1);
+    if (hops_ahead <= missed + 1u) cycles -= (hops_ahead < cycles) ? hops_ahead : cycles; // the frame came in the middle of it
     hopped = false;
+    hops_ahead = 0;
     while (cycles--) fhss.HopToNext();
     return (missed > 0);
 }

@@ -212,7 +212,8 @@ With Privacy off everything is in plain text and only the bind phrase keeps link
    and which cycle it is, so it hops along and asks for its own keys at once.
 4. The cycle's number is the nonce of its frames: both ends know it, so it costs no bytes. No end seals or opens two
    frames of one cycle, so a recorded one is worth nothing either. Nor is one that somebody held back while they jammed
-   the link: for some seconds after a loss the receiver's own clock tells that it is late.
+   the link: for some seconds after a loss the receiver's own clock tells that it is late. The clock may also be the one that
+   is wrong, so the receiver then asks for new keys, which only the Tx of now can give.
 5. The channels of a session are drawn with the key, see below.
 
 A bind has a channel of its own and the lowest power, in Long (`common/bind.h`). Both ends send one frame each again and
@@ -259,7 +260,8 @@ is well also knows when the next is due. A true frame that somebody held back an
 take the receiver's clock along, so it is refused, and so is a Tx's own when its loop stood still: that one is not sent.
 
 A receiver whose processor stood still for some milliseconds, as while a flash is erased, works out from the clock how many
-hops went by and is on the right one again. It sends no answer for the frames it missed.
+hops went by and is on the right one again. Where the first frame it hears told it already, it does not count them twice.
+It sends no answer for the frames it missed.
 
 A radio chip that no longer answers is reset and set up again within a quarter of a second, and the link goes on
 (`radios_unstick()`). Nothing in the main loop waits for a chip without a limit. A chip that started over by itself, as when

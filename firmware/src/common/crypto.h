@@ -130,7 +130,7 @@ class tCrypto
     // through; frames: of two bonded lanes, or of so many receivers. False: there is nothing left to do
     bool Ahead(uint32_t cycle, uint32_t next, bool lanes, uint8_t receivers, uint8_t data_len);
 
-    uint64_t SessionRandom(void) { return (_key_rx_set[0]) ? _receive_random[0] : 0; } // Rx only, only for reporting, no function
+    uint64_t SessionRandom(void) { return (_key_rx_set[0]) ? _receive_random[0] : 0; } // Rx only
 
     uint32_t mac_errors;
     uint32_t replay_counts;

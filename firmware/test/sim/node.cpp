@@ -739,6 +739,19 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "slot_running")) return H->slot_running;
     if (!strcmp(what, "sends_next")) return link_state == LINK_STATE_TRANSMIT_SEND; // all is made, it waits for the frame's time
     if (!strcmp(what, "stands_still")) { H->now += i * 1000000LL; return 1; } // for so many ms
+    if (!strcmp(what, "comes_again")) { // the next channel, after so many cycles more
+        auto f = fhss;
+        f.SetCycle(fhss.Cycle() + 1);
+        for (int k = 1; k < 1000; k++) if (f.Fits(ANTENNA_1, f.Cycle() + k)) return k;
+        return 0;
+    }
+    if (!strcmp(what, "taken")) { // the cycle's frame, and its time is not over
+#ifdef DEVICE_IS_RECEIVER
+        return cycle_taken && lq_serial_counted;
+#endif
+        return 1;
+    }
+    if (!strcmp(what, "clock_ahead")) { fhss.SetCycle(fhss.Cycle() + i); return 1; } // the link's, by so many cycles
     if (!strcmp(what, "radio_well")) { chip[i].dead = false; return 1; } // at its next reset
     if (!strcmp(what, "radio_restarts")) { chip_reset(&chip[i]); return 1; } // by itself, the firmware does not know
     if (!strcmp(what, "radio_hangs") || !strcmp(what, "radio_dead")) { // from here on

@@ -119,6 +119,7 @@ static void data_most(int seconds, int* up, int* down, uint32_t baud = 115200)
 
 static void set_path(float db) { for (int n = 1; n < W.num; n++) W.path_db[0][n] = W.path_db[n][0] = db; }
 
+static void path(int a, int b, float db) { W.path_db[a][b] = W.path_db[b][a] = db; }
 static void set_loss(float loss) { for (int n = 1; n < W.num; n++) W.loss[0][n] = W.loss[n][0] = loss; }
 
 
@@ -576,6 +577,54 @@ static void s_stands_still(void) // an end's processor has something else to do 
                 data_both_ways(300, 300, 2, "data");
             }
         }
+    }
+}
+
+
+// the same with keys, whose frames tell their time: an end whose clock is wrong takes the other one's frames for old ones.
+// The receivers are away until their next channel comes again: they hear a frame before they made up for the time
+template <int NUM, int RELAY> static void s_stands_still_keyed(void)
+{
+    static const char* const count[] = { "", "1", "2", "3" };
+    static const char* const modes[] = { "Fast", "Medium" };
+    for (int m = 0; m < 2; m++) {
+        for (int n = 0; n < W.num; n++) { power_off(n); W.node[n].host.nvs_len = 0; }
+        world_init(NUM, 26 + m);
+        bind_all({ { "Bind Phrase", "simula" }, { "Mode", modes[m] }, { "Privacy", "strong" }, { "Rx Count", count[NUM] }, { "Relay", (RELAY) ? "auto" : "off" } });
+        int longest[2] = {};
+        for (int i = 0; i < 60; i++) {
+            int n = (i % 5) ? 1 + i % NUM : 0;
+            int cycle_ms = get(n, "cycle_ms"), ms = 100 + 41 * (i % 30);
+            run_ms(1000 + 7 * i);
+            for (int k = 0; n && k < 4000; k++) {
+                ms = get(n, "comes_again") * cycle_ms;
+                if (ms > 400 && ms < 1300 && get(n, "taken")) break;
+                run_ms(2);
+            }
+            get(n, "stands_still", ms);
+            run_ms(ms);
+            int down = 0;
+            for (int k = 0; k < 20; k++) { run_ms(100); if (!all_up()) down += 100; }
+            int back = run_until_true(30000, all_up);
+            if (back < 0) { check(false, "the link is back"); return; }
+            longest[n > 0] = std::max(longest[n > 0], down + back);
+            if (i % 10 == 9) data_both_ways(100, 100, 3, "data");
+        }
+        char s[120];
+        snprintf(s, sizeof(s), "%s, the ground radio away for up to 1.3 s: the longest without the link", modes[m]);
+        check_ms(longest[0], 2500, s);
+        snprintf(s, sizeof(s), "%s, a receiver away for up to 1.3 s: the longest without the link", modes[m]);
+        check_ms(longest[1], 1000, s);
+
+        int most = 0;
+        for (int i = 0; i < 12; i++) { // whatever took the clock ahead: it cannot tell an old frame from a new one any more
+            run_ms(2000 + 37 * i);
+            get(1 + i % NUM, "clock_ahead", 30 + 7 * i);
+            run_ms(2500);
+            most = std::max(most, run_until_true(60000, all_up));
+        }
+        snprintf(s, sizeof(s), "%s, a receiver whose clock is ahead: the longest without the link", modes[m]);
+        check_ms(most, 4000, s);
     }
 }
 
@@ -1051,7 +1100,6 @@ static void s_receivers_far(void) // one of them is far away: what goes to all w
 
 //-- Relay: the receivers pass each other's frames on
 
-static void path(int a, int b, float db) { W.path_db[a][b] = W.path_db[b][a] = db; }
 
 static const tSettings net_settings(const char* count, const char* mode = "Fast", const char* net = "auto", const char* privacy = "off", const char* scheme = "single")
 {
@@ -3993,7 +4041,7 @@ template <int SEED> static void s_user(void)
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad }, { "bind_eu", s_bind_eu }, { "bind_given_up", s_bind_given_up },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
-    { "lr1121", s_lr1121<0> }, { "lr1121_bonded", s_lr1121<1> }, { "dual_band", s_dual_band }, { "dual_band_single", s_dual_band_single }, { "back_soon", s_back_soon<0> }, { "back_soon_bonded", s_back_soon<1> }, { "back_told", s_back_told }, { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0, 0> }, { "radio_restarts", s_radio_hangs<1, 0> }, { "one_reset_hangs", s_radio_hangs<0, 1> }, { "one_reset_restarts", s_radio_hangs<1, 1> }, { "lr1121_hangs", s_radio_hangs<0, 2> }, { "lr1121_restarts", s_radio_hangs<1, 2> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "sends_late", s_sends_late<0> }, { "sends_late_lr1121", s_sends_late<1> }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
+    { "lr1121", s_lr1121<0> }, { "lr1121_bonded", s_lr1121<1> }, { "dual_band", s_dual_band }, { "dual_band_single", s_dual_band_single }, { "back_soon", s_back_soon<0> }, { "back_soon_bonded", s_back_soon<1> }, { "back_told", s_back_told }, { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0, 0> }, { "radio_restarts", s_radio_hangs<1, 0> }, { "one_reset_hangs", s_radio_hangs<0, 1> }, { "one_reset_restarts", s_radio_hangs<1, 1> }, { "lr1121_hangs", s_radio_hangs<0, 2> }, { "lr1121_restarts", s_radio_hangs<1, 2> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "stands_still_keyed1", s_stands_still_keyed<1, 0> }, { "stands_still_keyed3", s_stands_still_keyed<3, 0> }, { "stands_still_relay", s_stands_still_keyed<2, 1> }, { "sends_late", s_sends_late<0> }, { "sends_late_lr1121", s_sends_late<1> }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
     { "rounded0", s_rounded<0> }, { "rounded1", s_rounded<1> }, { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
     { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_lanes0", s_auto_lanes<0> }, { "auto_lanes10", s_auto_lanes<10> }, { "auto_rough", s_auto_rough<0> }, { "auto_rough_lanes", s_auto_rough<1> }, { "auto_return", s_auto_return<0> }, { "auto_return_eu", s_auto_return<1> }, { "auto_back", s_auto_back }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "custom_band", s_custom_band }, { "no_key", s_no_key }, { "settings", s_settings }, { "settings_slow", s_settings_slow }, { "settings_far1", s_settings_far<0> }, { "settings_far2", s_settings_far<1> }, { "settings_far3", s_settings_far<2> }, { "settings_gap1", s_settings_gap<1, 0> }, { "settings_gap2", s_settings_gap<0, 0> }, { "settings_gap3", s_settings_gap<1, 1> }, { "settings_gap4", s_settings_gap<0, 1> }, { "settings_silent", s_settings_silent }, { "settings_then_bind", s_settings_then_bind }, { "change_region", s_change_region }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },

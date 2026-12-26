@@ -60,6 +60,7 @@ uint16_t vain_cycles; // so long it is not answered
 bool cycle_taken; // link_cycle() has done its work, and its time is still to come
 
 bool hopped; // to the cycle's channel, or a frame told where the Tx is: else the count is still to go on
+uint32_t hops_ahead; // how much further that frame was than this end
 
 
 void cycle_clear(void)
@@ -300,6 +301,20 @@ bool frame_held_back(uint32_t cycle)
 }
 
 
+// what came is from the Tx, but maybe long ago, or this end's clock is wrong: only new keys tell. It goes along and asks
+// for them; false: it does not
+bool ask_for_keys(uint64_t session)
+{
+    if (link_well() || listen_alone) return false;
+    asked_session = session;
+    if (vain_cycles && asked_session == vain_session) return false;
+    link_hello = true;
+    if (connected()) return false;
+    rx_keys = RX_KEYS_ASKED;
+    return true;
+}
+
+
 // a STARTUP with the session's keys, this receiver's or another's, sent in that cycle: false when it is not from the Tx,
 // and when a link may not live on it
 bool receive_startup(tFrame* const frame, uint32_t cycle)
@@ -310,17 +325,11 @@ bool receive_startup(tFrame* const frame, uint32_t cycle)
     sender.NoAnswer(LINK_LANE_A); // the acks are of the Tx's last frames, only with the same keys of this link's
     uint8_t res = crypto.OpenStartup(data + 1, frame_for_me(frame));
     if (res == CRYPTO_STARTUP_REFUSED) return false;
-    if ((res == CRYPTO_STARTUP_SAME || res == CRYPTO_STARTUP_OTHERS) && frame_held_back(cycle)) return false;
+    if ((res == CRYPTO_STARTUP_SAME || res == CRYPTO_STARTUP_OTHERS) && frame_held_back(cycle)) return ask_for_keys(crypto.SessionRandom());
     if (frame_for_me(frame)) stats.received_LQ_serial = lq_from_bits(frame->tx.LQ_serial_u5, 5);
     switch (res) {
-    case CRYPTO_STARTUP_ASK: // from the Tx, but maybe long ago
-        if (link_well() || listen_alone) return false;
-        asked_session = crypto.StartupSession(data + 1);
-        if (vain_cycles && asked_session == vain_session) return false;
-        link_hello = true;
-        if (connected()) return false;
-        rx_keys = RX_KEYS_ASKED;
-        return true;
+    case CRYPTO_STARTUP_ASK:
+        return ask_for_keys(crypto.StartupSession(data + 1));
     case CRYPTO_STARTUP_OTHERS:
         rx_keys = RX_KEYS_GOOD;
         return true;
@@ -668,13 +677,21 @@ void own_clock_keep(tFrame* const frame, uint8_t antenna, uint32_t cycle)
 }
 
 
+// true: it is the cycle this end was in
+bool hops_follow(uint32_t cycle)
+{
+    hops_ahead = cycle - fhss.Cycle() - ((hopped) ? 0 : 1);
+    hopped = true;
+    return fhss.Follow(cycle);
+}
+
+
 // the frame is the Tx's: the cycle it was sent in, and its end, are where this end is now
 void frame_sets_cycle(tFrame* const frame, uint8_t antenna, uint32_t cycle)
 {
     if (net_on() && !lanes_heard) net.Take(frame);
     if (!lanes_heard) {
-        in_step = fhss.Follow(cycle);
-        hopped = true;
+        in_step = hops_follow(cycle);
         rxclock.Heard(antenna, frame_late_us(frame, antenna), Config.ReplyNominal);
         stats.valid_frames_received.Inc();
     }
@@ -693,7 +710,12 @@ bool take_frame(tFrame* const frame, uint8_t antenna, uint8_t lane)
 
     switch (frame_open(frame, cycle, 0, lane)) {
     case FRAME_OPEN_OK:
-        if (frame_held_back(cycle)) return false;
+        if (frame_held_back(cycle)) {
+            if (!ask_for_keys(crypto.SessionRandom())) return false;
+            own_clock_keep(frame, antenna, cycle);
+            frame_sets_cycle(frame, antenna, cycle);
+            return true;
+        }
         rx_keys = RX_KEYS_GOOD;
         frame_sets_cycle(frame, antenna, cycle);
         rx_silent_missed[lane] = 0;
@@ -733,8 +755,7 @@ void go_along_with(tFrame* const frame, uint8_t antenna)
     uint32_t cycle = net.CycleOf(frame);
     if (!fhss.Fits(antenna, cycle)) return;
     own_clock_keep(frame, antenna, cycle);
-    fhss.Follow(cycle);
-    hopped = true;
+    hops_follow(cycle);
     rxclock.Heard(antenna, frame_late_us(frame, antenna), true);
     connect_listen_cnt = 0;
     if (!along_cycles) along_cycles = 1;
