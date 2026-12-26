@@ -184,7 +184,7 @@ bool prepare_frame(uint8_t antenna)
 
     stats.last_transmit_antenna = antenna;
 
-    bool to_the_end = (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT || stream.On() || rx_update.On());
+    bool to_the_end = (link_mode_now() == SERIAL_LINK_MODE_TRANSPARENT || stream.On() || rx_update.On());
     sender.SetTries((one_way) ? 1 : link_tries(Config.Mode, to_the_end, Config.RxCount > 1, stats.FreshFrames()));
     if (!startup) load_payload(lanes, one_way);
     clock_cmds_update();
@@ -207,7 +207,7 @@ bool prepare_frame(uint8_t antenna)
     // what the answers may bring before the next frame would find no room there. Only transparent data is worth waiting for
     uint16_t answers_max = tx_link_data_max();
     bool hold = stream.Hold((Config.RxCount > 1) ? tx_answer_data_max() : answers_max);
-    if (!stream.Packed() && Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT &&
+    if (!stream.Packed() && link_mode_now() == SERIAL_LINK_MODE_TRANSPARENT &&
         port_hold.Update(sx_serial.tx_room(), answers_max, Config.frame_rate_ms)) hold = true;
 
     bool ok = true;
@@ -337,7 +337,7 @@ void receive_frame(uint8_t slot, tFrame* const frame)
     bool is_cmd = (frame->rx.kind == FRAME_KIND_CMD);
     // the receiver has not heard yet that the lanes are one: what it still sends on lane B it will send behind lane A's
     if (Config.Bonded && slot == BOND_LANE_B && bond_single && !is_cmd) return;
-    bool to_the_end = !is_cmd && (frame->rx.packed || Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT);
+    bool to_the_end = !is_cmd && (frame->rx.packed || link_mode_now() == SERIAL_LINK_MODE_TRANSPARENT);
     bool is_new = false;
     if (is_cmd || (frame->rx.kind == FRAME_KIND_DATA && slot_connected(slot))) {
         is_new = rarq[slot].Payload(frame->rx.seq_no, to_the_end);

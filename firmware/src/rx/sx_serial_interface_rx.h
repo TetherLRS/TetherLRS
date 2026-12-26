@@ -30,18 +30,18 @@ class tRxSxSerial : public tSerialBase
     // how much waits for the link, the ground leaves room for it
     uint16_t queued(void)
     {
-        if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) return mavlink.queued();
-        if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) return msp.queued();
+        if (SERIAL_LINK_MODE_IS_MAVLINK(link_mode_now())) return mavlink.queued();
+        if (SERIAL_LINK_MODE_IS_MSP(link_mode_now())) return msp.queued();
         return serial->bytes_available();
     }
 
     // all at once: byte by byte a full frame took an ESP8285 0.4 ms, while the ground waits for the answer
     uint16_t getbuf(uint8_t* const buf, uint16_t len_max) override
     {
-        if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) {
+        if (SERIAL_LINK_MODE_IS_MAVLINK(link_mode_now())) {
             return mavlink.getbuf(buf, len_max); // get from serial via MAVLink parser
         }
-        if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) {
+        if (SERIAL_LINK_MODE_IS_MSP(link_mode_now())) {
             return msp.getbuf(buf, len_max); // get from serial via MSP parser
         }
         uint16_t len = serial->getbuf(buf, len_max); // get from serial
@@ -59,11 +59,11 @@ class tRxSxSerial : public tSerialBase
     void putbuf(uint8_t* const buf, uint16_t len) override
     {
         serial_out2.putbuf(buf, len); // the link's data as it came, whatever the mode
-        if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) {
+        if (SERIAL_LINK_MODE_IS_MAVLINK(link_mode_now())) {
             mavlink.putbuf(buf, len); // send to serial via MAVLink parser
             return;
         }
-        if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) {
+        if (SERIAL_LINK_MODE_IS_MSP(link_mode_now())) {
             msp.putbuf(buf, len); // send to serial via MSP parser
             return;
         }
@@ -76,8 +76,8 @@ class tRxSxSerial : public tSerialBase
     uint16_t unpacked_room(void)
     {
         uint16_t room = serial->tx_room();
-        if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) return room;
-        bool is_mavlink = SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode);
+        if (link_mode_now() == SERIAL_LINK_MODE_TRANSPARENT) return room;
+        bool is_mavlink = SERIAL_LINK_MODE_IS_MAVLINK(link_mode_now());
         return (link_message_fits(room, (is_mavlink) ? LINK_MAVLINK_LEN_MAX : MSP_FRAME_LEN_MAX)) ? UINT16_MAX : 0;
     }
 

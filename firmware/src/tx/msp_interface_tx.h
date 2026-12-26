@@ -83,7 +83,7 @@ void tTxMsp::take(void)
 
 void tTxMsp::Do(void)
 {
-    if (!SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) return;
+    if (!SERIAL_LINK_MODE_IS_MSP(link_mode_now())) return;
 
     take();
     if (serial_data_old()) flush();

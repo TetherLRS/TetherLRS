@@ -38,6 +38,9 @@ class tTxSxSerial : public tSerialBase
     uint16_t unpacked_room(void);
 
   private:
+    // with several receivers the loopback test is with one, and the others' data is not the tool's
+    bool not_tested(uint8_t slot) const { return Setup.Rx.Test == RX_TEST_LOOPBACK && slot != tx_rx_selected(); }
+
     tSerialBase* ser;
 };
 
@@ -55,10 +58,10 @@ uint16_t tTxSxSerial::getbuf(uint8_t* const buf, uint16_t len_max)
 {
     if (!serial_link_up()) return 0;
 
-    if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) {
+    if (SERIAL_LINK_MODE_IS_MAVLINK(link_mode_now())) {
         return mavlink.getbuf(buf, len_max); // get from serial via MAVLink parser
     }
-    if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) {
+    if (SERIAL_LINK_MODE_IS_MSP(link_mode_now())) {
         return msp.getbuf(buf, len_max); // get from serial via MSP parser
     }
     return ser->getbuf(buf, len_max); // get from serial
@@ -67,13 +70,13 @@ uint16_t tTxSxSerial::getbuf(uint8_t* const buf, uint16_t len_max)
 
 void tTxSxSerial::putbuf_from(uint8_t slot, uint8_t* const buf, uint16_t len)
 {
-    if (!serial_link_up()) return;
+    if (!serial_link_up() || not_tested(slot)) return;
 
-    if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) { // this has to go via the parser
+    if (SERIAL_LINK_MODE_IS_MAVLINK(link_mode_now())) { // this has to go via the parser
         mavlink.putbuf(slot, buf, len);
         return;
     }
-    if (SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) { // this has to go via the parser
+    if (SERIAL_LINK_MODE_IS_MSP(link_mode_now())) { // this has to go via the parser
         msp.putbuf(buf, len);
         return;
     }
@@ -83,16 +86,16 @@ void tTxSxSerial::putbuf_from(uint8_t slot, uint8_t* const buf, uint16_t len)
 
 void tTxSxSerial::put_unpacked(uint8_t slot, uint8_t* const buf, uint16_t len)
 {
-    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) ser->putmsg(buf, len); else putbuf_from(slot, buf, len);
+    if (link_mode_now() != SERIAL_LINK_MODE_TRANSPARENT) putbuf_from(slot, buf, len); else if (!not_tested(slot)) ser->putmsg(buf, len);
 }
 
 
 uint16_t tTxSxSerial::unpacked_room(void)
 {
     uint16_t room = ser->tx_room();
-    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) return room;
+    if (link_mode_now() == SERIAL_LINK_MODE_TRANSPARENT) return room;
     if (!serial_link_up()) return UINT16_MAX;
-    bool is_mavlink = SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode);
+    bool is_mavlink = SERIAL_LINK_MODE_IS_MAVLINK(link_mode_now());
     if (!link_message_fits(room, (is_mavlink) ? LINK_MAVLINK_LEN_MAX : MSP_FRAME_LEN_MAX)) return 0;
     return (is_mavlink && mavlink.put_waiting()) ? 0 : UINT16_MAX; // the parser first, it holds a cycle's data
 }
@@ -110,7 +113,7 @@ void tTxSxSerial::flush(void)
 // the CLI on the same port that would take its bytes too
 void tTxSxSerial::discard(void)
 {
-    if (SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode) || SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) return;
+    if (SERIAL_LINK_MODE_IS_MAVLINK(link_mode_now()) || SERIAL_LINK_MODE_IS_MSP(link_mode_now())) return;
     uint8_t buf[64];
     while (ser->getbuf(buf, sizeof(buf))) {}
 }

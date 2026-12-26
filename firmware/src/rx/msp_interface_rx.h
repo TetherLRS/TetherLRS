@@ -89,7 +89,7 @@ void tRxMsp::take(void)
 
 void tRxMsp::Do(void)
 {
-    if (!SERIAL_LINK_MODE_IS_MSP(Setup.Rx.SerialLinkMode)) return;
+    if (!SERIAL_LINK_MODE_IS_MSP(link_mode_now())) return;
 
     uint32_t now_ms = millis32();
     take();

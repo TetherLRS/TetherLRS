@@ -206,7 +206,7 @@ void tTxMavlink::Do(void)
 #endif
     }
 
-    if (!SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) return;
+    if (!SERIAL_LINK_MODE_IS_MAVLINK(link_mode_now())) return;
 
     take();
     if (serial_data_old()) mem->to_link.Flush();
@@ -317,7 +317,7 @@ void tTxMavlink::port_do(void)
 
 void tTxMavlink::to_link(tMavlinkParser* const m)
 {
-    if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X && !link_packs() && m->Known()) {
+    if (link_mode_now() == SERIAL_LINK_MODE_MAVLINK_X && !link_packs() && m->Known()) {
         mem->to_link.PutBuf(mem->buf, m->Shorten(mem->buf, &mem->work));
     } else {
         mem->to_link.PutBuf(m->buf, m->Len());

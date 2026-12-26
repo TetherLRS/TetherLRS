@@ -31,6 +31,13 @@ extern tStats stats;
 [[maybe_unused]] static const void* link_memory_owner = nullptr;
 
 
+// Rx Ser Link Mode, but with Rx Test = loopback the tool's data goes through as it is, whatever the mode
+[[maybe_unused]] static uint8_t link_mode_now(void)
+{
+    return (Setup.Rx.Test == RX_TEST_LOOPBACK) ? SERIAL_LINK_MODE_TRANSPARENT : Setup.Rx.SerialLinkMode;
+}
+
+
 //-------------------------------------------------------
 // MAVLink
 //-------------------------------------------------------

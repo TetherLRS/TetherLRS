@@ -140,7 +140,7 @@ void tRxCli::Do(bool _allowed, bool unread)
 
     if (!allowed) unlock_pending = false;
 
-    if (unread && Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT) {
+    if (unread && link_mode_now() == SERIAL_LINK_MODE_TRANSPARENT) {
         uint8_t c;
         while (!unlock_pending && serial->getbuf(&c, 1)) Listen(&c, 1);
     }

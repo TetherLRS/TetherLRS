@@ -207,7 +207,7 @@ void tRxMavlink::Do(void)
 
     command_do(now_ms);
 
-    if (!SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) return;
+    if (!SERIAL_LINK_MODE_IS_MAVLINK(link_mode_now())) return;
 
     take();
     if (serial_data_old() || coalesce() != coalesced) {
@@ -238,7 +238,7 @@ void tRxMavlink::port_do(void)
     tMavlinkParser* m = &mem->port;
     while (serial->available()) {
         if (!m->Put(serial->getc())) continue;
-        if (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_MAVLINK_X && !link_packs() && m->Known()) {
+        if (link_mode_now() == SERIAL_LINK_MODE_MAVLINK_X && !link_packs() && m->Known()) {
             queue_put(mem->buf, m->Shorten(mem->buf, &mem->work), &m->result);
         } else {
             queue_put(m->buf, m->Len(), &m->result);

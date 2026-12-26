@@ -119,6 +119,7 @@ uint16_t rx_port_read(uint8_t* const data, uint16_t len_max)
 {
     if (Setup.Rx.Test == RX_TEST_LOOPBACK) {
         sx_serial.discard();
+        link_memory_owner = nullptr; // what waits in the mode's queue would be old after the test
         return loop_fifo.GetBuf(data, len_max);
     }
     return sx_serial.getbuf(data, len_max);
@@ -157,7 +158,7 @@ void rx_hold_update(void)
         rx_hold = !loop_fifo.HasSpace(rx_link_data_max());
         return;
     }
-    rx_hold = Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT &&
+    rx_hold = link_mode_now() == SERIAL_LINK_MODE_TRANSPARENT &&
               port_hold.Update(sx_serial.tx_room(), rx_link_data_max(), Config.frame_rate_ms);
 }
 
@@ -409,7 +410,7 @@ bool prepare_frame(uint8_t antenna)
     link_data_up_x8 += data_max * ((lanes) ? 2 : 1) - link_data_up_x8 / 8;
 
     // the Tx alone hears it, whatever the number of receivers
-    bool to_the_end = (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT || stream.On());
+    bool to_the_end = (link_mode_now() == SERIAL_LINK_MODE_TRANSPARENT || stream.On());
     sender.SetTries(link_tries(Config.Mode, to_the_end, false, stats.FreshFrames()));
 
     if (sender.arq[LINK_LANE_A].acked) rx_update.Arrived(sender.Tag(LINK_LANE_A));
@@ -586,7 +587,7 @@ void receive_frame(tFrame* const frame, uint8_t lane)
     stream.Heard(0, frame->tx.kind == FRAME_KIND_DATA && frame->data_len, frame->tx.packed);
 
     bool is_cmd = (frame->tx.kind == FRAME_KIND_CMD);
-    bool to_the_end = !is_cmd && (frame->tx.packed || (Setup.Rx.SerialLinkMode == SERIAL_LINK_MODE_TRANSPARENT && Config.RxCount <= 1 && !rx_silent));
+    bool to_the_end = !is_cmd && (frame->tx.packed || (link_mode_now() == SERIAL_LINK_MODE_TRANSPARENT && Config.RxCount <= 1 && !rx_silent));
     bool is_new = false;
     if (is_cmd || (frame->tx.kind == FRAME_KIND_DATA && connected())) {
         is_new = rarq[lane].Payload(frame->tx.seq_no, to_the_end);
