@@ -73,6 +73,22 @@ static void bind_all(const tSettings& tx_settings, const tSettings& rx_settings 
 }
 
 
+// the phrase, the number of receivers and each one's slot come with the firmware, nobody binds: the rest is set over the link
+static void flash_all(const char* count, const tSettings& tx_settings, const tSettings& rx_settings)
+{
+    static const char* const slots[] = { "0", "1", "2", "3" };
+    for (int n = 0; n < W.num; n++) power_on(n);
+    run_ms(1500);
+    for (int n = 1; n < W.num; n++) { set(n, { { "Rx Slot", slots[n - 1] } }); set(n, rx_settings); }
+    for (int n = 0; n < W.num; n++) set(n, { { "Bind Phrase", "simula" }, { "RF Band", "2.4" }, { "Rx Count", count } });
+    check_ms(run_until_true(20000, all_up), 20000, "connected without a bind");
+    for (auto& s : tx_settings) if (!W.node[0].fn->set(s.first, s.second)) { printf("  no setting %s = %s\n", s.first, s.second); failures++; }
+    get(0, "pstore");
+    run_ms(3000);
+    check_ms(run_until_true(20000, all_up), 20000, "and with what was set");
+}
+
+
 // for a while a device at each end sends, then all of it must be there; bytes a second
 static void data_both_ways(int up, int down, int seconds, const char* what, int receivers = 0, uint32_t baud = 115200)
 {
@@ -4367,8 +4383,11 @@ template <int SEED> static void s_user(void)
     user_baud = atoi(bauds[baud]);
     printf("       %s at %s, radios:%s\n", kinds[user_kind], bauds[baud], radios.c_str());
     char count[2] = { (char)('0' + W.num - 1), 0 };
-    bind_all({ { "Bind Phrase", "simula" }, { "RF Band", "2.4" }, { "Rx Count", count }, { "Mode", "Fast" }, { "Relay", (any(2)) ? "auto" : "off" } },
-             { { "Rx Ser Link Mode", kinds[user_kind] }, { "Rx Ser Baudrate", bauds[baud] } });
+    const tSettings rx_settings = { { "Rx Ser Link Mode", kinds[user_kind] }, { "Rx Ser Baudrate", bauds[baud] } };
+    const char* relay = (any(2)) ? "auto" : "off";
+    const char* seed = getenv("SIM_SEED");
+    if (((seed) ? atoi(seed) : SEED) % 4 == 3) flash_all(count, { { "Mode", "Fast" }, { "Relay", relay } }, rx_settings);
+    else bind_all({ { "Bind Phrase", "simula" }, { "RF Band", "2.4" }, { "Rx Count", count }, { "Mode", "Fast" }, { "Relay", relay } }, rx_settings);
 
     for (int i = 0; i < 30 && !failures; i++) {
         int n = 1 + any(W.num - 1);
