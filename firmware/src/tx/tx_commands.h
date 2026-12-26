@@ -134,7 +134,7 @@ void link_task_tick_ms(void)
 
 
 // the CLI's and the tool's tasks that found another one running wait here, in order, until it is done
-uint8_t link_task_queue[3];
+uint8_t link_task_queue[4]; // each of them once
 uint8_t link_task_queue_len;
 
 void link_task_queue_add(uint8_t task)
@@ -353,6 +353,9 @@ void link_task_update(void)
         doParamsStore = true;
         link_task_reset();
     }
+
+    // one that cannot go out, as on a channel that is always taken, lets the next one come
+    if (link_task == LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP && !link_task_sent && link_task_queue_len) link_task_reset();
 
     link_task_from_queue();
     rx_select_update();

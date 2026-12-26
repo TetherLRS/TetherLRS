@@ -473,6 +473,6 @@ INITCONTROLLER_END
     //-- The wireless module, configurations
 
     wireless_module.Do();
-    if (config_id.Do()) doParamsStore = true;
+    if (!setup_on_its_way() && config_id.Do()) doParamsStore = true;
 
 }//end of main_loop

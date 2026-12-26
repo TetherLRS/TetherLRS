@@ -375,6 +375,8 @@ bool tTxDisplay::edit_next(void) // false: that was all
 
 void tTxDisplay::edit_step(int8_t step)
 {
+    if (setup_storing()) return;
+
     uint8_t param_idx = param_at(sub);
     uint8_t* const value = params.Value(param_idx);
 

@@ -466,6 +466,7 @@ void tTxCli::link_key(void)
     if (!*text) {
         putsn(tlrs_key_is_set(Setup.LinkKey) ? "  link key: set" : "  link key: not set");
     } else {
+        if (Storing()) return;
         const char* const value = Value(text);
         if (!value || !tlrs_key_from_text(value, Setup.LinkKey)) { putsn("err: 64 hex digits, or none"); return; }
         putsn(tlrs_key_is_set(Setup.LinkKey) ? "  link key: set, pstore keeps it, the receiver needs the same" : "  link key: cleared, pstore keeps it");
@@ -481,6 +482,7 @@ void tTxCli::custom_plan(void)
 {
     tCommonSetup* const c = &Setup.Common[Config.ConfigId];
     if (!*text) { print_plan(c); return; }
+    if (Storing()) return;
 
     uint32_t v[4];
     uint8_t n = 0;
@@ -677,6 +679,7 @@ tTxCli::PRINT_ENUM tTxCli::print_frequencies(void)
 void tTxCli::scan_start(void)
 {
     if (bind.IsInBind()) { putsn("err: binding"); return; }
+    if (Storing()) return;
     putsn("  scans the channels, the link stops meanwhile: -dBm by channel, for a minute");
     putsn("  send any character to stop");
     scan.Start();

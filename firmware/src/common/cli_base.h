@@ -99,13 +99,19 @@ class tCliBase
         return (value) ? value : "?";
     }
 
+    // what is set or stops the link now would come between the store and the receivers
+    bool Storing(void)
+    {
+        if (!setup_storing()) return false;
+        putsn("err: storing, try again");
+        return true;
+    }
+
     PARAM_SET_ENUM ParamSet(uint8_t idx, const char* const value)
     {
         PARAM_SET_ENUM res = params.SetText(idx, value);
         if (res == PARAM_REFUSED) {
-            if (setup_storing()) {
-                putsn("err: storing, try again");
-            } else
+            if (Storing()) return res;
             if (idx == PARAM_OF(Common[0].Privacy) && !key_shared()) {
                 putsn("err: the receiver does not have this radio's key, bind them first or set the same link key in both");
             } else {

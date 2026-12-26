@@ -69,12 +69,15 @@ class tTxTasks
         return item.task;
     }
 
-    // the next one starts the radio over, or takes back what is not stored
+    // the next one starts the radio over, stops its loop, or takes back what is not stored
     bool EndsLink(void) const
     {
-        if (!num) return false;
-        uint8_t task = queue[0].task;
-        return (task == TASK_PARAM_RELOAD || task == TASK_CHANGE_CONFIG_ID || task == TASK_RESTART_CONTROLLER || task == TASK_SYSTEM_BOOT);
+        switch ((num) ? queue[0].task : TASK_NONE) {
+        case TASK_PARAM_RELOAD: case TASK_CHANGE_CONFIG_ID: case TASK_RESTART_CONTROLLER: case TASK_SYSTEM_BOOT:
+        case TASK_ESPBRIDGE_FLASH: case TASK_ESPBRIDGE_PASSTHROUGH: case TASK_HC04BRIDGE_PASSTHROUGH:
+            return true;
+        }
+        return false;
     }
 
     // of the one Next() gave

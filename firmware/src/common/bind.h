@@ -22,9 +22,6 @@
 
 extern volatile uint32_t millis32(void);
 extern bool connected(void);
-#ifdef DEVICE_IS_TRANSMITTER
-extern bool connected_once;
-#endif
 #ifdef DEVICE_IS_RECEIVER
 extern void clock_reset(uint8_t antenna);
 extern uint32_t device_random(void);
@@ -84,6 +81,7 @@ class tBind
     tBindFrame* Frame(void) { return &frame; }
 #ifdef DEVICE_IS_TRANSMITTER
     void Sent(void); // it went out: not each one may
+    void Linked(void); // a receiver did
 #endif
     uint8_t ReadFrame(uint8_t antenna, bool sets_clock); // RX_STATUS_ENUM
 
@@ -110,6 +108,7 @@ class tBind
 #ifdef DEVICE_IS_TRANSMITTER
     void take_modes(uint16_t modes);
     uint8_t slot;
+    uint8_t linked_config; // that a receiver linked with since the power came, plus one: a store starts the rest over
     bool others; // receivers were there, which stay in the mode they have
     bool modes_known; // the receiver told its
     bool key_turn; // the public half and the sealed key go by turns
@@ -175,7 +174,7 @@ uint8_t tBind::Do(void)
         wanted = false;
         in_bind = true;
 #ifdef DEVICE_IS_TRANSMITTER
-        others = (Config.RxCount > 1 && connected_once); // also when they are not heard just now
+        others = (Config.RxCount > 1 && linked_config == Config.ConfigId + 1); // also when they are not heard just now
         if (others) setup_reload(); // what is not stored would not get to them
 #endif
         return BIND_TASK_START;
@@ -341,6 +340,12 @@ void tBind::MakeFrame(void)
         }
     }
     frame.crc = fmav_crc_calculate((uint8_t*)&frame, FRAME_TX_RX_LEN - 2);
+}
+
+
+void tBind::Linked(void)
+{
+    if (!in_bind) linked_config = Config.ConfigId + 1;
 }
 
 

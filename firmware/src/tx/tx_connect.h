@@ -187,6 +187,7 @@ void slot_connect_heard(uint8_t slot)
     rs->connected_once = true;
     connected_once = true;
     channel_watch.Tell();
+    bind.Linked();
     if (!bind.IsInBind()) event_log.LinkUp(Config.Mode, Config.FrequencyBand, slot);
     // its setup, when not known, is asked for by link_task_pick()
 }
