@@ -178,7 +178,10 @@ static bool start_in_between(int seed)
     size_t at = 0, start = 0;
     for (int f = 0; f < 3000 && out.size() < in.size(); f++) {
         for (int n = rnd(100); n && enc.HasRoom() && at < in.size(); n--) enc.Put(in[at++]);
-        if (!rnd(12) && out.size() >= start) { enc.AskStart(); start = at + 1; } // one at a time, as the stream asks for the other one's
+        if (!rnd(12) && out.size() >= start) { // one at a time, as the stream asks for the other one's
+            if (rnd(2)) enc.AskStart(); else enc.Restart(); // asked for by an end that can read it by now
+            start = at + 1;
+        }
         if (dec.HasSpace(60)) {
             uint8_t len = enc.GetBuf(buf, 60);
             if (len) dec.Put(buf, len);

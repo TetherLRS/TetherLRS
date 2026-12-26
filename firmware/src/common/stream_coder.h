@@ -62,23 +62,19 @@ template <uint16_t PLACES, uint8_t KINDS, uint16_t FIFO> class tStreamEncoder
         begin((both) ? STREAM_START_BOTH : STREAM_START_THIS);
     }
 
-    // the other end asks for it: it can not read what is made already
+    // the other end asks for it. After what is made already: it may have asked before it got the last start, and reads that
     void Restart(void)
     {
         if (start_after || starting) return; // one is on its way
-        fifo.Init();
+        flush();
+        start_after = fifo.Available();
         begin(STREAM_START_THIS);
     }
 
-    // the other end's stream makes no sense. Its end may find the same of this one: the question comes with a start, after
-    // what is made already
+    // the other end's stream makes no sense. Its end may find the same of this one: the question comes with a start
     void AskStart(void)
     {
-        if (!start_after && !starting) {
-            flush();
-            start_after = fifo.Available();
-            begin(STREAM_START_THIS);
-        }
+        Restart();
         escape(STREAM_ESC_ASK);
     }
 
