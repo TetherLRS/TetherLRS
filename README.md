@@ -8,7 +8,7 @@ radio, and any receiver board can be either end of it. It began as [mLRS](https:
 libraries for the radio chips and much of its MAVLink handling; since 2.0 the link is its own
 ([how it works](firmware/HOW_IT_WORKS.md)).
 
-**Status: 2.0 in development** on the `dev` branch; 1.0 is the released version. Built for the boards in
+**Status: 2.0 is a release candidate**, on the `dev` branch; 1.0 is the stable version. Built for the boards in
 [Hardware](#hardware). Read the [disclaimer](#disclaimer-and-responsibility) before you transmit.
 
 ## What it does

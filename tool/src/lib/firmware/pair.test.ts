@@ -36,8 +36,8 @@ describe('the ground radio and its receivers in one go', () => {
   it('both get it, the receiver first', async () => {
     await connect();
     expect(pair.rows.map((r) => [r.title, r.runs, r.info?.version, r.why])).toEqual([
-      ['Receiver', 'v2.0-dev', NEW, undefined],
-      ['Ground radio', 'v2.0-dev', NEW, undefined],
+      ['Receiver', 'v2.0-RC1', NEW, undefined],
+      ['Ground radio', 'v2.0-RC1', NEW, undefined],
     ]);
     const run = pair.start();
     const order: string[] = [];
@@ -74,13 +74,13 @@ describe('the ground radio and its receivers in one go', () => {
     port.rxUpdate.goesBack = true;
     await pair.start();
     expect(pair.error).toMatch(/^Receiver: it is back with the firmware it had/);
-    expect(port.txVersion).toBe('v2.0-dev');
+    expect(port.txVersion).toBe('v2.0-RC1');
     pair.clear();
     const run = pair.start();
     pair.stop();
     await run;
     expect(pair.error).toMatch(/^Stopped\. Nothing has changed/);
-    expect(app.version).toMatchObject({ txVersion: 'v2.0-dev', rxVersion: 'v2.0-dev' });
+    expect(app.version).toMatchObject({ txVersion: 'v2.0-RC1', rxVersion: 'v2.0-RC1' });
     await app.disconnect();
   }, 60000);
 
@@ -91,7 +91,7 @@ describe('the ground radio and its receivers in one go', () => {
     expect(pair.rows.map((r) => r.why)).toEqual([expect.stringMatching(/no room/), expect.stringMatching(/does not take over its settings/)]);
     await pair.start();
     expect(pair.running).toBe(false);
-    expect(port.txVersion).toBe('v2.0-dev');
+    expect(port.txVersion).toBe('v2.0-RC1');
     await app.disconnect();
   }, 20000);
 });

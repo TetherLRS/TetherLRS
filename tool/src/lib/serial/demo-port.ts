@@ -42,7 +42,7 @@ export class DemoSerialPort {
   private linkKey = false;
   private plan = { centre: 869525, span: 250, lbt: 1, dbm: 27 };
   rxConnected = true;
-  txVersion = 'v2.0-dev';
+  txVersion = 'v2.0-RC1';
   private updates = [0, 1, 2, 3].map(
     () =>
       new DemoRxUpdate(

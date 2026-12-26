@@ -1,6 +1,6 @@
 [package]
 name = "tetherlrs-tool"
-version = "2.0.0"
+version = "2.0.0-rc.1"
 description = "TetherLRS configuration and firmware tool"
 authors = ["TetherLRS contributors"]
 license = "GPL-3.0-only"

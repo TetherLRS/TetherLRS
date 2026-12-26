@@ -9,7 +9,7 @@ const BYTES_PER_MS = 60;
 
 export class DemoRxUpdate {
   running = 'd0d1d2d3d4d5d6d7';
-  version = 'v2.0-dev';
+  version = 'v2.0-RC1';
   goesBack = false; // the new firmware finds no ground radio
   tmoMs = 3000; // of the ground radio's command, without a byte from the app
   private rest: Uint8Array = new Uint8Array();
