@@ -10,6 +10,7 @@ Run it again after an mLRS update brings new receivers; --check only says whethe
 import configparser
 import os
 import sys
+from pathlib import Path
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SRC = os.path.join(ROOT, 'platformio.ini')
@@ -90,8 +91,7 @@ def generate():
 if __name__ == '__main__':
     text = generate()
     if '--check' in sys.argv:
-        current = open(OUT, encoding='utf-8').read() if os.path.exists(OUT) else ''
-        if current != text:
+        if not os.path.exists(OUT) or Path(OUT).read_text(encoding='utf-8') != text:
             print('platformio-tetherlrs.ini is out of date: run python tools/tetherlrs_tx_envs.py')
             sys.exit(1)
         print('platformio-tetherlrs.ini up to date')

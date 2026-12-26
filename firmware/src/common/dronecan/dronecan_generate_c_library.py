@@ -24,10 +24,7 @@ outdir = 'out'
 def kill_outdir():
     print('----------')
     print('kill out dir')
-    try:
-        shutil.rmtree(outdir)
-    except:
-        pass
+    shutil.rmtree(outdir, ignore_errors=True)
     os.mkdir(outdir)
     print('----------')
 
@@ -37,7 +34,7 @@ def os_system(arg):
     if res != 0:
         print('# ERROR (errno =',res,') DONE #')
         os.system("pause")
-        exit(1)
+        sys.exit(1)
 
 
 def generate_dsdl():
@@ -95,30 +92,26 @@ def remove_dsdl():
 
 
 def call_replace_h(filepath, filename):
-    F = open(os.path.join(filepath,filename), mode='r')
-    content = F.read()
-    F.close()
+    with open(os.path.join(filepath,filename), mode='r') as F:
+        content = F.read()
 
 #    content1 = re.sub(r'#include <canard.h>', r'#include "../../libcanard/canard.h" //XX#include <canard.h>', content)
     content1 = re.sub(r'#include <canard.h>', r'#include "../../../../modules/stm32-dronecan-lib/libcanard/canard.h" //XX#include <canard.h>', content)
     content2 = re.sub(r'#include <uavcan.([a-zA-Z\._]+?).h>', r'#include "uavcan.\1.h" //XX#include <uavcan.\1.h>', content1)
 
-    F = open(os.path.join(filepath,filename), mode='w')
-    F.write(content2)
-    F.close()
+    with open(os.path.join(filepath,filename), mode='w') as F:
+        F.write(content2)
 
 
 def call_replace_c(filepath, filename):
-    F = open(os.path.join(filepath,filename), mode='r')
-    content = F.read()
-    F.close()
+    with open(os.path.join(filepath,filename), mode='r') as F:
+        content = F.read()
 
     content1 = re.sub(r'#include <uavcan.([a-zA-Z\._]+?).h>', r'#include "../include/uavcan.\1.h" //XX#include <uavcan.\1.h>', content)
     content2 = re.sub(r'#include <dronecan.([a-zA-Z\._]+?).h>', r'#include "../include/dronecan.\1.h" //XX#include <dronecan.\1.h>', content1)
 
-    F = open(os.path.join(filepath,filename), mode='w')
-    F.write(content2)
-    F.close()
+    with open(os.path.join(filepath,filename), mode='w') as F:
+        F.write(content2)
 
 
 def correct_dsdl():

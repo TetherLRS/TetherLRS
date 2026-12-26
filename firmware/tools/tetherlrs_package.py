@@ -10,6 +10,7 @@ writes <out dir>/<env>/:
 ESP8266 builds have no separate bootloader, there full.bin is firmware.bin.
 '''
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -57,11 +58,8 @@ if os.path.exists(bootloader):
     chip, bootloader_offset = CHIPS[header[12] | (header[13] << 8)]
     parts = [(bootloader_offset, bootloader), (0x8000, os.path.join(BUILD, 'partitions.bin')),
              (0xE000, BOOT_APP0), (0x10000, firmware)]
-    try: # the CI installs esptool, a local PlatformIO has its own
-        import esptool
-        cmd = [sys.executable, '-m', 'esptool']
-    except ImportError:
-        cmd = [sys.executable, ESPTOOL]
+    # the CI installs esptool, a local PlatformIO has its own
+    cmd = [sys.executable] + (['-m', 'esptool'] if importlib.util.find_spec('esptool') else [ESPTOOL])
     cmd += ['--chip', chip, 'merge_bin', '-o', os.path.join(OUT, 'full.bin')]
     for offset, path in parts:
         cmd += [hex(offset), path]

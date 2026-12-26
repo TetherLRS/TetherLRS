@@ -22,6 +22,7 @@ import os
 import re
 import sys
 from collections import Counter
+from pathlib import Path
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 TARGETS = next((a for a in sys.argv[1:] if not a.startswith('--')), os.path.join(ROOT, 'elrs-targets'))
@@ -695,7 +696,7 @@ if __name__ == '__main__':
     configs, left_out = generate(covered_by_hand())
     out = files(configs, left_out)
     if '--check' in sys.argv:
-        stale = [p for p, t in out.items() if not os.path.exists(p) or open(p, encoding='utf-8').read() != t]
+        stale = [p for p, t in out.items() if not os.path.exists(p) or Path(p).read_text(encoding='utf-8') != t]
         stale += [os.path.join(GEN, f) for f in os.listdir(GEN) if os.path.join(GEN, f) not in out] if os.path.isdir(GEN) else []
         if stale:
             print('out of date:', *stale, 'run python tools/tetherlrs_gen_elrs.py', sep='\n  ')

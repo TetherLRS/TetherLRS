@@ -9,15 +9,10 @@
  python script to generate esp-uartX.h librarires
 ********************************************************
 '''
-import re
-import datetime
-
-
 templatefname = "esp-uart-template.h"
     
-F = open(templatefname, "r")
-templatecode = F.read()
-F.close()
+with open(templatefname, "r") as F:
+    templatecode = F.read()
 
 def generate(code, periphname):
     outfname = "esp-"+periphname+".h"
@@ -25,9 +20,8 @@ def generate(code, periphname):
     code1 = code.replace('UART$',periphname.upper())
     code2 = code1.replace('uart$',periphname)
     code3 = code2.replace('CONV$','0')
-    F = open(outfname, "w")
-    F.write(code3)
-    F.close() 
+    with open(outfname, "w") as F:
+        F.write(code3)
 
 generate(templatecode, 'uart')
 generate(templatecode, 'uartb')

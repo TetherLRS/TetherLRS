@@ -14,7 +14,6 @@
 ********************************************************
 '''
 import os
-import pathlib
 import shutil
 import re
 import sys
@@ -39,7 +38,7 @@ def find_pio_exe():
         if os.path.exists(pio):
             return pio
     print('ERROR: PlatformIO not found, install it or add it to the PATH')
-    exit(1)
+    sys.exit(1)
 
 
 
@@ -65,9 +64,8 @@ HASHSTR = ''
 
 def mlrs_set_version():
     global VERSIONONLYSTR
-    F = open(os.path.join(DIR,'common','common_conf.h'), mode='r')
-    content = F.read()
-    F.close()
+    with open(os.path.join(DIR,'common','common_conf.h'), mode='r') as F:
+        content = F.read()
 
     if VERSIONONLYSTR != '':
         print('VERSIONONLYSTR =', VERSIONONLYSTR)
@@ -81,7 +79,7 @@ def mlrs_set_version():
         print('----------------------------------------')
         print('ERROR: VERSIONONLYSTR not found')
         os.system('pause')
-        exit()
+        sys.exit(1)
 
 
 def mlrs_set_branch_hash(version_str):

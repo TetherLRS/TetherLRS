@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 OUT = os.path.join(ROOT, '..', 'tool', 'src', 'lib', 'firmware', 'elrs-products.json')
@@ -108,8 +109,7 @@ if __name__ == '__main__':
     targets = os.path.dirname(arg) if arg.endswith('.json') else arg
     text, n = products(targets)
     if '--check' in sys.argv:
-        current = open(OUT, encoding='utf-8').read() if os.path.exists(OUT) else ''
-        if current != text:
+        if not os.path.exists(OUT) or Path(OUT).read_text(encoding='utf-8') != text:
             print('elrs-products.json is out of date: run python tools/tetherlrs_elrs_products.py')
             sys.exit(1)
         print('elrs-products.json up to date')

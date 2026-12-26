@@ -6,7 +6,6 @@ Copyright (c) OlliW, OlliW42, www.olliw.eu
 '''
 import os
 import shutil
-import re
 import sys
 
 
@@ -36,10 +35,7 @@ xmlfile = mavlinkdialect
 
 print('----------')
 print('kill out dir')
-try:
-    shutil.rmtree(outdir)
-except:
-    pass    
+shutil.rmtree(outdir, ignore_errors=True)
 os.mkdir(outdir)
 print('----------')
 
@@ -52,5 +48,5 @@ try:
 except Exception as ex:
     exStr = str(ex)
     print('Error Generating Headers','{0!s}'.format(exStr))
-    exit()
+    sys.exit(1)
 
