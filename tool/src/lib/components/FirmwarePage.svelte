@@ -89,7 +89,7 @@
   }
 
   function save(data: Uint8Array, name: string) {
-    const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
+    const url = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: name });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);

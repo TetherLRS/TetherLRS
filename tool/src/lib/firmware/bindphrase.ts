@@ -89,5 +89,5 @@ export async function writeBindPhrase(img: Uint8Array, start: number, esp32: boo
     v.setUint32(crcAt, img.length, true);
     v.setUint32(crcAt + 4, crc, true);
   }
-  if (l.sha) img.set(new Uint8Array(await crypto.subtle.digest('SHA-256', img.subarray(start, l.checksumAt + 1))), l.checksumAt + 1);
+  if (l.sha) img.set(new Uint8Array(await crypto.subtle.digest('SHA-256', img.slice(start, l.checksumAt + 1))), l.checksumAt + 1);
 }

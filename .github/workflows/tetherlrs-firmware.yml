@@ -37,7 +37,7 @@ jobs:
         run: |
           npm ci
           npx vitest run
-          npx svelte-check --threshold error
+          npm run check -- --threshold error
 
   # mLRS's own build script with Arm's toolchain, the ST drivers and the DroneCAN library it generates
   stm32:
