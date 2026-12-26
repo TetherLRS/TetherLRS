@@ -1092,7 +1092,7 @@ void _fmavX_payload_decompress(uint8_t* const payload_out, uint16_t* const len_o
 
 CHECKRANGE(len,258);
 
-    while (1) {
+    while (*len_out < UINT8_MAX) { // more is damaged
         uint8_t c;
 
         // get next code
@@ -1140,13 +1140,13 @@ CHECKRANGE(*len_out,256);
                 break;
             case MAVLINKX_CODE_0_RLE:
                 if (!_fmavX_decode_get_bits(&c, len, 8)) return; // end
-CHECKRANGE(*len_out+c,256);
+                if (*len_out + c > UINT8_MAX) return;
                 memset(&payload_out[*len_out], 0, c);
                 *len_out += c;
                 break;
             case MAVLINKX_CODE_255_RLE:
                 if (!_fmavX_decode_get_bits(&c, len, 8)) return; // end
-CHECKRANGE(*len_out+c,256);
+                if (*len_out + c > UINT8_MAX) return;
                 memset(&payload_out[*len_out], 0xFF, c);
                 *len_out += c;
                 break;
