@@ -227,11 +227,8 @@ bool cycle_receive(void)
     }
 
     if (net_on()) {
-        uint8_t heard = 0;
-        for (uint8_t s = 0; s < Config.RxCount; s++) if (rxslot[s].heard || rxslot[s].asks) heard |= 1 << s;
-        uint8_t none_due = net.Over(heard);
         for (uint8_t s = 0; s < Config.RxCount; s++) {
-            if (!(none_due & (1 << s))) continue;
+            if (net.Over(s, rxslot[s].heard || rxslot[s].asks)) continue;
             rxslot[s].lq.NoneDue();
             rxslot[s].lq_serial.NoneDue();
             if (s == rx_selected) { stats.valid_frames_received.NoneDue(); stats.serial_data_received.NoneDue(); }

@@ -458,14 +458,11 @@ void answers_update(void)
         return;
     }
 
-    bool all_have_it = true;
     uint8_t waits_for = slots_connected() | ((link_task_stores()) ? store_slots : 0);
     for (uint8_t s = 0; s < Config.RxCount; s++) {
-        if (!(waits_for & (1 << s))) continue;
-        if (rxslot[s].heard && sender.arq[LINK_LANE_A].Has(rxslot[s].ack)) acked_slots |= (1 << s);
-        if (!(acked_slots & (1 << s))) all_have_it = false;
+        if ((waits_for & (1 << s)) && rxslot[s].heard && sender.arq[LINK_LANE_A].Has(rxslot[s].ack)) acked_slots |= (1 << s);
     }
-    sender.Answer(LINK_LANE_A, all_have_it);
+    sender.Answer(LINK_LANE_A, !(waits_for & ~acked_slots));
     for (uint8_t s = 0; s < Config.RxCount; s++) if (rxslot[s].heard) sender.SkipIdle(rxslot[s].ack);
 }
 

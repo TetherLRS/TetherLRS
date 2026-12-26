@@ -126,37 +126,23 @@ class tTxNet
         rx[s].hears[told >> NET_LEVEL_SHIFT] = told & NET_LEVEL_MASK;
     }
 
-    // the cycle is over; a bit for each receiver that was heard. Returns those of which no frame was due
-    uint8_t Over(uint8_t heard)
+    // the cycle is over, for each receiver whether it was heard. False: no frame of it was due
+    bool Over(uint8_t s, bool heard)
     {
-        uint8_t none_due = 0;
-        for (uint8_t s = 0; s < Config.RxCount; s++) {
-            tRx* r = &rx[s];
-            bool own = plan.Own(s, Config.RxCount) < Config.RxCount;
-            if (own) r->direct += (((r->both) ? 255 : 0) - r->direct) / 8;
-            r->both = false;
-            if (r->direct < NET_HIDDEN) r->help = true;
-            if (r->direct > NET_DIRECT) r->help = false;
+        tRx* r = &rx[s];
+        bool own = plan.Own(s, Config.RxCount) < Config.RxCount;
+        if (own) r->direct += (((r->both) ? 255 : 0) - r->direct) / 8;
+        r->both = false;
+        if (r->direct < NET_HIDDEN) r->help = true;
+        if (r->direct > NET_DIRECT) r->help = false;
 
-            bool repeated = false;
-            for (uint8_t i = 0; i < Config.RxCount; i++) if (plan.Repeats(i) && !(plan.repeat && !i) && plan.whose[i] == s) repeated = true;
-            if (heard & (1 << s)) {
-                r->fails = 0;
-                r->waits = false;
-            } else
-            if (repeated && !own) { // that was its last chance
-                r->waits = false;
-                if (r->fails < 250) r->fails++;
-            } else
-            if (own) { // with a repeated frame of the Tx one of the others may have heard its answer
-                r->waits = plan.repeat;
-                r->tried = repeated;
-                if (r->waits) none_due |= 1 << s; // it comes in the next one
-            } else {
-                none_due |= 1 << s;
-            }
-        }
-        return none_due;
+        bool repeated = false; // its own frame, by another one
+        for (uint8_t i = 0; i < Config.RxCount; i++) if (plan.who[i] != plan.whose[i] && plan.whose[i] == s) repeated = true;
+        if (heard) { r->fails = 0; r->waits = false; return true; }
+        if (!own && !repeated) return false;
+        r->waits = own && plan.repeat; // one of the others may have heard its answer, and it comes in the next one
+        if (own) r->tried = repeated; else if (r->fails < 250) r->fails++; // that was its last chance
+        return !r->waits;
     }
 
     bool Hidden(uint8_t s) const { return rx[s].help; }
@@ -197,12 +183,16 @@ class tTxNet
     // who is in between, or with spare the next best; Config.RxCount: nobody
     uint8_t choose(uint8_t s, bool spare)
     {
-        uint8_t best = num, second = num;
+        uint8_t best = num, second = num, best_way = 0, second_way = 0;
         for (uint8_t r = 0; r < num; r++) {
             uint8_t w = way(s, r);
-            if (!w) continue;
-            if (best >= num || w > way(s, best)) { second = best; best = r; }
-            else if (second >= num || w > way(s, second)) second = r;
+            if (w > best_way) {
+                second = best; second_way = best_way;
+                best = r; best_way = w;
+            } else
+            if (w > second_way) {
+                second = r; second_way = w;
+            }
         }
         if (best >= num || (!here(s) && rx[s].fails >= 2)) { // nobody hears it: one after the other
             uint8_t could[4], n = 0;
@@ -211,7 +201,8 @@ class tTxNet
             return rx[s].via = could[rx[s].calls % n];
         }
         uint8_t via = rx[s].via;
-        if (via != best && way(s, via) && way(s, via) + NET_BETTER > way(s, best)) { // no change for so little
+        uint8_t via_way = way(s, via);
+        if (via != best && via_way && via_way + NET_BETTER > best_way) { // no change for so little
             second = best;
             best = via;
         }

@@ -113,10 +113,7 @@ bool link_task_to_all(void)
 
 bool link_task_all_answered(void)
 {
-    for (uint8_t s = 0; s < Config.RxCount; s++) {
-        if (slot_connected(s) && !(link_task_answers & (1 << s))) return false;
-    }
-    return true;
+    return !(slots_connected() & ~link_task_answers);
 }
 
 
@@ -185,7 +182,7 @@ void link_task_from_queue(void)
 void link_task_pick(void)
 {
     if (link_task != LINK_TASK_NONE || bind.IsInBind()) return;
-    if (Setup.Tx[Config.ConfigId].Downlink == TX_DOWNLINK_OFF) { // a silent receiver never asks for the keys
+    if (link_one_way()) { // a silent receiver never asks for the keys
         if (!crypto.PrivacyLevel()) return;
         if (!fhss.MeetsNext()) {
             if (++link_startup_cnt < ONE_WAY_STARTUP_CYCLES) return;
