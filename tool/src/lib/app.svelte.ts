@@ -18,9 +18,9 @@ import { buildReport, systemOf, type ReportParts } from './report';
 import { isNewer, major } from './versions';
 import { version as TOOL_VERSION } from '../../package.json';
 
-export type Page = 'device' | 'params' | 'link' | 'history' | 'terminal' | 'firmware';
+export type Page = 'device' | 'params' | 'link' | 'test' | 'history' | 'terminal' | 'firmware';
 // the pages that show the link live: between them the stats stream goes on, so the graphs keep their minute
-export const statsPage = (p: Page) => p === 'device' || p === 'link';
+export const statsPage = (p: Page) => p === 'device' || p === 'link' || p === 'test';
 export type ConnState = 'idle' | 'connecting' | 'connected' | 'busy';
 
 // the web app on GitHub Pages has the firmware next to it; the desktop app and a local dev server fetch it from there, a
@@ -719,7 +719,7 @@ class App {
     if (!this.tx || !c || this.streaming) return;
     const say = (...lines: string[]) => (this.terminal = [...this.terminal, ...lines].slice(-1000));
     if (/^(exit|ato|systemboot|stats|scan)$/i.test(c)) {
-      say(`> ${c}`, `  ${c === 'stats' || c === 'scan' ? 'use the Link page' : c === 'systemboot' ? 'use the Firmware page' : 'use Disconnect'} for this`);
+      say(`> ${c}`, `  ${c === 'stats' ? 'use the Link page' : c === 'scan' ? 'use the Test page' : c === 'systemboot' ? 'use the Firmware page' : 'use Disconnect'} for this`);
       return;
     }
     if (c === 'pstore') {

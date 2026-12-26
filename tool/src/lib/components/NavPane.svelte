@@ -7,6 +7,7 @@
     { page: 'device', label: 'Device', icon: 'device', needsDevice: false },
     { page: 'params', label: 'Parameters', icon: 'params', needsDevice: true },
     { page: 'link', label: 'Link', icon: 'link', needsDevice: true },
+    { page: 'test', label: 'Test', icon: 'test', needsDevice: true },
     { page: 'history', label: 'History', icon: 'history', needsDevice: true },
     { page: 'terminal', label: 'Terminal', icon: 'terminal', needsDevice: false },
     { page: 'firmware', label: 'Firmware', icon: 'firmware', needsDevice: false },
@@ -29,7 +30,7 @@
   <ul>
     {#each items as item}
       <li>
-        <button class="item" class:selected={app.page === item.page} disabled={(item.needsDevice && !app.connected) || ((item.page === 'link' || item.page === 'history') && !!app.version?.onlyRx)} onclick={() => go(item.page)} title={item.label}>
+        <button class="item" class:selected={app.page === item.page} disabled={(item.needsDevice && !app.connected) || (['link', 'test', 'history'].includes(item.page) && !!app.version?.onlyRx)} onclick={() => go(item.page)} title={item.label}>
           <Icon name={item.icon} />
           <span class="label">{item.label}</span>
         </button>

@@ -79,7 +79,6 @@
     flex: 1;
     display: flex;
     gap: var(--space-3);
-    min-height: 220px;
   }
   .axis {
     display: flex;
@@ -91,8 +90,7 @@
   }
   svg {
     flex: 1;
-    width: 100%;
-    height: auto;
+    contain: size; /* as tall as its box, not as its width asks */
     border-left: 1px solid var(--stroke-control);
     border-bottom: 1px solid var(--stroke-control);
   }

@@ -7,13 +7,14 @@
   import DevicePage from '$lib/components/DevicePage.svelte';
   import ParamsPage from '$lib/components/ParamsPage.svelte';
   import LinkPage from '$lib/components/LinkPage.svelte';
+  import TestPage from '$lib/components/TestPage.svelte';
   import FirmwarePage from '$lib/components/FirmwarePage.svelte';
   import HistoryPage from '$lib/components/HistoryPage.svelte';
   import TerminalPage from '$lib/components/TerminalPage.svelte';
   import { note } from '$lib/journal';
   import { isDesktop } from '$lib/serial/ports';
 
-  const titles = { device: 'Device', params: 'Parameters', link: 'Link', history: 'History', terminal: 'Terminal', firmware: 'Firmware' };
+  const titles = { device: 'Device', params: 'Parameters', link: 'Link', test: 'Test', history: 'History', terminal: 'Terminal', firmware: 'Firmware' };
   const RELEASES = 'https://github.com/TetherLRS/TetherLRS/releases';
 
   // the web app is always the one of the site
@@ -30,7 +31,7 @@
 <div class="shell">
   <NavPane />
   <main>
-    <div class="content">
+    <div class="content" class:fill={app.page === 'link'}>
       <h1>{titles[app.page]}</h1>
       {#if app.error}
         <InfoBar kind="error" text={app.error} onclose={() => (app.error = '')} />
@@ -47,6 +48,8 @@
         <ParamsPage />
       {:else if app.page === 'link'}
         <LinkPage />
+      {:else if app.page === 'test'}
+        <TestPage />
       {:else if app.page === 'history'}
         <HistoryPage />
       {:else if app.page === 'terminal'}
@@ -79,6 +82,11 @@
     gap: var(--space-3);
     padding: var(--space-5) var(--space-6) 0;
     container: content / inline-size; /* the pages lay out by the width they get, not the window's */
+  }
+  /* a page that is as tall as the window */
+  .fill {
+    min-height: 100%;
+    padding-bottom: var(--space-5);
   }
   h1 {
     margin-bottom: var(--space-2);

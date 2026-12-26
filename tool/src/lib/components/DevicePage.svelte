@@ -209,7 +209,7 @@
 {#if app.connected && !app.version?.onlyRx && !app.binding}
   <section class="glance">
     {#if shownRx}<h2>Link with {shownRx.title}</h2>{/if}
-    <LinkTiles {metrics} selected={shown.key} grid onselect={(k) => (app.linkMetric = k)} />
+    <LinkTiles {metrics} selected={shown.key} onselect={(k) => (app.linkMetric = k)} />
     <LinkGraph metric={shown} />
   </section>
 {/if}

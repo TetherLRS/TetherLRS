@@ -72,7 +72,7 @@
 
 <section class="card scan">
   <header>
-    <h2>Channel scan<Hint text="The ground radio stops the link and listens on each channel of its band. It shows what else is on the air where it stands: WiFi, other links, noise. The receiver connects again when the scan ends, by itself after a minute." /></h2>
+    <h2>Channel scan<Hint text="The ground radio stops the link and listens on each channel of its band. The receiver connects again when the scan ends, by itself after a minute." /></h2>
     <div class="actions">
       {#if scan.ending}
         <span class="caption">The link starts again…</span>
@@ -85,6 +85,7 @@
       {/if}
     </div>
   </header>
+  <p class="caption">What else is on the air where the ground radio stands: WiFi, other links, noise.</p>
 
   {#if scan.error}
     <p class="caption err">Channel scan: {scan.error}</p>
@@ -186,7 +187,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    padding: var(--space-4) var(--space-5) var(--space-5);
+    padding: var(--space-4) var(--space-5);
     --free: var(--text-3);
     --some: var(--traffic-some);
     --busy: var(--traffic-busy);

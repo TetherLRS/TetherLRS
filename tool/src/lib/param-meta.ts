@@ -91,7 +91,7 @@ const META: Record<string, ParamMeta> = {
     help: 'A second TX pin carrying the same data as the serial port: on the port\'s own RX pin (which then reads nothing, transparent mode only), or on the board\'s second serial pad.',
   },
   'Rx Ser Baudrate2': { label: 'Second output baud rate' },
-  'Rx Test': { label: 'Test', help: 'Loopback sends what came down back up instead of out of the serial port: the loopback test on the Link page uses it.' },
+  'Rx Test': { label: 'Test', help: 'Loopback sends what came down back up instead of out of the serial port: the loopback test on the Test page uses it.' },
   'Rx Mav Coalesce': {
     label: 'Freshest telemetry',
     help: 'MAVLink modes. Auto drops nothing while the link keeps up; when it falls behind, an older copy of attitude, position and other state messages still waiting gives way to the newer one, and GCS link statistics count it as lost. Parameters, missions and messages are never dropped. Off delivers every message, however late.',
