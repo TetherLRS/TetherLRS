@@ -196,7 +196,7 @@ class tAutoMode
         Forget();
     }
 
-    // the other end did not get the command: that says nothing of the mode it was for
+    // the other end did not get the command, or may not have: that says nothing of the mode it was for
     void NotTaken(void)
     {
         last = NONE;
@@ -205,6 +205,7 @@ class tAutoMode
         Forget();
     }
 
+    bool Trying(void) const { return trying && last != NONE; } // the last change was one, not for the signal
     uint8_t LeftOk(void) const { return left_percent; } // how many of 100 cycles were good before the last change
 
     // A cycle is over: whether both ends heard each other, and with what margin: dB over what the mode in use needs, at

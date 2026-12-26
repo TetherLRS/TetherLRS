@@ -18,6 +18,7 @@
 #define MOVE_CMD_MS         30 // and at least so long: what disturbs may take that
 #define MOVE_CMD_SLOW_MS    50 // cycles longer than this: one less
 #define MOVE_CMD_OK         80 // fewer of 100 cycles good: twice as many, unless it is the signal that goes away
+#define MOVE_UNTOLD_MAX     2 // so many in a row that the receiver may not have heard of count for nothing
 
 
 tAutoMode auto_mode;
@@ -26,6 +27,8 @@ bool move_wanted; // the command waits for its turn
 bool move_up;
 uint8_t move_mode, move_band;
 bool move_linked; // there was a link in the last cycle
+bool move_told; // the receiver acked the last command, or was heard after the change
+uint8_t move_untold; // changes in a row that failed without that
 
 
 void mode_auto_init(void)
@@ -33,6 +36,8 @@ void mode_auto_init(void)
     auto_mode.Init();
     link_move.Init();
     move_wanted = move_linked = false;
+    move_told = true;
+    move_untold = 0;
 }
 
 
@@ -46,7 +51,7 @@ uint8_t move_load(uint8_t* const data) // returns its length
 {
     uint8_t cycles = 1 + MOVE_CMD_MS / Config.frame_rate_ms;
     if (cycles < MOVE_CMD_CYCLES) cycles = (Config.frame_rate_ms > MOVE_CMD_SLOW_MS) ? MOVE_CMD_CYCLES - 1 : MOVE_CMD_CYCLES;
-    if (move_up && auto_mode.LeftOk() < MOVE_CMD_OK) cycles *= 2;
+    if ((move_up || auto_mode.Trying()) && auto_mode.LeftOk() < MOVE_CMD_OK) cycles *= 2;
     link_move.Plan(move_mode, move_band, fhss.Cycle() + cycles);
     move_wanted = false;
 
@@ -139,7 +144,9 @@ void mode_auto_cycle(bool heard, bool turns)
 {
     if (!Config.ModeAuto || bind.IsInBind()) { mode_auto_init(); return; }
 
+    if (heard) { move_told = true; move_untold = 0; }
     if (link_move.Due() && move_cmd_pending(FRAME_CMD_SET_LINK)) { // it was not acked
+        move_told = false;
         sender.Drop();
         if (move_up) {
             link_move.Cancel();
@@ -148,7 +155,10 @@ void mode_auto_cycle(bool heard, bool turns)
         }
     }
     link_move.Cycle(heard, connected(), turns);
-    if (link_move.failed || (move_linked && !connected())) { auto_mode.Failed(); move_wanted = false; }
+    if (link_move.failed || (move_linked && !connected())) {
+        if (move_told || !connected() || ++move_untold > MOVE_UNTOLD_MAX) auto_mode.Failed(); else auto_mode.NotTaken();
+        move_wanted = false;
+    }
     move_linked = connected();
     if (!connected() || move_wanted || !link_move.Settled() || !SetupMetaData.rx_available) return;
     if (!cycle_sent_us) return; // held back, it tells nothing
