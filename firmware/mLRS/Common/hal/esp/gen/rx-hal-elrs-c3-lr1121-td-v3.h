@@ -134,7 +134,7 @@ void lr11xx_rfpower_calc(const int8_t power_dbm, int8_t* sx_power, int8_t* actua
         }
     } else {
         if (power_dbm >= POWER_20_DBM) {
-            *sx_power = 23;
+            *sx_power = 22;
             *actual_power_dbm = 20;
         } else if (power_dbm >= POWER_17_DBM) {
             *sx_power = 20;
