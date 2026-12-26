@@ -674,9 +674,11 @@ class App {
         this.unsaved = false;
         this.rxCopy = {};
         let back = false;
-        for (let i = 0; i < 3 && !back; i++) { // with a slow mode it waits a few seconds for the receiver, and only then restarts
+        // it restarts when the receivers have the settings, 15 s or more in the slowest mode, and its CLI goes on until then
+        for (let i = 0, silent = 0; i < 12 && silent < 3 && !back; i++) {
           await sleep(1500);
-          back = await this.tx.enterCommandMode(i === 2);
+          back = await this.tx.enterCommandMode(i === 11);
+          if (!back && !this.tx.echoed) silent++;
         }
         if (!back) {
           this.error = `Saved, but the ${this.version?.onlyRx ? 'receiver' : 'Tx'} did not answer after its restart. Connect again.`;

@@ -98,9 +98,21 @@ describe('a save', () => {
   it('waits for a ground radio that restarts late', async () => {
     await app.connect(entry());
     const asked: (boolean | undefined)[] = [];
-    vi.spyOn(app['tx']!, 'enterCommandMode').mockImplementation(async (already) => (asked.push(already), asked.length === 3));
+    const tx = app['tx']!;
+    vi.spyOn(tx, 'enterCommandMode').mockImplementation(async (already) => {
+      asked.push(already);
+      tx.echoed = asked.length < 5; // still storing
+      return !tx.echoed;
+    });
     await app.save();
-    expect(asked).toEqual([false, false, true]); // one that has not restarted yet still echoes: only the last time that has to do
+    expect(asked).toEqual([false, false, false, false, false]);
     expect([app.error, app.state]).toEqual(['', 'connected']);
+  }, 20000);
+  it('gives up soon on one that says nothing', async () => {
+    await app.connect(entry());
+    const enter = vi.spyOn(app['tx']!, 'enterCommandMode').mockResolvedValue(false);
+    await app.save();
+    expect(enter).toHaveBeenCalledTimes(3);
+    expect(app.error).toMatch(/did not answer after its restart/);
   }, 20000);
 });

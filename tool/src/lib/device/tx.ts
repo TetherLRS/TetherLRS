@@ -43,6 +43,7 @@ export interface SetResult {
 
 export class TxSession {
   private statsStop?: () => void;
+  echoed = false; // the last +++ found the CLI in command mode already
 
   constructor(readonly link: DeviceLink) {}
 
@@ -57,9 +58,9 @@ export class TxSession {
     this.link.take();
     await this.link.write('+++');
     const answer = await this.link.waitFor(/OK\r?\n|\+\+\+/, GUARD_MS + 800);
-    if (answer === undefined) return false;
-    if (/OK\r?\n/.test(answer)) return true;
-    // the CLI echoed "+++", so it was in command mode already: finish that line
+    this.echoed = answer !== undefined && !/OK\r?\n/.test(answer);
+    if (!this.echoed) return answer !== undefined;
+    // finish that line
     await this.link.write('\r');
     await this.link.waitQuiet(150, 1000);
     return already;
