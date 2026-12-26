@@ -1787,7 +1787,8 @@ template <int KIND> static void s_settings_far(void)
 }
 
 
-// a receiver that is not heard for a while just when the settings are stored: it is waited for. ONE: it is the only one
+// a receiver that is not heard for a while just when the settings are stored: it is waited for, and what would take them
+// back meanwhile waits too. ONE: it is the only one
 template <int ONE> static void s_settings_gap(void)
 {
     world_init((ONE) ? 1 : 2, 214 + ONE);
@@ -1799,7 +1800,9 @@ template <int ONE> static void s_settings_gap(void)
         run_ms(100 * i);
         W.node[0].fn->set("Mode", (i & 1) ? "Fast" : "Medium");
         get(0, "pstore");
-        run_ms(1600 - 100 * i);
+        run_ms(200);
+        if (i & 2) get(0, "reload");
+        run_ms(1400 - 100 * i);
         path(0, 1, 70);
         run_ms(4000);
         if (run_until_true(15000, all_up) >= 0) continue;
@@ -1810,6 +1813,46 @@ template <int ONE> static void s_settings_gap(void)
     char s[80];
     snprintf(s, sizeof(s), "left behind %d times of 12", behind);
     check(!behind, s);
+}
+
+
+// a store that waits for a receiver whose power went, and somebody binds or changes something meanwhile: first all of them get
+// what is stored
+static void s_settings_then_bind(void)
+{
+    world_init(3, 217);
+    bind_all({ { "Bind Phrase", "simula" }, { "Mode", "Fast" }, { "Rx Count", "3" } });
+    int behind = 0, taken = 0;
+    for (int i = 0; i < 12; i++) {
+        run_ms(3000);
+        W.node[0].fn->set("Mode", (i & 1) ? "Fast" : "Medium");
+        if (i % 3) run_ms(300);
+        get(0, "pstore");
+        run_ms(10 * i);
+        power_off(1);
+        run_ms(60);
+        if (get(0, "storing")) taken += get(0, "set_mode", 6);
+        run_ms(40 * i);
+        power_on(1);
+        get(0, "start_bind", 0);
+        run_ms(1500);
+        for (int k = 0; k < 8 && !get(1, "bind"); k++) { get(1, "start_bind"); run_ms(1000); }
+        if (run_until_true(30000, [] { return !get(0, "bind") && !get(1, "bind"); }) >= 0 && run_until_true(15000, all_up) >= 0) continue;
+        behind++;
+        printf("       time %d, %.2f s: the ground radio in mode %d%s;", i, W.now / 1e9, get(0, "mode"), (get(0, "bind")) ? ", binds" : "");
+        for (int n : { 1, 2, 3 }) printf(" receiver %d in %d%s%s;", n, get(n, "mode"), (get(n, "connected")) ? ", connected" : "", (get(n, "bind")) ? ", binds" : "");
+        printf("\n");
+        for (int n : { 1, 2, 3 }) {
+            get(0, "start_bind", n - 1);
+            get(n, "start_bind");
+            run_ms(200);
+            run_until_true(30000, [&] { return !get(0, "bind") && !get(n, "bind"); });
+            run_ms(2000);
+        }
+    }
+    char s[80];
+    snprintf(s, sizeof(s), "left behind %d times of 12, %d changes taken on the way", behind, taken);
+    check(!behind && !taken, s);
 }
 
 
@@ -3927,7 +3970,7 @@ static const struct { const char* name; void (*run)(void); } scenarios[] = {
     { "lr1121", s_lr1121<0> }, { "lr1121_bonded", s_lr1121<1> }, { "dual_band", s_dual_band }, { "dual_band_single", s_dual_band_single }, { "back_soon", s_back_soon<0> }, { "back_soon_bonded", s_back_soon<1> }, { "back_told", s_back_told }, { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0, 0> }, { "radio_restarts", s_radio_hangs<1, 0> }, { "one_reset_hangs", s_radio_hangs<0, 1> }, { "one_reset_restarts", s_radio_hangs<1, 1> }, { "lr1121_hangs", s_radio_hangs<0, 2> }, { "lr1121_restarts", s_radio_hangs<1, 2> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "sends_late", s_sends_late<0> }, { "sends_late_lr1121", s_sends_late<1> }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
     { "rounded0", s_rounded<0> }, { "rounded1", s_rounded<1> }, { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },
     { "privacy1", s_privacy<1> }, { "privacy2", s_privacy<2> }, { "privacy3", s_privacy<3> }, { "privacy4", s_privacy<4> },
-    { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_lanes0", s_auto_lanes<0> }, { "auto_lanes10", s_auto_lanes<10> }, { "auto_rough", s_auto_rough<0> }, { "auto_rough_lanes", s_auto_rough<1> }, { "auto_return", s_auto_return<0> }, { "auto_return_eu", s_auto_return<1> }, { "auto_back", s_auto_back }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "custom_band", s_custom_band }, { "no_key", s_no_key }, { "settings", s_settings }, { "settings_slow", s_settings_slow }, { "settings_far1", s_settings_far<0> }, { "settings_far2", s_settings_far<1> }, { "settings_far3", s_settings_far<2> }, { "settings_gap1", s_settings_gap<1> }, { "settings_gap2", s_settings_gap<0> }, { "change_region", s_change_region }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },
+    { "auto", s_auto<AUTO_2P4> }, { "auto_band2", s_auto<AUTO_BAND_2> }, { "auto_dual_band", s_auto<AUTO_DUAL_BAND> }, { "auto_fade", s_auto_fade<0> }, { "auto_fade_keyed", s_auto_fade<1> }, { "auto_lanes0", s_auto_lanes<0> }, { "auto_lanes10", s_auto_lanes<10> }, { "auto_rough", s_auto_rough<0> }, { "auto_rough_lanes", s_auto_rough<1> }, { "auto_return", s_auto_return<0> }, { "auto_return_eu", s_auto_return<1> }, { "auto_back", s_auto_back }, { "auto_steps2", s_auto_steps<2> }, { "auto_steps10", s_auto_steps<10> }, { "bonded_turbo", s_bonded_turbo }, { "bonded_turbo_plus", s_bonded_turbo_plus }, { "wifi", s_wifi }, { "elrs", s_elrs }, { "crowd", s_crowd }, { "disturbed", s_disturbed<0, 0> }, { "disturbed2", s_disturbed2 }, { "disturbed_rx", s_disturbed<0, 1> }, { "disturbed_bonded", s_disturbed<1, 1> }, { "disturbed_redundant", s_disturbed<2, 0> }, { "europe", s_europe }, { "custom", s_custom }, { "custom_band", s_custom_band }, { "no_key", s_no_key }, { "settings", s_settings }, { "settings_slow", s_settings_slow }, { "settings_far1", s_settings_far<0> }, { "settings_far2", s_settings_far<1> }, { "settings_far3", s_settings_far<2> }, { "settings_gap1", s_settings_gap<1> }, { "settings_gap2", s_settings_gap<0> }, { "settings_then_bind", s_settings_then_bind }, { "change_region", s_change_region }, { "scan", s_scan }, { "history", s_history }, { "update", s_update }, { "update_bad", s_update_bad }, { "update_pair", s_update_pair },
     { "user1", s_user<1> }, { "user2", s_user<2> }, { "user3", s_user<3> }, { "user4", s_user<4> }, { "user5", s_user<5> }, { "user6", s_user<6> }, { "user7", s_user<7> }, { "user8", s_user<8> },
     { "net_bind", s_net_bind }, { "net_messages1", s_net_messages<1> }, { "net_messages2", s_net_messages<2> }, { "receivers2", s_receivers<2> }, { "receivers3", s_receivers<3> }, { "receivers4", s_receivers<4> }, { "receivers_set", s_receivers_set }, { "net_two_ways", s_net_two_ways }, { "net_two", s_net_two }, { "net_moves", s_net_moves }, { "net_late", s_net_late }, { "net_cut", s_net_cut }, { "net_eu", s_net_eu }, { "net_silent", s_net_silent }, { "net_radios", s_net_radios<0> }, { "net_redundant", s_net_radios<1> }, { "net_area_off", s_net_area<0> }, { "net_area", s_net_area<1> }, { "net", s_net<0> }, { "net_keyed", s_net<1> },
     { "display", s_display }, { "commands", s_commands }, { "receivers_far", s_receivers_far }, { "silent", s_silent }, { "silent_back", s_silent_back }, { "recorded", s_recorded }, { "replays1", s_replays<11> }, { "replays2", s_replays<17> }, { "replays3", s_replays<4> }, { "forged", s_forged }, { "old_keys", s_old_keys }, { "old_one_way", s_old_one_way }, { "old_session", s_old_session }, { "short_commands", s_short_commands }, { "held_back", s_held_back }, { "stranger", s_stranger }, { "back1", s_back<1> }, { "back2", s_back<2> }, { "bonded", s_bonded }, { "redundant", s_redundant },

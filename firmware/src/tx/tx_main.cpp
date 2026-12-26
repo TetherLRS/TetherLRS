@@ -381,7 +381,6 @@ RESTARTCONTROLLER
     wireless_module.Init();
     fan.SetPower(radios_power_dbm());
     display.Init();
-    tasks.Init();
     config_id.Init();
     scan.Init();
 
@@ -449,7 +448,7 @@ INITCONTROLLER_END
 
     //-- What they, or MAVLink, ask for
 
-    uint8_t tx_task = tasks.Next();
+    uint8_t tx_task = (tasks.EndsLink() && setup_on_its_way()) ? (uint8_t)TASK_NONE : tasks.Next();
     switch (tx_task) {
     case TASK_RX_PARAM_SET:
         if (connected()) link_task_request(LINK_TASK_TX_SET_RX_PARAMS);

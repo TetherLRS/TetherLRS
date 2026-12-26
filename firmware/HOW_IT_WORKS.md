@@ -152,7 +152,8 @@ version and settings until they have arrived: the ground radio would go on with 
 The command that stores the settings carries them, and goes until each receiver that was connected when it began has it, for
 two seconds and 24 cycles at most, also when one of them is not heard for a moment: the ground radio starts over after it,
 and a receiver that missed it would be left with the old ones. A receiver that has it stores and starts over four cycles
-after it came for the last time, so that the Tx hears of it.
+after it came for the last time, so that the Tx hears of it. Until the store is over a bind, a reload or another
+configuration waits, and a change of a setting is refused.
 
 ## Compression
 

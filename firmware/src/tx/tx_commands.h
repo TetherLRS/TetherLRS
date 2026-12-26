@@ -144,12 +144,23 @@ void link_task_queue_add(uint8_t task)
 }
 
 
-// a change of the receiver's settings is on its way, or still to go
-bool link_task_sets(void)
+// it is on its way, or still to go
+bool link_task_there(uint8_t task)
 {
-    for (uint8_t i = 0; i < link_task_queue_len; i++) if (link_task_queue[i] == LINK_TASK_TX_SET_RX_PARAMS) return true;
-    return (link_task == LINK_TASK_TX_SET_RX_PARAMS);
+    for (uint8_t i = 0; i < link_task_queue_len; i++) if (link_task_queue[i] == task) return true;
+    return (link_task == task);
 }
+
+
+bool link_task_sets(void) { return link_task_there(LINK_TASK_TX_SET_RX_PARAMS); }
+
+
+// what changes now would be stored by this end only
+bool setup_storing(void) { return (doParamsStore || link_task_there(LINK_TASK_TX_STORE_RX_PARAMS)); }
+
+
+// what ends the link has to wait: the receivers would be left with other settings
+bool setup_on_its_way(void) { return (link_task_sets() || setup_storing()); }
 
 
 void link_task_from_queue(void)

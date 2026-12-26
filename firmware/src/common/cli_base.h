@@ -103,6 +103,9 @@ class tCliBase
     {
         PARAM_SET_ENUM res = params.SetText(idx, value);
         if (res == PARAM_REFUSED) {
+            if (setup_storing()) {
+                putsn("err: storing, try again");
+            } else
             if (idx == PARAM_OF(Common[0].Privacy) && !key_shared()) {
                 putsn("err: the receiver does not have this radio's key, bind them first or set the same link key in both");
             } else {

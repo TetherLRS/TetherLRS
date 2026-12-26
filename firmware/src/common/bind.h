@@ -130,7 +130,7 @@ class tBind
 
 void tBind::Init(void)
 {
-    in_bind = wanted = ended = false;
+    in_bind = ended = false; // wanted: also after the start that a store makes
     pressed_ms = 0;
     released_ms = 0;
 #if defined DEVICE_IS_RECEIVER && defined RX_BIND_MODE_AFTER_POWERUP

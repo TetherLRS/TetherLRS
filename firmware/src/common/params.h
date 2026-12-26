@@ -176,9 +176,11 @@ typedef enum : uint8_t {
 
 #ifdef DEVICE_IS_TRANSMITTER
 extern bool key_shared(void); // tx_slots.h
+extern bool setup_storing(void); // tx_commands.h
 extern void receivers_can(uint16_t* const bands, uint16_t* const modes, uint16_t* const regions);
 #else
 bool key_shared(void) { return true; } // nobody is connected while a receiver is set up
+bool setup_storing(void) { return false; }
 void receivers_can(uint16_t* const, uint16_t* const, uint16_t* const) {}
 #endif
 
@@ -284,7 +286,7 @@ bool tParams::Find(uint8_t* const idx, const char* const name) const
 
 PARAM_SET_ENUM tParams::Set(uint8_t idx, uint8_t option) const
 {
-    if (param_table[idx].kind != PARAM_LIST || option > 15 || !(Allowed(idx) & (1 << option))) return PARAM_REFUSED;
+    if (setup_storing() || param_table[idx].kind != PARAM_LIST || option > 15 || !(Allowed(idx) & (1 << option))) return PARAM_REFUSED;
     if (idx == PARAM_OF(Common[0].Privacy) && option && !key_shared()) return PARAM_REFUSED; // the link would be lost until a bind
 
     uint8_t* const value = Value(idx);
@@ -305,7 +307,7 @@ PARAM_SET_ENUM tParams::SetText(uint8_t idx, const char* const text) const
     if (param_table[idx].kind == PARAM_PHRASE) {
         uint8_t len = strlen(text);
         for (uint8_t i = 0; i < len; i++) if (!is_valid_bindphrase_char(text[i])) len = 0;
-        if (len != 6) return PARAM_REFUSED;
+        if (len != 6 || setup_storing()) return PARAM_REFUSED;
         if (!memcmp(Value(idx), text, 6)) return PARAM_AS_IT_WAS;
         memcpy(Value(idx), text, 6);
         return PARAM_CHANGED;

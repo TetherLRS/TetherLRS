@@ -45,8 +45,6 @@ typedef enum : uint8_t {
 class tTxTasks
 {
   public:
-    void Init(void) { num = 0; }
-
     void Set(uint8_t task, uint16_t value = 0)
     {
         if (num && queue[num - 1].task == task && queue[num - 1].value == value) return; // it is about to be done
@@ -69,6 +67,14 @@ class tTxTasks
         for (uint8_t i = 0; i < num; i++) queue[i] = queue[i + 1];
         value = item.value;
         return item.task;
+    }
+
+    // the next one starts the radio over, or takes back what is not stored
+    bool EndsLink(void) const
+    {
+        if (!num) return false;
+        uint8_t task = queue[0].task;
+        return (task == TASK_PARAM_RELOAD || task == TASK_CHANGE_CONFIG_ID || task == TASK_RESTART_CONTROLLER || task == TASK_SYSTEM_BOOT);
     }
 
     // of the one Next() gave

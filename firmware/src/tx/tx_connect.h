@@ -311,6 +311,8 @@ void link_update_1hz(void)
 
 void bind_update(void)
 {
+    if (!bind.IsInBind() && setup_on_its_way()) return;
+
     switch (bind.Do()) {
     case BIND_TASK_START:
         mode_auto_current = MODE_AUTO; // after the bind both ends start at the meeting point

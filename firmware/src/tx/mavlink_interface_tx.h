@@ -476,6 +476,7 @@ bool tTxMavlink::param_set(uint8_t param, float value)
         Setup._ConfigId = v[0];
         return true;
     case PARAM_BINDPHRASE: {
+        if (setup_storing()) return false;
         uint32_t phrase;
         memcpy(&phrase, v, 4);
         bindphrase_from_u32(Setup.Common[Config.ConfigId].BindPhrase, phrase);

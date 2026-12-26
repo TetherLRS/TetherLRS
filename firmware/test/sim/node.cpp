@@ -750,6 +750,7 @@ static int node_get(const char* what, int i)
     }
 #ifdef SIM_TX
     if (!strcmp(what, "pstore")) { tasks.Set(TASK_PARAM_STORE); return 1; } // as the display does
+    if (!strcmp(what, "reload")) { tasks.Set(TASK_PARAM_RELOAD); return 1; }
     if (!strcmp(what, "keys")) { screen.keys = i; return 1; }
     if (!strcmp(what, "screen")) return screen.ram[i / 128][i % 128];
     if (!strcmp(what, "screen_on")) return screen.on && screen.pump && screen.mode == 0x02;
@@ -772,6 +773,8 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "setup")) return connected_and_rx_setup_available();
     if (!strcmp(what, "lanes")) return tx_bond_lanes();
     if (!strcmp(what, "start_bind")) { bind.Start(i); return 1; }
+    if (!strcmp(what, "storing")) return setup_storing();
+    if (!strcmp(what, "set_mode")) return params.Set(PARAM_OF(Common[0].Mode), i) != PARAM_REFUSED; // as who changes it by hand
     if (!strcmp(what, "state")) return rxslot[i].connect_state;
     if (!strcmp(what, "task")) return link_task | (link_task_slot << 4);
 #else

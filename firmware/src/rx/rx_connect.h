@@ -316,6 +316,7 @@ void bind_update(void)
 {
     powerup.Do();
     if (powerup.StartsBind()) bind.Start();
+    if (!bind.IsInBind() && store_cycles) return; // first what is to be stored
 
     switch (bind.Do()) {
     case BIND_TASK_START:
