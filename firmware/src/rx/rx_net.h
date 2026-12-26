@@ -230,7 +230,7 @@ class tRxNet
             if (!transmit_listens_first(antenna)) { radio_load_frame(antenna, FRAME_AIR(f), f->len); loaded = true; } else loaded = false;
             ready = true;
         }
-        if (t_us < (int32_t)begin_us(turn, antenna)) return;
+        if (t_us < (int32_t)net_turn_us(turn) - ((loaded) ? 0 : NET_CCA_US)) return;
         ready = false;
         done = true;
         if (transmit_go(antenna, f->len, f->len)) {

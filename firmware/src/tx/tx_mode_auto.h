@@ -139,7 +139,8 @@ int16_t mode_auto_margin(void)
 // each cycle, before the next frame is made: whether the receiver was heard in it; turns: see link_move.h
 void mode_auto_cycle(bool heard, bool turns)
 {
-    if (!Config.ModeAuto || bind.IsInBind()) { mode_auto_init(); return; }
+    if (!Config.ModeAuto) return;
+    if (bind.IsInBind()) { mode_auto_init(); return; }
 
     if (heard) move_told = true;
     if (link_move.Due() && move_cmd_pending(FRAME_CMD_SET_LINK)) { // it was not acked
