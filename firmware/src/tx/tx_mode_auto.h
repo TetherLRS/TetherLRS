@@ -18,7 +18,6 @@
 #define MOVE_CMD_MS         30 // and at least so long: what disturbs may take that
 #define MOVE_CMD_SLOW_MS    50 // cycles longer than this: one less
 #define MOVE_CMD_OK         80 // fewer of 100 cycles good: twice as many, unless it is the signal that goes away
-#define MOVE_UNTOLD_MAX     2 // so many in a row that the receiver may not have heard of count for nothing
 
 
 tAutoMode auto_mode;
@@ -27,8 +26,7 @@ bool move_wanted; // the command waits for its turn
 bool move_up;
 uint8_t move_mode, move_band;
 bool move_linked; // there was a link in the last cycle
-bool move_told; // the receiver acked the last command, or was heard after the change
-uint8_t move_untold; // changes in a row that failed without that
+bool move_told; // the receiver acked the last command, or was heard after the change: without that it may not know of it
 
 
 void mode_auto_init(void)
@@ -37,7 +35,6 @@ void mode_auto_init(void)
     link_move.Init();
     move_wanted = move_linked = false;
     move_told = true;
-    move_untold = 0;
 }
 
 
@@ -144,7 +141,7 @@ void mode_auto_cycle(bool heard, bool turns)
 {
     if (!Config.ModeAuto || bind.IsInBind()) { mode_auto_init(); return; }
 
-    if (heard) { move_told = true; move_untold = 0; }
+    if (heard) move_told = true;
     if (link_move.Due() && move_cmd_pending(FRAME_CMD_SET_LINK)) { // it was not acked
         move_told = false;
         sender.Drop();
@@ -156,7 +153,7 @@ void mode_auto_cycle(bool heard, bool turns)
     }
     link_move.Cycle(heard, connected(), turns);
     if (link_move.failed || (move_linked && !connected())) {
-        if (move_told || !connected() || ++move_untold > MOVE_UNTOLD_MAX) auto_mode.Failed(); else auto_mode.NotTaken();
+        if (move_told || !connected()) auto_mode.Failed(); else auto_mode.NotTaken();
         move_wanted = false;
     }
     move_linked = connected();
