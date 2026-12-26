@@ -4,9 +4,8 @@
 
 A long-range telemetry and data link for drones, planes, rovers, boats and anything else with a serial port, on the radio
 hardware people already have: ExpressLRS receivers and modules, and mLRS boards. It is a plain data modem, like a SiK
-radio, and any receiver board can be either end of it. It began as [mLRS](https://github.com/olliw42/mLRS) and still has its
-libraries for the radio chips and much of its MAVLink handling; since 2.0 the link is its own
-([how it works](firmware/HOW_IT_WORKS.md)).
+radio, and any receiver board can be either end of it. It is an independent project, with a radio link and a protocol of its own
+([how it works](firmware/HOW_IT_WORKS.md)); whose work it builds on is in the [credits](#credits).
 
 **Status: 2.0 is a release candidate**, on the `dev` branch; 1.0.3 is the stable version. Built for the boards in
 [Hardware](#hardware). Read the [disclaimer](#disclaimer-and-responsibility) before you transmit.
@@ -185,8 +184,8 @@ You use it, and the hardware you flash with it, entirely at your own risk.
 ## Credits
 
 - **[mLRS](https://github.com/olliw42/mLRS)** by OlliW and the mLRS contributors: where TetherLRS began. `firmware/`
-  starts from mLRS at commit `1eca7374` (v1.4.05 dev), and the chip and STM32 libraries, the support for its boards and the
-  short form of MAVLink are still theirs. Thank you.
+  starts from mLRS at commit `1eca7374` (v1.4.05 dev), and the chip and STM32 libraries, the support for its boards, much of
+  the MAVLink handling and its short form are still theirs. Thank you.
 - **[ExpressLRS](https://github.com/ExpressLRS/ExpressLRS)** and its community: the hardware descriptions in
   [ExpressLRS/targets](https://github.com/ExpressLRS/targets) the builds are generated from, the single-radio antenna
   diversity, and the hardware TetherLRS runs on.
