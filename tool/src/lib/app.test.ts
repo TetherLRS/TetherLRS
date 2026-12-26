@@ -27,9 +27,7 @@ describe('versions', () => {
     await app.checkForUpdate();
     expect(app.newRelease).toBe('v99.0');
     app.newRelease = '';
-    vi.stubGlobal('fetch', async () => {
-      throw new TypeError('offline');
-    });
+    site('');
     await app.checkForUpdate();
     expect(app.newRelease).toBe('');
   });
@@ -38,10 +36,10 @@ describe('versions', () => {
     const e = entry();
     (e.port as unknown as DemoSerialPort).txVersion = 'v99.0';
     await app.connect(e);
-    expect(app.newerRadio).toBe('v99.0');
+    expect([app.newerRadio, app.locked]).toEqual(['v99.0', true]);
     await app.disconnect();
     await app.connect(entry());
-    expect(app.newerRadio).toBe('');
+    expect([app.newerRadio, app.locked]).toEqual(['', false]);
     await app.disconnect();
   }, 20000);
 });

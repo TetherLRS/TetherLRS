@@ -101,9 +101,6 @@
   .report .text {
     flex: 1 1 320px;
   }
-  .report a {
-    color: var(--accent);
-  }
   .report p {
     margin: var(--space-1) 0 0;
   }

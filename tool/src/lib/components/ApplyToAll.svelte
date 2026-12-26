@@ -37,7 +37,7 @@
       </span>
     {/if}
   </div>
-  <button class="btn" onclick={() => app.applyToReceivers()} disabled={!others.length || app.state !== 'connected' || app.streaming}>Apply to all receivers</button>
+  <button class="btn" onclick={() => app.applyToReceivers()} disabled={!others.length || app.locked}>Apply to all receivers</button>
 </div>
 
 <style>

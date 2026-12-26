@@ -24,7 +24,7 @@
     }
   });
 
-  const disabled = $derived(app.state !== 'connected' || app.streaming);
+  const disabled = $derived(app.locked);
   const keyOk = $derived(validKey(key));
   const planChanged = $derived(
     !app.customPlan || centre !== app.customPlan.centreKHz || span !== app.customPlan.spanKHz || lbt !== app.customPlan.lbt || dbm !== app.customPlan.maxDbm,

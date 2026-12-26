@@ -4,7 +4,7 @@
 #   gh workflow run tetherlrs-release-extras.yml -f tag=v1.0
 #   ... -f systems='["macos-26"]' -f pages=false    the app of one system alone
 #   ... -f systems='[]'    the web app alone
-#   ... -f source=dev    the desktop app from there: a change in tool/ alone that came after the tag, which never moves
+#   ... -f source=<commit>    the desktop app from there: a change in tool/ alone, of the same version, after the tag, which never moves
 name: TetherLRS release extras
 
 on:
@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       source:
-        description: Branch or commit to build the desktop app from, the tag if empty
+        description: Commit to build the desktop app from, the tag if empty
         default: ''
         type: string
       systems:

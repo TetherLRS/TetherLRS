@@ -18,7 +18,7 @@
 
   const choices = $derived(opts?.list ?? (param.index !== undefined ? [{ index: param.index, text: param.text }] : []));
   const phraseOk = $derived(/^[a-z0-9#\-._]{6}$/.test(phrase));
-  const disabled = $derived(app.state !== 'connected' || app.streaming);
+  const disabled = $derived(app.locked);
 
   async function onSelect(e: Event) {
     const v = parseInt((e.target as HTMLSelectElement).value, 10);

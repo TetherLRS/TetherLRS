@@ -166,7 +166,12 @@ class App {
   // the version of a radio of a later major version than this tool: its settings may mean something else
   get newerRadio() {
     const runs = this.version?.txVersion || this.version?.rxVersion || '';
-    return (major(runs) ?? 0) > major(TOOL_VERSION)! ? runs : '';
+    return major(runs) > major(TOOL_VERSION) ? runs : '';
+  }
+
+  // the settings cannot be changed now
+  get locked() {
+    return this.state !== 'connected' || this.streaming || !!this.newerRadio;
   }
 
   param(name: string) {

@@ -52,13 +52,11 @@
           </div>
         {/if}
         {#if s.id !== 'advanced' || app.advancedOpen}
-          <fieldset disabled={!!app.newerRadio}>
-            {#each bySection[s.id] as p (p.name)}
-              <ParamRow param={p} />
-            {/each}
-            {#if s.id === 'advanced'}<AdvancedTools />{/if}
-            {#if s.id === 'air' && shownRx?.connected}<ApplyToAll from={shownRx} params={bySection.air} />{/if}
-          </fieldset>
+          {#each bySection[s.id] as p (p.name)}
+            <ParamRow param={p} />
+          {/each}
+          {#if s.id === 'advanced'}<AdvancedTools />{/if}
+          {#if s.id === 'air' && shownRx?.connected}<ApplyToAll from={shownRx} params={bySection.air} />{/if}
         {/if}
       </section>
     {/if}
@@ -85,9 +83,6 @@
     break-inside: avoid;
     margin-bottom: var(--space-3);
     padding: var(--space-1) 0;
-  }
-  fieldset {
-    display: contents;
   }
   .head {
     padding: var(--space-3) var(--space-4) var(--space-2);

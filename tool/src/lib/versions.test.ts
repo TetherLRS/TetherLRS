@@ -14,6 +14,6 @@ describe('versions', () => {
   it('says nothing about a version it cannot read', () => {
     expect(isNewer('v3.0-dev', '2.0.0')).toBe(false);
     expect(isNewer('', '2.0.0')).toBe(false);
-    expect([major('v2.0-dev'), major('10.1.0'), major(undefined), major('x')]).toEqual([2, 10, undefined, undefined]);
+    expect([major('v2.0-dev'), major('10.1.0'), major(undefined), major('x')]).toEqual([2, 10, NaN, NaN]);
   });
 });

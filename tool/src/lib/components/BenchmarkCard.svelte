@@ -12,7 +12,7 @@
   const p = $derived(b.result ?? b.progress);
   const pct = $derived(b.running && b.progress ? Math.min(100, (b.progress.elapsedMs / (seconds * 1000)) * 100) : 0);
   const linked = $derived(!!app.version?.rxConnected);
-  const canRun = $derived(app.state === 'connected' && linked && !app.version?.onlyRx);
+  const canRun = $derived(app.state === 'connected' && linked && !app.version?.onlyRx && !app.newerRadio); // it sets Rx Test
   const others = $derived(app.receivers.filter((r) => r.connected && !r.selected).length > 0);
   const tested = $derived(app.receivers.find((r) => r.selected)?.title);
 

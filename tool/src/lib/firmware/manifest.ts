@@ -37,7 +37,7 @@ export async function loadManifest(base: string): Promise<Manifest> {
 // an update keeps the radio's settings only within the same major version: 2.0 stores them in a new layout and starts
 // from the defaults, the bind phrase included
 export function keepsSettings(from: string | undefined, to: string): boolean {
-  return major(from) !== undefined && major(from) === major(to);
+  return major(from) === major(to);
 }
 
 async function sha256Hex(data: Uint8Array<ArrayBuffer>): Promise<string> {

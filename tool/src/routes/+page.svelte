@@ -39,7 +39,7 @@
         <InfoBar kind="info" text="TetherLRS {app.newRelease} is out, this app is {version}." link={{ text: 'Download it', href: `${RELEASES}/tag/${app.newRelease}` }} onclose={() => (app.newRelease = '')} />
       {/if}
       {#if app.newerRadio}
-        <InfoBar kind="warning" text="This radio runs {app.newerRadio}, newer than this app ({version}): its settings are shown, but cannot be changed here." link={{ text: 'All versions', href: RELEASES }} />
+        <InfoBar kind="warning" text="This radio runs {app.newerRadio}, newer than this app ({version}): the Parameters page shows its settings, but does not change them." link={{ text: 'All versions', href: RELEASES }} />
       {/if}
       {#if app.page === 'device'}
         <DevicePage />
