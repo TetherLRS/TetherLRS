@@ -233,7 +233,7 @@ class tRadio : public tChip
 
     //-- in the loop
 
-    bool Stuck(void) { return stuck; }
+    bool Stuck(void) { return stuck || lost; } // nothing comes of it until its next reset
 
     // A chip that started over by itself, as when its supply dropped for a moment, takes every command and hears nothing.
     // So it is asked now and then for something it had when it was set up; twice, one answer may be disturbed. It has to
