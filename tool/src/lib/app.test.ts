@@ -62,11 +62,29 @@ describe('one conversation at a time', () => {
     const page = setInterval(() => app.state === 'connected' && !app.streaming && void app.startStats(), 10); // as the Device page
     await app.connect(entry());
     await until(() => app.stats.length > 0);
-    await app.disconnect();
-    expect(app.streaming).toBe(false);
-    await app.connect(entry());
-    await until(() => app.stats.length > 0);
+    for (const ms of [0, 100, 300, 700, 1500]) {
+      const leaving = app.disconnect();
+      await wait(ms);
+      void app.startStats(); // another page opened meanwhile
+      await leaving;
+      expect(app.streaming).toBe(false);
+      await app.connect(entry());
+      await until(() => app.stats.length > 0);
+    }
     clearInterval(page);
+    await app.disconnect();
+  }, 20000);
+
+  it('has no stream on a page that shows none, also when a test ends there', async () => {
+    await app.connect(entry());
+    app.page = 'test';
+    await app.startStats();
+    const test = app.startBenchmark({ seconds: 1, rateBps: 1000 });
+    await until(() => app.bench.running);
+    app.page = 'params';
+    await test;
+    expect([app.bench.result?.lost, app.streaming, app.locked]).toEqual([0, false, false]);
+    app.page = 'device';
     await app.disconnect();
   }, 20000);
 

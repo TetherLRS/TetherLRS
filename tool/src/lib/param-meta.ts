@@ -23,7 +23,7 @@ const META: Record<string, ParamMeta> = {
   'Bind Phrase': { label: 'Bind phrase', help: 'Six characters, the same on both radios. SiK programs set it as NETID: sik025 is NETID 25.' },
   Mode: {
     label: 'Speed',
-    help: 'Auto starts at Long, speeds up while the signal has margin to spare and slows down before it runs out; each change pauses the data for a few tenths of a second at most, and the Device page shows the speed in use. A fixed speed never pauses: faster carries more data, slower reaches further. Long+ and XLong use narrow channels, for custom plans below 1 GHz. The loopback test on the Link page measures what the link carries.',
+    help: 'Auto starts at Long, speeds up while the signal has margin to spare and slows down before it runs out; each change pauses the data for a few tenths of a second at most, and the Device page shows the speed in use. A fixed speed never pauses: faster carries more data, slower reaches further. Long+ and XLong use narrow channels, for custom plans below 1 GHz. The loopback test on the Test page measures what the link carries.',
   },
   'RF Band': {
     label: 'Band',

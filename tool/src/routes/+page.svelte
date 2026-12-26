@@ -31,7 +31,7 @@
 <div class="shell">
   <NavPane />
   <main>
-    <div class="content" class:fill={app.page === 'link'}>
+    <div class="content" class:fill={app.page === 'link' || app.page === 'test'}>
       <h1>{titles[app.page]}</h1>
       {#if app.error}
         <InfoBar kind="error" text={app.error} onclose={() => (app.error = '')} />
@@ -83,7 +83,7 @@
     padding: var(--space-5) var(--space-6) 0;
     container: content / inline-size; /* the pages lay out by the width they get, not the window's */
   }
-  /* a page that is as tall as the window */
+  /* a page at least as tall as the window */
   .fill {
     min-height: 100%;
     padding-bottom: var(--space-5);

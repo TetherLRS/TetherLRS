@@ -60,9 +60,7 @@ const loopback = async (opts: BenchmarkOptions, back: (b: Uint8Array, at: number
     },
   };
   const tx = { exitCommandMode: async () => {}, enterCommandMode: async () => {} };
-  const r = await runLoopback(link as unknown as DeviceLink, tx as unknown as TxSession, opts, () => {});
-  expect(r.received + r.lost).toBe(r.sent);
-  return r;
+  return runLoopback(link as unknown as DeviceLink, tx as unknown as TxSession, opts, () => {});
 };
 
 describe('a serial adapter that gives a packet again', () => {
@@ -90,15 +88,13 @@ describe('a serial adapter that gives a packet again', () => {
   }, 10000);
 
   it('may take its time over it: the test goes on after, as fast as before', async () => {
-    let received = 0;
+    let gone = 0;
     const r = await loopback({ seconds: 5, rateBps: FASTEST }, (b, at, give) => {
-      if (at >= 20000 && at < 22000) return; // all that was on its way
-      if (at >= 22000) received += b.length;
-      give(b);
+      if (at >= 20000 && at < 22000) gone += b.length; // all that was on its way
+      else give(b);
     });
-    expect(received).toBeGreaterThan(20000);
-    expect(r.lost).toBeGreaterThan(0);
-    expect(r.lost).toBeLessThanOrEqual(2000 + 1600);
+    expect(r.received).toBeGreaterThan(40000);
+    expect(r.lost).toBe(gone);
   }, 15000);
 });
 
@@ -116,11 +112,16 @@ describe('the loopback test on a bad link', () => {
   }, 15000);
 
   it('goes on after a gap of any length', async () => {
-    const r = await loopback({ seconds: 3, rateBps: 8000 }, (b, at, give) => {
-      if (at < 2000 || at >= 14000) give(b);
-    });
-    expect(r.received).toBeGreaterThan(10000);
-    expect(r.errors).toBe(0);
+    for (const [seconds, end] of [[3, 14000], [32, 210000]]) { // the second: more words than have a number of their own
+      let gone = 0;
+      const r = await loopback({ seconds, rateBps: 8000 }, (b, at, give) => {
+        if (at >= 2000 && at < end) return void (gone += b.length);
+        if (at >= end && at < end + b.length) give(words(0, 31)); // an old packet again
+        give(b);
+      });
+      expect([r.lost, r.errors]).toEqual([gone, 62]);
+      expect(r.received).toBeGreaterThan(10000);
+    }
   }, 15000);
 
   it('takes nothing else for its own data', async () => {

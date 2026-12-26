@@ -15,17 +15,6 @@
   });
 </script>
 
-<div class="tests">
-  <ReceiverTabs />
-  <BenchmarkCard />
-  <ScanCard />
-</div>
-
-<style>
-  .tests {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding-bottom: var(--space-5);
-  }
-</style>
+<ReceiverTabs />
+<BenchmarkCard />
+<ScanCard />

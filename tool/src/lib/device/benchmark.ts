@@ -62,26 +62,33 @@ export class WordChecker {
   private pending: number[] = [];
 
   feed(bytes: Uint8Array): void {
-    this.pending.push(...bytes);
-    while (this.pending.length >= 2) {
-      const w = counted[this.pending[0] | (this.pending[1] << 8)];
+    const old = this.sent - this.expected - 0x8000;
+    if (old > 0) {
+      this.lost += old * 2; // the radios hold 1024 words: these come no more, and their numbers come round again
+      this.expected += old;
+    }
+    const p = this.pending;
+    p.push(...bytes);
+    let i = 0; // what is done with goes in one splice at the end: each splice moves the whole array
+    while (p.length - i >= 2) {
+      const w = counted[p[i] | (p[i + 1] << 8)];
       const ahead = (w - this.expected) & 0xffff;
       const onItsWay = ahead < this.sent - this.expected;
-      if (onItsWay && ahead && this.pending.length < 4) return; // the next one tells
-      if (onItsWay && (!ahead || counted[this.pending[2] | (this.pending[3] << 8)] === ((w + 1) & 0xffff))) {
+      if (onItsWay && ahead && p.length - i < 4) break; // the next one tells
+      if (onItsWay && (!ahead || counted[p[i + 2] | (p[i + 3] << 8)] === ((w + 1) & 0xffff))) {
         this.lost += ahead * 2;
         this.expected += ahead + 1;
-        this.pending.splice(0, 2);
+        i += 2;
       } else {
         this.errors++;
-        this.pending.shift();
+        i++;
       }
     }
+    p.splice(0, i);
   }
 }
 
-// An FTDI serial adapter that hangs for a moment gives one USB packet, 62 bytes of data, again and again, and loses what
-// came meanwhile. The stream never repeats itself: the same one three times in a row is that, not the link
+// A hung FTDI adapter gives one 62 byte USB packet again and again and drops what came meanwhile; the stream never repeats
 const PACKET = 62;
 
 export class RepeatedPackets {
@@ -145,9 +152,9 @@ export async function runLoopback(
   link.take();
   const stopListen = link.onBytes((b) => {
     if (rttMs === undefined && firstSentAt) rttMs = performance.now() - firstSentAt;
-    const { expected } = checker;
+    const before = received();
     checker.feed(b);
-    if (checker.expected > expected) {
+    if (received() > before) {
       movedMs = performance.now();
       gaveUp = 0;
     }

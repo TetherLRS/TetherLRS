@@ -264,16 +264,17 @@ class App {
     await this.stopRxUpdate();
     if (this.tx) this.state = 'busy'; // or the Device page starts the stream again as soon as it stops
     if (this.streaming) await this.stopStats();
-    if (this.tx && this.link?.isOpen) {
+    const { tx } = this;
+    this.tx = undefined; // a page opened from here on starts nothing
+    if (tx && this.link?.isOpen) {
       try {
-        await this.tx.exitCommandMode(); // gives the serial back to the data, as SiK's ATO
+        await tx.exitCommandMode(); // gives the serial back to the data, as SiK's ATO
       } catch {
         // unplugged
       }
     }
     await this.link?.close();
     this.link = undefined;
-    this.tx = undefined;
     await this.queue; // a job of that radio may still be ending
     this.gone = '';
     this.clear();
@@ -285,6 +286,7 @@ class App {
   // what is known of a radio
   private clear(): void {
     this.state = 'idle';
+    this.streaming = this.statsWanted = false;
     this.stats = [];
     this.statsStopped = 0;
     this.version = undefined;
@@ -304,8 +306,6 @@ class App {
     this.keepAlive = undefined;
     this.link = undefined;
     this.tx = undefined;
-    this.streaming = false;
-    this.statsWanted = false;
     this.clear();
     this.bench = { running: false };
     this.scan = { running: false, bands: [], link: [] };
@@ -343,7 +343,7 @@ class App {
     if (this.state !== 'connected' || performance.now() - this.rxListAt < 4000 || !newcomer(this.rxList, this.stats.at(-1))) return;
     this.rxListAt = performance.now();
     await this.withoutStats(() => this.readRxList());
-    if (this.tx && statsPage(this.page)) await this.startStats();
+    await this.startStats();
   }
 
   // a command that holds the CLI: the stats stream stops first, and busy keeps the pages from starting it meanwhile
@@ -410,7 +410,7 @@ class App {
       this.rxCopy = {};
       this.fail(e);
     }
-    if (wanted && this.tx) await this.startStats();
+    if (wanted) await this.startStats();
   }
 
   // the Tx into bind mode; with a slot the receiver binding now gets it, else it keeps its own
@@ -451,7 +451,7 @@ class App {
     } finally {
       this.binding = false;
     }
-    if (this.tx && statsPage(this.page)) await this.startStats();
+    await this.startStats();
   }
 
   async setLinkKey(key: string): Promise<boolean> {
@@ -563,7 +563,7 @@ class App {
       this.scan.error = e instanceof Error ? e.message : String(e);
     }
     this.scan.running = this.scan.ending = false;
-    if (this.tx && statsPage(this.page)) await this.startStats();
+    await this.startStats();
   }
 
   // the sessions the ground radio has, asked for when their page opens
@@ -634,7 +634,7 @@ class App {
     const done = r.message === 'already' ? `The receiver runs this very firmware already, ${info.version}.` : `The receiver runs ${info.version} now.`;
     note(r.ok ? done : `not updated: ${r.message}`);
     this.rxUpdate = { running: false, step: 'asking', sent: 0, total: 0, ...(r.ok ? { done } : { error: r.message }) };
-    if (this.tx && statsPage(this.page)) await this.startStats();
+    await this.startStats();
   }
 
   async loadOptions(name: string): Promise<ParamOptions | undefined> {
@@ -790,8 +790,8 @@ class App {
   }
 
   private wantStats(on: boolean): Promise<void> {
-    // a receiver alone has no link to measure, and a scan has the CLI
-    this.statsWanted = on && !this.version?.onlyRx && !this.binding && !this.scan.running && !this.rxUpdate.running;
+    // only while a page shows it; a receiver alone has no link to measure, and a scan has the CLI
+    this.statsWanted = on && !!this.tx && statsPage(this.page) && !this.version?.onlyRx && !this.binding && !this.scan.running && !this.rxUpdate.running;
     this.statsMoving ??= (async () => {
       while (this.tx && this.streaming !== this.statsWanted) {
         if (this.statsWanted && this.talking) {

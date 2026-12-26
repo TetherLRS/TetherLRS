@@ -23,15 +23,15 @@
   const verdict = $derived.by(() => {
     if (!b.result) return undefined;
     if (!b.result.received) return { kind: 'err', icon: 'warning', text: 'Nothing came back: is the receiver still connected?' };
-    if (b.result.repeats) return { kind: 'warn', icon: 'warning', text: 'The USB serial adapter got stuck, not the link: unplug it, plug it in and run the test again' };
     if (all) return { kind: 'ok', icon: 'check', text: `Everything came back, ${b.result.errors ? 'with other data in between' : 'in order'}${b.portFull ? ', and the serial port was full: the link may carry more, with a faster Tx Ser Baudrate' : ''}` };
+    if (b.result.repeats) return { kind: 'warn', icon: 'warning', text: 'The USB serial adapter got stuck, not the link: unplug it, plug it back in and test again' };
     return { kind: 'warn', icon: 'warning', text: 'Some of it did not come back: try a lower rate, or a faster speed of the link' };
   });
 </script>
 
 <section class="card bench">
   <header>
-    <h2>Loopback test<Hint text="The tool sends test data, and the receiver sends it back up instead of out of its serial port. The test data cannot be compressed: of telemetry about 3 times as much gets through." /></h2>
+    <h2>Loopback test<Hint text="The tool sends test data, and the receiver sends it back up instead of out of its serial port. The test data does not compress; telemetry does, so about 3 times as much of it gets through." /></h2>
     <div class="actions">
       {#if b.running}
         <span class="caption">{pct < 100 ? (rate === FASTEST ? 'Sending as fast as it goes' : `Sending ${rate} B/s`) : 'Waiting for the last of it'}</span>
@@ -48,7 +48,7 @@
       {/if}
     </div>
   </header>
-  <p class="caption">How much the link carries: what comes back, what is missing, how fast and in how long.</p>
+  <p class="caption">How much the link carries: what comes back, how fast, and the round trip.</p>
 
   {#if others}
     <p class="caption">The other receivers put the test data out of their serial ports meanwhile, and what they send counts as out of place: best with only this one powered.</p>
