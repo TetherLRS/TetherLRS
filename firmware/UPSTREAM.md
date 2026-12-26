@@ -2,10 +2,13 @@
 
 TetherLRS began from [mLRS](https://github.com/olliw42/mLRS) at `1eca7374` (October 2026). Its patches do not apply to
 our tree any more, but what they repair can be in our code too. `python firmware/tools/upstream.py` lists the commits
-after the last one looked at, the boards of mLRS without a build here, and what is new among the boards of ExpressLRS
-(its targets repo, our submodule `firmware/elrs-targets`).
+after the last one looked at, the boards of mLRS without a build here, what ExpressLRS changed in its radio drivers,
+power and channels, and what is new or different among its boards (its targets repo, our submodule
+`firmware/elrs-targets`). It runs by hand, before a release at the least; after reading what it lists, bring the two lines
+below and the tables up to date.
 
-Last commit looked at: `9e1f3706` (20 December 2026)
+- Last commit looked at, mLRS: `9e1f3706` (20 December 2026)
+- Last commit looked at, ExpressLRS: `ae3e588b` (23 December 2026)
 
 ## In our code
 
@@ -23,6 +26,12 @@ Last commit looked at: `9e1f3706` (20 December 2026)
 | `a52ab006` | rx-R9MM: clock and boot loader | had it |
 | `c7d189b1`, `73fe8307` | the XRC NOVALINK 433 and 924 boards | taken; their note: the receiver of the 924 does not work well yet |
 
+| ExpressLRS | What | Here |
+|---|---|---|
+| `911ebbd4` | LR1121: an FSK frame sent straight from receiving is now and then its preamble alone | taken |
+| `4c5aac17`, `25befce3`, `86ccba77` | LR2021: the oscillator's start, the chip's patch, the duty cycle at 24 dBm on 2.4 GHz | had them |
+| `581ac084` | SX1280 without a BUSY pin: it can hang after a frame | those boards are not built here |
+
 ## Not needed
 
 - **The RC side**: CRSF, its telemetry sensors and bridge, mBridge, the Lua scripts, the flight modes' names (`acd47106`,
@@ -39,6 +48,8 @@ Last commit looked at: `9e1f3706` (20 December 2026)
 
 ## Could be taken
 
+- ExpressLRS `f34a2adf`: on an LR2021 that goes from 900 MHz to 2.4 GHz, the power of the first may be too high for the
+  second and the setting fails. Here the chip is set up again for each band; to be tried on a board.
 - `03f4f7df`: a second serial port on a receiver, the Wio-E5 Mini's on its USB plug.
 
 ## Found here, also in mLRS
