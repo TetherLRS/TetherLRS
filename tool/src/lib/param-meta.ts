@@ -68,7 +68,7 @@ const META: Record<string, ParamMeta> = {
   },
   'Rx Count': {
     label: 'Receivers', experimental: true,
-    help: 'How many this ground radio serves: each answers in its own slot of the cycle, which grows by a slot for every receiver beyond the first. More than one takes Speed off Auto, which works with a single receiver. A bind gives the receiver this count, and one started from a card of the Device page the slot too (a plain bind keeps the slot it has); without binding, set both on the Firmware page when flashing it. The Device page has a card for each.',
+    help: 'How many this ground radio serves: each answers in its own slot of the cycle, which grows by a slot for every receiver beyond the first. More than one takes Speed off Auto, which works with a single receiver. A bind gives the receiver this count, and one started from a card of the Device page the slot too (a plain bind keeps the slot it has); without binding, set both on the Firmware page when flashing it, and turn Relay off. The Device page has a card for each.',
   },
   Relay: {
     label: 'Relay', experimental: true,

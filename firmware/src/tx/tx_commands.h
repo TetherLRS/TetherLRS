@@ -234,6 +234,7 @@ void receive_command_answer(tFrame* const frame, uint8_t slot)
     rxslot[slot].bands = rx_setupdata->FrequencyBand_allowed_mask;
     rxslot[slot].modes = rx_setupdata->Mode_allowed_mask;
     rxslot[slot].regions = rx_setupdata->regions;
+    rxslot[slot].radios = rx_setupdata->radio_count;
     bool knows = true;
     if (slot == rx_selected) {
         tRxSetup wanted = Setup.Rx;

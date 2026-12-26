@@ -371,6 +371,7 @@ void configure_sync_words(const tCommonSetup* const common)
     if (common->FrequencyBand == SETUP_FREQUENCY_DUAL_BAND_915_MHZ_2P4_GHZ) sync_word += 0x5AA5;
     if (common->FrequencyBand == SETUP_FREQUENCY_DUAL_BAND_868_MHZ_2P4_GHZ) sync_word += 0xA55A;
     if (common->Region == REGION_EU) sync_word += 0x3C3C;
+    sync_word += 0x0077 * common->RxCount;
     if (Config.Net) sync_word += 0x7E7E;
 
     Config.FrameSyncWord = sync_word;

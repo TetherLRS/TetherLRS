@@ -417,6 +417,7 @@ INITCONTROLLER_END
         if (doParamsStore) {
             radios_idle();
             leds.SetToParamStore();
+            if (!bind.IsInBind()) peer_radios_update();
             setup_store();
             event_log.Add(EVENT_STORED);
             GOTO_RESTARTCONTROLLER;

@@ -43,6 +43,7 @@ typedef struct {
     uint16_t bands; // and what it can take
     uint16_t modes;
     uint8_t regions;
+    uint8_t radios; // 1 or 2
     char device_name[20+1];
     uint32_t firmware_version;
     tStatsLQ lq; // its valid frames
@@ -109,6 +110,18 @@ void receivers_can(uint16_t* const bands, uint16_t* const modes, uint16_t* const
         *modes &= rxslot[s].modes;
         *regions &= rxslot[s].regions;
     }
+}
+
+
+// before the setup is stored: a smaller Rx Count can leave only receivers with one radio, and these hear one channel. Never
+// up: radios that were flashed as a pair, without a bind, both work with one, and the receiver would not hear of it
+void peer_radios_update(void)
+{
+    tCommonSetup* const common = &Setup.Common[Config.ConfigId];
+    for (uint8_t s = 0; s <= common->RxCount; s++) {
+        if (!slot_connected(s) || !rxslot[s].setup_known || rxslot[s].radios > 1) return;
+    }
+    common->PeerRadioCount = 1;
 }
 
 

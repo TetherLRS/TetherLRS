@@ -125,8 +125,8 @@ them are on one channel for the whole cycle, so each hears the answers of the ot
 
 A cycle in which a receiver has no turn does not count in the LQ the ground radio shows for it.
 
-The 3 bytes of each frame are its price. A receiver knows them from its settings, so all of a network have the same `Relay`;
-two ends that differ in it do not hear each other, as with another `Privacy` or `Region`.
+The 3 bytes of each frame are its price. A receiver knows them from its settings, so all of a network have the same `Relay` and `Rx Count`;
+two ends that differ in one of them do not hear each other, as with another `Privacy` or `Region`.
 In the EU region on 868 MHz it stays off: the time on air is counted per channel, and all the turns of a cycle are on one.
 
 ## Who gets the air
