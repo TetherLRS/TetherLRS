@@ -113,6 +113,7 @@
 #include "../common/arq.h"
 #include "../common/bond.h"
 #include "../common/crypto.h"
+#include "../common/hot_code.h"
 #include "../common/stream_link.h"
 #include "../common/tlrs_marker.h"
 

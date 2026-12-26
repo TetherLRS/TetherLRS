@@ -52,6 +52,7 @@
 // <https://creativecommons.org/publicdomain/zero/1.0/>
 
 #include "monocypher.h"
+#include "../../../hot_code.h"
 
 #ifdef MONOCYPHER_CPP_NAMESPACE
 namespace MONOCYPHER_CPP_NAMESPACE {
@@ -306,7 +307,7 @@ u64 crypto_chacha20_x(u8 *cipher_text, const u8 *plain_text,
 //   end    <= 1
 // Postcondition:
 //   ctx->h <= 4_ffffffff_ffffffff_ffffffff_ffffffff
-static void poly_blocks(crypto_poly1305_ctx *ctx, const u8 *in,
+static HOT_CODE void poly_blocks(crypto_poly1305_ctx *ctx, const u8 *in,
                         size_t nb_blocks, unsigned end)
 {
 	// Local all the things!

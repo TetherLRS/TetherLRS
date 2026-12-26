@@ -175,7 +175,7 @@ void link_task_from_queue(void)
 // then a connected one that has not answered since it connected, and the request stays until it answers. One that is not
 // connected gets a STARTUP with its key: every cycle while no receiver at all is connected, else one cycle in eight so
 // the data keeps flowing.
-void link_task_pick(void)
+HOT_CODE void link_task_pick(void)
 {
     if (link_task != LINK_TASK_NONE || bind.IsInBind()) return;
     if (link_one_way()) { // a silent receiver never asks for the keys

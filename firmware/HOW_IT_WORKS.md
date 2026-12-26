@@ -41,6 +41,7 @@ In `src/`, `common/` is on both ends, `tx/` is the ground radio (Tx), `rx/` the 
 | `common/hal/stm32-uart.h` | an STM32's data ports, whose bytes the DMA carries |
 | `common/port_hold.h` | a serial port slower than the link |
 | `common/crypto.h` | the keys and the sealing of a frame |
+| `common/hot_code.h` | what an ESP32-C3 runs from its RAM, to have a frame ready in time |
 | `common/modes.h` | the modes: their cycle, and their radio setting and sensitivity on each band |
 | `common/hardware.h` | what a board runs: its radios, bands and modes, and the options its settings have |
 | `common/fhss.h` | the channels of the bands, and the hop sequence of each radio |

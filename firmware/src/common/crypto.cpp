@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "crypto.h"
+#include "hot_code.h"
 #include "thirdparty/monocypher/src/monocypher.h"
 
 
@@ -333,7 +334,7 @@ static crypto_poly1305_ctx ctx; // see crypto_block0
 }
 
 
-bool tCrypto::Seal(uint32_t cycle, uint8_t lane, uint8_t* const buf, uint8_t header_len, uint8_t data_len)
+HOT_CODE bool tCrypto::Seal(uint32_t cycle, uint8_t lane, uint8_t* const buf, uint8_t header_len, uint8_t data_len)
 {
 uint8_t nonce[12];
 uint8_t mac[16];

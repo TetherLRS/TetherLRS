@@ -216,7 +216,7 @@ void slot_connect_update(uint8_t slot, bool heard)
 
 
 // what the slots brought this cycle, which was taken as it came: true when any receiver was heard
-bool cycle_receive(void)
+HOT_CODE bool cycle_receive(void)
 {
     bool any_heard = false;
 
@@ -241,7 +241,7 @@ bool cycle_receive(void)
 
 
 // the configured power, or less with Dyn Power: it has to reach the weakest of the receivers
-void power_update(void)
+HOT_CODE void power_update(void)
 {
     if (bind.IsInBind()) return; // binding keeps its lowest power
 
@@ -329,7 +329,7 @@ void bind_update(void)
 
 
 // once every cycle, before the next frame is made
-void link_cycle(void)
+HOT_CODE void link_cycle(void)
 {
     if (link_changing) { // there was none before it
         link_changing = false;

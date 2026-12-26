@@ -55,7 +55,7 @@ uint8_t tx_answer_data_max(void) { return share.Conf().cap - share.Conf().empty;
 // the most a cycle carries to one end
 uint16_t tx_link_data_max(void) { return tx_answer_data_max() * link_frames(); }
 
-uint8_t tx_read_payload(uint8_t* const payload, uint8_t len_max)
+HOT_CODE uint8_t tx_read_payload(uint8_t* const payload, uint8_t len_max)
 {
     return (stream.On()) ? stream.Read(payload, len_max) : sx_serial.getbuf(payload, len_max);
 }
@@ -66,7 +66,7 @@ bool link_packs(void) { return stream.On(); }
 
 
 // the next payload once the last one is through: a command, or data from the serial port
-void load_payload(bool lanes, bool one_way)
+HOT_CODE void load_payload(bool lanes, bool one_way)
 {
     if (link_task_stores()) return;
     uint8_t len_max = (one_way) ? share.Conf().cap : share.Limit();
@@ -176,7 +176,7 @@ bool prepare_startup(tFrame* const frame, bool one_way)
 
 
 // false: there was one in this cycle already
-bool prepare_frame(uint8_t antenna)
+HOT_CODE bool prepare_frame(uint8_t antenna)
 {
     bool lanes = tx_lanes(); // a frame per lane, or one on both radios while a channel is poor
     bool one_way = link_one_way(); // nobody acks: every frame a new payload
@@ -414,7 +414,7 @@ bool slot_receive(uint8_t slot, tFrame* const frame)
 
 // after every slot: what the receivers have of what was sent, and how much they have to send. Several receivers are
 // through with a payload once each connected one has it; bonded lanes hear their own acks
-void answers_update(void)
+HOT_CODE void answers_update(void)
 {
     tRxSlot* rs = &rxslot[0];
 
@@ -468,7 +468,7 @@ void answers_update(void)
 
 
 // what the cycle tells of its channels, both ways
-void channels_update(void)
+HOT_CODE void channels_update(void)
 {
     if (link_one_way() || bind.IsInBind()) return;
 
