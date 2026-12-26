@@ -66,10 +66,9 @@ bool link_task_set(uint8_t task, uint8_t slot = 0xFF) // 0xFF: the selected rece
     link_task_slot = slot;
     link_task_sent = false;
 
-    link_task_delay_ms = 0;
+    link_task_delay_ms = 5000 + 24 * Config.frame_rate_ms; // the receiver answers it, or it ends here
     link_task_answers = 0;
 
-    // set a timeout if relevant, or do other things as needed
     switch (link_task) {
     case LINK_TASK_TX_GET_RX_SETUPDATA_STARTUP:
         if (!rxslot[slot].key_fresh) { // the repeats of the command carry the same key, also after the link was lost
@@ -85,9 +84,6 @@ bool link_task_set(uint8_t task, uint8_t slot = 0xFF) // 0xFF: the selected rece
     case LINK_TASK_TX_STORE_RX_PARAMS: // store rx parameters
         link_task_delay_ms = (link_one_way()) ? 500 + 3 * Config.frame_rate_ms : 2000 + 24 * Config.frame_rate_ms; // at most
         store_slots |= slots_connected();
-        break;
-    case LINK_TASK_TX_SET_RX_PARAMS: // the receiver, or every connected one, answers it, or it ends here
-        link_task_delay_ms = 5000 + ((net_on()) ? 24 * Config.frame_rate_ms : 0);
         break;
     }
 

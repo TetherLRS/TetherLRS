@@ -371,6 +371,7 @@ void configure_sync_words(const tCommonSetup* const common)
     if (common->FrequencyBand == SETUP_FREQUENCY_DUAL_BAND_915_MHZ_2P4_GHZ) sync_word += 0x5AA5;
     if (common->FrequencyBand == SETUP_FREQUENCY_DUAL_BAND_868_MHZ_2P4_GHZ) sync_word += 0xA55A;
     if (common->Region == REGION_EU) sync_word += 0x3C3C;
+    if (Config.Net) sync_word += 0x7E7E;
 
     Config.FrameSyncWord = sync_word;
     Config.Sx.FskSyncWord = Config.Sx2.FskSyncWord = sync_word;
@@ -384,8 +385,6 @@ void setup_configure_config(uint8_t config_id)
 {
     const tCommonSetup* const common = &Setup.Common[config_id];
 
-    configure_sync_words(common);
-
     //-- what the link starts from: the bands and the mode set, setup_configure_link() tells the ones in use
 
     Config.Band1 = common->FrequencyBand;
@@ -397,6 +396,7 @@ void setup_configure_config(uint8_t config_id)
     // each channel's time on air is limited there, and all the turns of a cycle are on one
     bool net_fits = (Config.Region != REGION_EU || common->FrequencyBand == SETUP_FREQUENCY_BAND_2P4_GHZ);
     Config.Net = (common->RxNet && Config.RxCount > 1 && net_fits);
+    configure_sync_words(common);
     Config.CustomLbt = common->CustomLbt;
     Config.CustomPowerMaxDbm = common->CustomPowerMaxDbm;
     Config.CustomFreqKHz = common->CustomFreqKHz;

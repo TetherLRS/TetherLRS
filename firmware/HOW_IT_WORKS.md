@@ -124,7 +124,8 @@ them are on one channel for the whole cycle, so each hears the answers of the ot
 
 A cycle in which a receiver has no turn does not count in the LQ the ground radio shows for it.
 
-The 3 bytes of each frame are its price. A receiver knows them from its settings, so all of a network have the same `Relay`.
+The 3 bytes of each frame are its price. A receiver knows them from its settings, so all of a network have the same `Relay`;
+two ends that differ in it do not hear each other, as with another `Privacy` or `Region`.
 In the EU region on 868 MHz it stays off: the time on air is counted per channel, and all the turns of a cycle are on one.
 
 ## Who gets the air
@@ -167,7 +168,8 @@ bytes for anything else. The coder (`common/stream_coder.h`) spends the fewer bi
 one when it is sure. Where a message's byte did change it writes how far it is from the guess, which costs the less the more
 the change is like the last one of that place. The guess learns from every byte, so both ends have to see the same bytes:
 compressed payloads go until they arrive, in every mode. A check byte every 1024 bytes tells an end that has lost step, by a spoiled frame that got past
-its CRC, and it asks for a start. An end that was switched on again asks with its own first payload. When only one end
+its CRC, and it asks for a start. An end that was switched on again asks with its own first payload.
+The start goes after what is made already, as the end that asks may have got the one before in the meantime. When only one end
 loses the link the stream goes on where it was, as the other one still holds the payload that did not arrive.
 
 Nothing is agreed on. An end sends its data as it is until a frame of the other one says that it can read compressed data, so
