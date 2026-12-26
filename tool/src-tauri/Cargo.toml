@@ -1,6 +1,6 @@
 [package]
 name = "tetherlrs-tool"
-version = "1.0.2"
+version = "1.0.3"
 description = "TetherLRS configuration and firmware tool"
 authors = ["TetherLRS contributors"]
 edition = "2021"
