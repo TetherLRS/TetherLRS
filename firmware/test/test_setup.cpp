@@ -28,6 +28,8 @@
 #define ESP32
 #define USE_SERIAL
 #define USE_COM
+#define DEVICE_HAS_USB_CDC
+#define DEVICE_HAS_DRONECAN
 #define VERSION_STR
 #define DEVICE_NAME       "TEST"
 #define _Static_assert    static_assert // stdstm32.h is C
@@ -172,6 +174,19 @@ int main(void)
     int modes_all = 0;
     for (uint8_t b = 0; b < SETUP_FREQUENCY_BAND_NUM; b++) if (HW_BANDS & (1 << b)) for (uint8_t r = 0; r < REGION_NUM; r++) if (HW_REGIONS & (1 << r)) modes_all |= mode_mask_for_band(b, r);
     check("  every mode of the hardware came up, several receivers, and the EU where there is one", modes_seen == modes_all && several > 100 && (eu > 100 || !(HW_REGIONS & (1 << REGION_EU))));
+
+    //-- the receiver's port: MSP goes out of any but CAN
+
+    auto port_with = [&](uint8_t link_mode, uint8_t port) {
+        tSetup s = fresh;
+        s.Rx.SerialLinkMode = link_mode; s.Rx.SerialPort = port;
+        memcpy(store, &s, sizeof(s));
+        setup_init();
+        return Setup.Rx.SerialPort;
+    };
+    check("mspX on the receiver's USB stays there", port_with(SERIAL_LINK_MODE_MSP_X, RX_SERIAL_PORT_USB) == RX_SERIAL_PORT_USB);
+    check("  on CAN it goes to the serial port", port_with(SERIAL_LINK_MODE_MSP_X, RX_SERIAL_PORT_CAN) == RX_SERIAL_PORT_SERIAL);
+    check("  where MAVLink stays", port_with(SERIAL_LINK_MODE_MAVLINK, RX_SERIAL_PORT_CAN) == RX_SERIAL_PORT_CAN);
 
     //-- a region or a band without the mode set, and a plan narrower than its signal
 

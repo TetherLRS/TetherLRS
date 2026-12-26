@@ -296,7 +296,7 @@ void setup_sanitize_rx(void)
     rx->SerialPort = setup_option(rx->SerialPort, RX_SERIAL_PORT_NUM, RX_SERIAL_PORT_SERIAL, HW_RX_SERIAL_PORT);
     rx->SerialBaudrate = setup_option(rx->SerialBaudrate, SERIAL_BAUDRATE_NUM, SETUP_RX_SERIAL_BAUDRATE);
     rx->SerialLinkMode = setup_option(rx->SerialLinkMode, SERIAL_LINK_MODE_NUM, SETUP_RX_SERIAL_LINK_MODE);
-    if (SERIAL_LINK_MODE_IS_MSP(rx->SerialLinkMode)) rx->SerialPort = RX_SERIAL_PORT_SERIAL; // not on CAN
+    if (SERIAL_LINK_MODE_IS_MSP(rx->SerialLinkMode) && RX_SERIAL_PORT_IS_CAN(rx->SerialPort)) rx->SerialPort = RX_SERIAL_PORT_SERIAL;
     rx->SendRadioStatus = setup_option(rx->SendRadioStatus, RX_SEND_RADIO_STATUS_NUM, SETUP_RX_SEND_RADIO_STATUS);
     rx->MavlinkSystemID = setup_option(rx->MavlinkSystemID, 5, SETUP_RX_MAVLINK_SYSTEM_ID);
     rx->MavCoalesce = setup_option(rx->MavCoalesce, 2, 1);
