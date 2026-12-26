@@ -783,6 +783,7 @@ static int node_get(const char* what, int i)
     if (!strcmp(what, "turn_min")) return cycle_times.turn_min_us;
     if (!strcmp(what, "turn_max")) return cycle_times.turn_max_us;
     if (!strcmp(what, "slot_lq")) return rxslot[i].lq.GetLQ();
+    if (!strcmp(what, "setup_of")) return rxslot[i].setup_known;
     if (!strcmp(what, "setup")) return connected_and_rx_setup_available();
     if (!strcmp(what, "lanes")) return tx_bond_lanes();
     if (!strcmp(what, "start_bind")) { bind.Start(i); return 1; }

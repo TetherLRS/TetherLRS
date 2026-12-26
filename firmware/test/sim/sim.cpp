@@ -3909,6 +3909,7 @@ static void user_settings(void)
         if (name == "Rx Count" && value[0] - '0' < W.num - 1) continue;
         if (value == "custom") ask((get(0, "band")) ? "customplan = 868300/2000/0/10" : "customplan = 2440000/20000/0/10");
         if (name == "RF Band" || name == "RF Band 2") for (int n = 1; n < W.num; n++) if (!has(board_of[n], "-lr")) value = "2.4 GHz";
+        for (int n = 1; n < W.num; n++) if (!get(0, "setup_of", n - 1)) user_stale[n] = true; // the ground radio does not know yet what it can do
         s = ask("p " + name + " = " + value, 100);
         user_says(name + " = " + value + ((has(s, "err")) ? ": refused" : ""));
         if (!any(3)) run_ms(any(400));
@@ -3920,7 +3921,7 @@ static void user_settings(void)
     }
     if (!any(6)) { user_says("reload"); ask("reload"); return; }
     if (!any(8)) { user_says("not stored"); return; }
-    for (int n = 1; n < W.num; n++) if (!here(n) || !get(0, "slot", n - 1) || !get(n, "connected")) user_stale[n] = true;
+    for (int n = 1; n < W.num; n++) if (!here(n) || !get(0, "slot", n - 1) || !get(n, "connected") || get(n, "lq") < 40) user_stale[n] = true;
     user_says("pstore");
     user_storing = true;
     ask("pstore");
