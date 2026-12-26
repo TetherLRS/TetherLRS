@@ -147,6 +147,7 @@ tRxSxSerial sx_serial;
 tRxCli rxcli;
 
 void rxcli_handle_cmd_long(fmav_message_t* const msg) { rxcli.HandleCmdLong(msg); }
+void rxcli_listen(char c) { rxcli.Listen(c); }
 
 #include "dronecan_interface_rx.h"
 
@@ -190,49 +191,91 @@ void init_hw(void)
 // SX12xx
 //-------------------------------------------------------
 
-volatile uint32_t irq_status;
-volatile uint32_t irq2_status;
+// the interrupts only mark, the loop reads the radio: two radios on one SPI bus must not talk over each other
+volatile bool irq_pending;
+volatile bool irq2_pending;
+#ifdef STM32WL
+volatile uint32_t irq_status_isr;
+#endif
+uint32_t irq_status;
+uint32_t irq2_status;
+bool rx_foreign; // a frame of another link came: the radio stands by, while the Tx's may still come
+bool rx2_foreign;
 
 IRQHANDLER(
 void SX_DIO_EXTI_IRQHandler(void)
 {
     sx_dio_exti_isr_clearflag();
-    irq_status = sx.GetAndClearIrqStatus(SX_IRQ_ALL);
-    if (irq_status & SX_IRQ_RX_DONE) {
-        if (bind.IsInBind()) {
-            uint64_t bind_signature;
-            sx.ReadBuffer(0, (uint8_t*)&bind_signature, 8);
-            if (bind_signature != bind.TxSignature) irq_status = 0; // not binding frame, so ignore it
-        } else {
-            uint16_t sync_word;
-            sx.ReadBuffer(0, (uint8_t*)&sync_word, 2); // rxStartBufferPointer is always 0, so no need for sx.GetRxBufferStatus()
-            if (sync_word != Config.FrameSyncWord) irq_status = 0; // not for us, so ignore it
-        }
-    }
+#ifdef STM32WL // level triggered: it would fire again until the radio's flags are cleared; this radio has its own SPI
+    irq_status_isr = sx.GetAndClearIrqStatus(SX_IRQ_ALL);
+#endif
+    irq_pending = true;
 })
 #ifdef USE_SX2
 IRQHANDLER(
 void SX2_DIO_EXTI_IRQHandler(void)
 {
     sx2_dio_exti_isr_clearflag();
-    irq2_status = sx2.GetAndClearIrqStatus(SX2_IRQ_ALL);
-    if (irq2_status & SX2_IRQ_RX_DONE) {
-        if (bind.IsInBind()) {
-            uint64_t bind_signature;
-            sx2.ReadBuffer(0, (uint8_t*)&bind_signature, 8);
-            if (bind_signature != bind.TxSignature) irq2_status = 0;
-        } else {
-            uint16_t sync_word;
-            sx2.ReadBuffer(0, (uint8_t*)&sync_word, 2);
-            if (sync_word != Config.FrameSyncWord) irq2_status = 0;
-        }
-    }
+    irq2_pending = true;
 })
 #endif
 
 
+void irq_clear(void)
+{
+    irq_pending = irq2_pending = false;
+    irq_status = irq2_status = 0;
+    rx_foreign = rx2_foreign = false;
+}
+
+
+void irq_read(void)
+{
+    if (irq_pending) {
+        irq_pending = false; // before the read, so an interrupt during it is not lost
+#ifdef STM32WL
+        irq_status = irq_status_isr;
+#else
+        irq_status = sx.GetAndClearIrqStatus(SX_IRQ_ALL);
+#endif
+        if (irq_status & SX_IRQ_RX_DONE) {
+            if (bind.IsInBind()) {
+                uint64_t bind_signature;
+                sx.ReadBuffer(0, (uint8_t*)&bind_signature, 8);
+                if (bind_signature != bind.TxSignature) irq_status = 0; // not binding frame, so ignore it
+            } else {
+                uint16_t sync_word;
+                sx.ReadBuffer(0, (uint8_t*)&sync_word, 2); // rxStartBufferPointer is always 0, so no need for sx.GetRxBufferStatus()
+                if (sync_word != Config.FrameSyncWord) { irq_status = 0; rx_foreign = true; } // not for us, so ignore it
+            }
+        }
+    }
+#ifdef USE_SX2
+    if (irq2_pending) {
+        irq2_pending = false;
+        irq2_status = sx2.GetAndClearIrqStatus(SX2_IRQ_ALL);
+        if (irq2_status & SX2_IRQ_RX_DONE) {
+            if (bind.IsInBind()) {
+                uint64_t bind_signature;
+                sx2.ReadBuffer(0, (uint8_t*)&bind_signature, 8);
+                if (bind_signature != bind.TxSignature) irq2_status = 0;
+            } else {
+                uint16_t sync_word;
+                sx2.ReadBuffer(0, (uint8_t*)&sync_word, 2);
+                if (sync_word != Config.FrameSyncWord) { irq2_status = 0; rx2_foreign = true; }
+            }
+        }
+    }
+#endif
+}
+
+
+#include "rx_hops.h"
+
+
 uint8_t link_rx1_status;
 uint8_t link_rx2_status;
+uint8_t connect_state;
 bool rx_silent; // the Tx's last frame said Downlink off; frames keep saying it, so nothing is stored
 
 
@@ -318,7 +361,7 @@ void pack_rxcmdframe(tRxFrame* const frame, tFrameStats* const frame_stats)
 //       -> prepare_transmit_frame(antenna)
 //           -> pack_rx_frame(...) or pack_rxcmdframe(...)
 // receive
-//   isr:        -> irq_status
+//   isr:        -> irq_pending, irq_read() -> irq_status
 //   isr loop:   -> link_rx1/2_status = do_receive(antenna, do_clock_reset)
 //   post loop:  -> handle_receive(antenna) or handle_receive_none()
 //                  if valid -> process_received_frame(do_payload, frame)
@@ -345,7 +388,7 @@ uint8_t payload_len = 0;
                 stats.bytes_transmitted.Add(payload_len);
                 stats.serial_data_transmitted.Inc();
             } else {
-                sx_serial.flush();
+                sx_serial.discard();
             }
         }
     }
@@ -469,7 +512,8 @@ dbg.puts("fail a");dbg.putc(antenna+'0');dbg.puts(" ");dbg.puts(u8toHEX_s(res));
 
     if (res == CHECK_OK || res == CHECK_ERROR_CRC) { // at least crc1 must be valid
 
-        if (do_clock_reset) rxclock.Reset();
+        // a frame read after its cycle was due is older than it looks, it would shift the clock
+        if (do_clock_reset && (connect_state == CONNECT_STATE_LISTEN || !doPostReceive)) rxclock.Reset();
 
         rx_status = (res == CHECK_OK) ? RX_STATUS_VALID : RX_STATUS_CRC1_VALID;
     }
@@ -562,7 +606,6 @@ uint16_t tick_1hz_commensurate;
 
 uint8_t link_state;
 uint8_t link_tx_status;
-uint8_t connect_state;
 uint16_t connect_tmo_cnt;
 uint8_t connect_sync_cnt;
 uint8_t connect_fhss_index_band_seen;
@@ -598,7 +641,7 @@ RESTARTCONTROLLER
     // start up sx
     if (!sx.isOk()) { FAILALWAYS(BLINK_RD_GR_OFF, "Sx not ok"); } // fail!
     if (!sx2.isOk()) { FAILALWAYS(BLINK_GR_RD_OFF, "Sx2 not ok"); } // fail!
-    irq_status = irq2_status = 0;
+    irq_clear();
     IF_SX(sx.StartUp(&Config.Sx));
     IF_SX2(sx2.StartUp(&Config.Sx2));
     bind.Init();
@@ -652,6 +695,7 @@ INITCONTROLLER_END
     //-- SysTask handling
 
     if (doSysTask()) {
+        serial_rx_poll();
 
         if (connect_tmo_cnt) {
             connect_tmo_cnt--;
@@ -694,6 +738,7 @@ INITCONTROLLER_END
     case LINK_STATE_RECEIVE:
         if (connect_state >= CONNECT_STATE_SYNC) { // we hop only if not in listen
             fhss.HopToNext();
+            hopped = true;
         }
         sx.SetRfFrequency(fhss.GetCurrFreq());
         sx2.SetRfFrequency(fhss.GetCurrFreq2());
@@ -701,13 +746,13 @@ INITCONTROLLER_END
         IF_ANTENNA2(sx2.SetToRx());
         link_state = LINK_STATE_RECEIVE_WAIT;
         link_rx1_status = link_rx2_status = RX_STATUS_NONE;
-        irq_status = irq2_status = 0;
+        irq_clear();
         DBG_MAIN_SLIM(dbg.puts("\n>");)
         break;
 
     case LINK_STATE_TRANSMIT:
         if (rx_silent && !bind.IsInBind()) {
-            sx_serial.flush(); // or the autopilot's old data would go out once the downlink is back
+            sx_serial.discard(); // or the autopilot's old data would go out once the downlink is back
             link_state = LINK_STATE_RECEIVE;
             break;
         }
@@ -719,10 +764,17 @@ INITCONTROLLER_END
         do_transmit(tdiversity.Antenna());
         link_state = LINK_STATE_TRANSMIT_WAIT;
         link_tx_status = TX_STATUS_NONE;
-        irq_status = irq2_status = 0; // important, in low connection condition, RxDone isr could trigger
+        irq_clear(); // important, in low connection condition, RxDone isr could trigger
         DBG_MAIN_SLIM(dbg.puts("t");)
         break;
     }//end of switch(link_state)
+
+    irq_read();
+    if (link_state == LINK_STATE_RECEIVE_WAIT) {
+        if (rx_foreign && link_rx1_status == RX_STATUS_NONE) { IF_ANTENNA1(sx.SetToRx()); }
+        if (rx2_foreign && link_rx2_status == RX_STATUS_NONE) { IF_ANTENNA2(sx2.SetToRx()); }
+    }
+    rx_foreign = rx2_foreign = false;
 
 IF_SX(
     if (irq_status) {
@@ -744,19 +796,10 @@ IF_SX(
             }
         }
 
-        if (irq_status) { // these should not happen
-            if (irq_status & SX_IRQ_TIMEOUT) {
-                FAIL_WSTATE(BLINK_COMMON, "IRQ TMO FAIL", irq_status, link_state, link_rx1_status, link_rx2_status);
-            }
-            if (irq_status & SX_IRQ_RX_DONE) { // R, T, TW
-                FAIL_WSTATE(BLINK_RD_GR_OFF, "IRQ RX DONE FAIL", irq_status, link_state, link_rx1_status, link_rx2_status);
-            }
-            if (irq_status & SX_IRQ_TX_DONE) {
-                FAIL_WSTATE(BLINK_GR_RD_OFF, "IRQ TX DONE FAIL", irq_status, link_state, link_rx1_status, link_rx2_status);
-            }
+        if (irq_status) { // nothing else should come. The cycle goes on: a hop out of turn would lose the link
+            if (link_state == LINK_STATE_TRANSMIT_WAIT && (irq_status & SX_IRQ_TIMEOUT)) link_state = LINK_STATE_RECEIVE;
+            else if (link_state == LINK_STATE_RECEIVE_WAIT && link_rx1_status == RX_STATUS_NONE) { IF_ANTENNA1(sx.SetToRx()); }
             irq_status = 0;
-            link_state = LINK_STATE_RECEIVE;
-            link_rx1_status = link_rx2_status = RX_STATUS_NONE;
             DBG_MAIN_SLIM(dbg.puts("1?");)
         }
     }//end of if(irq_status)
@@ -781,19 +824,10 @@ IF_SX2(
             }
         }
 
-        if (irq2_status) { // this should not happen
-            if (irq2_status & SX2_IRQ_TIMEOUT) {
-                FAIL_WSTATE(BLINK_ALTERNATE, "IRQ2 TMO FAIL", irq2_status, link_state, link_rx1_status, link_rx2_status);
-            }
-            if (irq2_status & SX2_IRQ_RX_DONE) { // R, T, TW
-                FAIL_WSTATE(BLINK_RD_GR_ON, "IRQ2 RX DONE FAIL", irq2_status, link_state, link_rx1_status, link_rx2_status);
-            }
-            if (irq2_status & SX2_IRQ_TX_DONE) {
-                FAIL_WSTATE(BLINK_GR_RD_ON, "IRQ2 TX DONE FAIL", irq2_status, link_state, link_rx1_status, link_rx2_status);
-            }
+        if (irq2_status) { // nothing else should come
+            if (link_state == LINK_STATE_TRANSMIT_WAIT && (irq2_status & SX2_IRQ_TIMEOUT)) link_state = LINK_STATE_RECEIVE;
+            else if (link_state == LINK_STATE_RECEIVE_WAIT && link_rx2_status == RX_STATUS_NONE) { IF_ANTENNA2(sx2.SetToRx()); }
             irq2_status = 0;
-            link_state = LINK_STATE_RECEIVE;
-            link_rx1_status = link_rx2_status = RX_STATUS_NONE;
             DBG_MAIN_SLIM(dbg.puts("2?");)
         }
     }//end of if(irq2_status)
@@ -881,6 +915,9 @@ dbg.puts(s8toBCD_s(stats.last_rssi2));*/
             }
         }
 
+        link_rx1_status = link_rx2_status = RX_STATUS_NONE; // a frame counts once, also if the next cycle comes too early
+        bool late = hops_catch_up(connect_state == CONNECT_STATE_LISTEN);
+
         if (valid_frame_received) { // valid frame received
             switch (connect_state) {
             case CONNECT_STATE_LISTEN:
@@ -946,6 +983,8 @@ dbg.puts(s8toBCD_s(stats.last_rssi2));*/
             link_state = LINK_STATE_TRANSMIT; // TODO: is superfluous, isn't it? no path for which it would not be TX
         }
 
+        if (late && link_state == LINK_STATE_TRANSMIT) link_state = LINK_STATE_RECEIVE;
+
         if ((connect_state >= CONNECT_STATE_SYNC) ||
             (link_state == LINK_STATE_RECEIVE) || (link_state == LINK_STATE_TRANSMIT)) {
             sx.SetToIdle();
@@ -994,6 +1033,8 @@ dbg.puts(s8toBCD_s(stats.last_rssi2));*/
 
         return; // link state may have changed, process immediately
     }//end of if(doPostReceive)
+
+    if (irq_pending || irq2_pending) return; // a radio waits to be read, process immediately
 
     //-- Update channels, Out handling, etc
 

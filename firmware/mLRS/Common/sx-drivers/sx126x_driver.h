@@ -418,7 +418,7 @@ class Sx126xDriver : public Sx126xDriverCommon
 
     void WaitOnBusy(void) override
     {
-        while (sx_busy_read()) { __NOP(); };
+        sx_wait_on_busy<sx_busy_read>();
     }
 
     void SpiSelect(void) override
@@ -554,7 +554,7 @@ class Sx126xDriver2 : public Sx126xDriverCommon
 
     void WaitOnBusy(void) override
     {
-        while (sx2_busy_read()) { __NOP(); };
+        sx_wait_on_busy<sx2_busy_read>();
     }
 
     void SpiSelect(void) override

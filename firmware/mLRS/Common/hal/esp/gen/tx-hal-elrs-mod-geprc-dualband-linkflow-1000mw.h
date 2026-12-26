@@ -136,7 +136,7 @@ void lr11xx_rfpower_calc(const int8_t power_dbm, int8_t* sx_power, int8_t* actua
             *actual_power_dbm = 20;
             dacWrite(SX_PA_DAC_IO, 194);
         } else {
-            *sx_power = -19;
+            *sx_power = -17;
             *actual_power_dbm = 17;
             dacWrite(SX_PA_DAC_IO, 194);
         }

@@ -62,4 +62,32 @@ void BootLoaderInit(void)
 };
 
 
+//-------------------------------------------------------
+// Flash QIO, from mLRS
+//-------------------------------------------------------
+// A boot loader set up for DIO, as ExpressLRS's kept by an update over its wifi, never turns QIO on, and NVS then reads
+// wrong in our QIO build. Does what the QIO boot loader does; the quad enable bit is set by the IDF flash driver
+
+#if defined CONFIG_IDF_TARGET_ESP32 && defined CONFIG_ESPTOOLPY_FLASHMODE_QIO
+#include "bootloader_flash_config.h"
+#include "esp32/rom/efuse.h"
+#include "esp32/rom/spi_flash.h"
+#include "esp_spi_flash.h"
+#include "soc/spi_reg.h"
+
+// as a constructor it runs after the flash driver's init and before the first nvs_flash_init(), in initArduino()
+IRAM_ATTR __attribute__((constructor)) void esp_flash_qio_init(void)
+{
+    if (REG_READ(SPI_CTRL_REG(0)) & SPI_FREAD_QIO) return; // the boot loader did it
+
+    esp_rom_spiflash_select_qio_pins(bootloader_flash_get_wp_pin(), ets_efuse_get_spiconfig());
+
+    // the flash cache is off in between: only code in IRAM and ROM
+    g_flash_guard_default_ops.start();
+    esp_rom_spiflash_config_readmode(ESP_ROM_SPIFLASH_QIO_MODE);
+    g_flash_guard_default_ops.end();
+}
+#endif
+
+
 #endif // ESPLIB_MCU_H

@@ -2,7 +2,7 @@
 // Data from a port goes to the webview on a Channel as raw bytes, writes come as raw invoke bodies.
 
 use std::collections::HashMap;
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -67,6 +67,16 @@ pub fn serial_list() -> Result<Vec<PortInfo>, String> {
         .collect())
 }
 
+// On Windows a read and a write on one port wait for each other: a read waiting its 20 ms held up every 64 byte packet
+// of a write, and a flash at 115200 went at 2 kB/s. So there it reads only what has come already.
+fn read_some(rx: &mut dyn serialport::SerialPort, buf: &mut [u8]) -> std::io::Result<usize> {
+    if cfg!(windows) && rx.bytes_to_read()? == 0 {
+        std::thread::sleep(Duration::from_millis(1));
+        return Ok(0);
+    }
+    rx.read(buf)
+}
+
 #[tauri::command]
 pub fn serial_open(path: String, baud: u32, on_data: Channel<InvokeResponseBody>, ports: State<'_, Ports>) -> Result<u32, String> {
     let port = serialport::new(&path, baud)
@@ -79,7 +89,7 @@ pub fn serial_open(path: String, baud: u32, on_data: Channel<InvokeResponseBody>
     let reader = std::thread::spawn(move || {
         let mut buf = [0u8; 4096];
         while !stop_reader.load(Ordering::Relaxed) {
-            match rx.read(&mut buf) {
+            match read_some(rx.as_mut(), &mut buf) {
                 Ok(0) => {}
                 Ok(n) => {
                     if on_data.send(InvokeResponseBody::Raw(buf[..n].to_vec())).is_err() {

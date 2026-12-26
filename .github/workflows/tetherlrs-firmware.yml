@@ -22,6 +22,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: The libraries the host tests include
+        run: |
+          git submodule update --init --recursive --depth 1 firmware/mLRS/modules/mavlink firmware/mLRS/modules/fastmavlink \
+            firmware/mLRS/modules/sx12xx-lib firmware/mLRS/modules/stm32ll-lib
+          (cd firmware/mLRS/Common/mavlink && python3 fmav_generate_c_library.py)
       - name: Firmware host tests
         run: firmware/test/run_tests.sh
       - uses: actions/setup-node@v4
@@ -169,6 +174,7 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }} # this job has no checkout to tell gh the repository
         run: |
           tag=${{ github.ref_name }}
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft --generate-notes --title "$tag"
@@ -229,7 +235,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-14, ubuntu-22.04]
+        os: [windows-2022, macos-26, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

@@ -95,6 +95,73 @@ IRAM_ATTR void uart$_tx_flush(void)
 // RX routines
 //-------------------------------------------------------
 
+#ifdef ESP32
+// The driver's buffer is emptied into this one each millisecond, all at once, for it must never fill: it frees no room
+// until all it holds is read, and until then each byte read waits up to 1 ms for room for what its interrupt still
+// has. With more data coming in than the link carries the main loop missed its frames and the link was lost (measured
+// on a C3). What finds no room here is dropped.
+static uint8_t uart$_rxbuf[UART$_RXBUFSIZE];
+static uint16_t uart$_rxwrite = 0;
+static uint16_t uart$_rxread = 0;
+
+
+void uart$_rx_poll(void)
+{
+    uint8_t buf[128];
+    size_t len;
+
+    do {
+        len = UART$_SERIAL_NO.read(buf, sizeof(buf)); // what is there, it does not wait
+        for (size_t i = 0; i < len; i++) {
+            uint16_t next = (uart$_rxwrite + 1) & (UART$_RXBUFSIZE - 1);
+            if (next == uart$_rxread) break;
+            uart$_rxbuf[uart$_rxwrite] = buf[i];
+            uart$_rxwrite = next;
+        }
+    } while (len == sizeof(buf));
+}
+
+
+char uart$_getc(void)
+{
+    if (uart$_rxread == uart$_rxwrite) return -1;
+    char c = uart$_rxbuf[uart$_rxread];
+    uart$_rxread = (uart$_rxread + 1) & (UART$_RXBUFSIZE - 1);
+    return c;
+}
+
+
+void uart$_getbuf(char* buf, uint16_t len)
+{
+    while (len--) *(buf++) = uart$_getc();
+}
+
+
+void uart$_rx_flush(void)
+{
+    uart$_rx_poll();
+    uart$_rxread = uart$_rxwrite;
+}
+
+
+uint16_t uart$_rx_bytesavailable(void)
+{
+    uart$_rx_poll();
+    return (uart$_rxwrite - uart$_rxread) & (UART$_RXBUFSIZE - 1);
+}
+
+
+uint16_t uart$_rx_available(void)
+{
+    if (uart$_rxread == uart$_rxwrite) uart$_rx_poll();
+    return (uart$_rxread != uart$_rxwrite) ? 1 : 0;
+}
+
+#else
+
+void uart$_rx_poll(void) {} // the ESP8266 core drops what finds no room by itself
+
+
 IRAM_ATTR char uart$_getc(void)
 {
     return (char)UART$_SERIAL_NO.read();
@@ -123,6 +190,8 @@ IRAM_ATTR uint16_t uart$_rx_available(void)
 {
     return (UART$_SERIAL_NO.available() > 0) ? 1 : 0;
 }
+
+#endif
 
 
 //-------------------------------------------------------

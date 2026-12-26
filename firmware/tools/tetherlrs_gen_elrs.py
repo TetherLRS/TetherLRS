@@ -38,6 +38,7 @@ FAN = ('misc_fan_en', 'misc_fan_pwm')
 HANDHELDS = ('RadioMaster AX12 2.4/900 TX', 'HDZero Radio 2.4GHz TX')
 LEVEL_MW = [10, 25, 50, 100, 250, 500, 1000, 2000]
 LEVEL_DBM = [10, 14, 17, 20, 24, 27, 30, 33]
+AMPLIFIER_DBM = {'SX1280': (-18, 13), 'LR1121 HF': (-18, 13), 'LR1121 LF LP': (-17, 14), 'LR1121 LF HP': (-9, 22)}
 FAMILY = {
     'esp8285':  {'common': 'env_common_rx_esp82xx', 'board': 'esp8285', 'chip': 'ESP8285'},
     'esp32':    {'common': 'env_common_rx_esp32', 'board': 'pico32', 'chip': 'ESP32'},
@@ -143,6 +144,16 @@ def levels(hw, values):
     return out
 
 
+def chip_values(amplifier, values):
+    # some layouts ask for more or less than the chip's amplifier can do: ExpressLRS limits them as well
+    if amplifier not in AMPLIFIER_DBM:
+        return values
+    lowest, highest = AMPLIFIER_DBM[amplifier]
+    values = [min(max(v, lowest), highest) for v in values]
+    # ExpressLRS gives them in dBm, where our SX1280 driver takes the chip's own 0 to 31
+    return [v + 18 for v in values] if amplifier == 'SX1280' else values
+
+
 def power_block(radio, hw):
     lines = ['//-- POWER', '']
     dac, sub = None, 'power_values'
@@ -150,8 +161,9 @@ def power_block(radio, hw):
         dac, sub = {d: v for d, _, v in levels(hw, hw['power_values'])}, 'power_values2'
         lines += [define('SX_PA_DAC_IO', io(hw['power_apc2'])) + ' // the PA gain (ELRS power_apc2)', '']
     if radio == 'LR1121':
-        lf = distinct(levels(hw, hw[sub]), dac) if hw.get(sub) is not None else []
-        hf = distinct(levels(hw, hw['power_values_dual']), dac) if hw.get('power_values_dual') is not None else []
+        lf_amplifier = f'{radio} LF LP' if hw.get('radio_rfo_hf') else f'{radio} LF HP'
+        lf = distinct(levels(hw, chip_values(lf_amplifier, hw[sub])), dac) if hw.get(sub) is not None else []
+        hf = distinct(levels(hw, chip_values(f'{radio} HF', hw['power_values_dual'])), dac) if hw.get('power_values_dual') is not None else []
         lines += ['#include "../../../setup_types.h" // needed for frequency band condition in rfpower calc', '',
                   'void lr11xx_rfpower_calc(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm, const uint8_t frequency_band)', '{']
         if hf and lf:
@@ -163,7 +175,7 @@ def power_block(radio, hw):
         table = sorted(set((d, m) for d, m, _ in hf + lf))
     else:
         if hw.get(sub) is not None:
-            t = distinct(levels(hw, hw[sub]), dac)
+            t = distinct(levels(hw, chip_values(radio, hw[sub])), dac)
         else:  # an SX127x behind a DAC with no radio table: ELRS leaves PA_BOOST at OutputPower 0
             t = distinct([(d, m, 0) for d, m, _ in levels(hw, hw['power_values'])], dac)
         lines += [f'void {RADIO[radio]["calc"]}(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm)', '{']

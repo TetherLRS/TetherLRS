@@ -72,7 +72,7 @@ class tRxAutoPilot
     uint8_t autopilot; // from HEARTBEAT, this is the equally named field in HEARTBEAT message, a bit confusing, but it's how it is
     uint32_t flight_sw_version; // from AUTOPILOT_VERSION, 0 indicates versions not known, >0 disables request
     uint32_t middleware_sw_version; // from AUTOPILOT_VERSION
-    uint32_t version; // format e.g. 040600, we create it from flight_sw_version
+    uint32_t version; // format e.g. 40600, we create it from flight_sw_version
 
     uint32_t heartbeat_tlast_ms;
     uint32_t autopilot_version_request_tlast_ms;
@@ -92,6 +92,8 @@ class tRxMavlink
     bool available(void);
     uint8_t getc(void);
     void flush(void);
+
+    void HandleCmdLong(fmav_message_t* const msg); // reboot to the bootloader, bind
 
     tRxAutoPilot autopilot;
 
@@ -177,7 +179,6 @@ class tRxMavlink
     } cmd_ack;
 
     void handle_msg(fmav_message_t* const msg); // handle messages from the fc
-    void handle_cmd(fmav_message_t* const msg);
     void send_cmd_ack(void);
 
     // to handle autopilot detection
@@ -289,6 +290,25 @@ void tRxMavlink::Do(void)
         link_out_flush();
     }
 
+    // before the return: rx_cli.h passes the commands on in the transparent and MSP modes
+    if (inject_cmd_ack) {
+        inject_cmd_ack = false;
+        send_cmd_ack();
+    }
+
+    if (cmd_ack.state == 2 && (tnow_ms - cmd_ack.texe_ms) > 1000) {
+        switch (cmd_ack.command) {
+        case MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN:
+            BootLoaderInit(); // jump to system bootloader
+            break;
+        case MAV_CMD_START_RX_PAIR:
+            bind.StartBind(); // start binding
+            break;
+        }
+        cmd_ack.command = 0;
+        cmd_ack.state = 0;
+    }
+
     if (!SERIAL_LINK_MODE_IS_MAVLINK(Setup.Rx.SerialLinkMode)) return;
 
     // parse serial in -> link out
@@ -345,24 +365,6 @@ void tRxMavlink::Do(void)
     if (inject_radio_status) { // check available size!?
         inject_radio_status = false;
         send_radio_status();
-    }
-
-    if (inject_cmd_ack) {
-        inject_cmd_ack = false;
-        send_cmd_ack();
-    }
-
-    if (cmd_ack.state == 2 && (tnow_ms - cmd_ack.texe_ms) > 1000) {
-        switch (cmd_ack.command) {
-        case MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN:
-            BootLoaderInit(); // jump to system bootloader
-            break;
-        case MAV_CMD_START_RX_PAIR:
-            bind.StartBind(); // start binding
-            break;
-        }
-        cmd_ack.command = 0;
-        cmd_ack.state = 0;
     }
 
     if (autopilot.RequestAutopilotVersion()) {
@@ -1171,14 +1173,14 @@ void tRxMavlink::handle_msg(fmav_message_t* const msg)
         break; }
 
     case FASTMAVLINK_MSG_ID_COMMAND_LONG:
-        handle_cmd(msg);
+        HandleCmdLong(msg);
         rxcli_handle_cmd_long(msg); // TetherLRS: the unlock of the settings session, looked at only with no Tx heard
         break;
     }
 }
 
 
-void tRxMavlink::handle_cmd(fmav_message_t* const msg)
+void tRxMavlink::HandleCmdLong(fmav_message_t* const msg)
 {
 fmav_command_long_t payload;
 
@@ -1296,7 +1298,7 @@ bool tRxAutoPilot::HasMFtpFlowControl(void)
 {
     if (autopilot != MAV_AUTOPILOT_ARDUPILOTMEGA) return false; // we don't know for this autopilot
 
-    return (version >= 040600);
+    return (version >= 40600);
 }
 
 
@@ -1305,10 +1307,10 @@ bool tRxAutoPilot::HasDroneCanExtendedRcStats(void)
     if (autopilot != MAV_AUTOPILOT_ARDUPILOTMEGA) return false; // we don't know for this autopilot
 
     if (middleware_sw_version != 0) { // not native ArduPilot
-        return (version >= 040600); // BetaPilot has it
+        return (version >= 40600); // BetaPilot has it
     }
 
-    return (version >= 040700); // is in dev 4.7 (since 24.Feb.2026)
+    return (version >= 40700); // is in dev 4.7 (since 24.Feb.2026)
 }
 
 
@@ -1316,7 +1318,7 @@ bool tRxAutoPilot::HasMlrsRadioLinkStats(void)
 {
     if (autopilot != MAV_AUTOPILOT_ARDUPILOTMEGA) return false; // we don't know for this autopilot
 
-    return (version >= 040700); // these messages are in dev 4.7
+    return (version >= 40700); // these messages are in dev 4.7
 }
 
 

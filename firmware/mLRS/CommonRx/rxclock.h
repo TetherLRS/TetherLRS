@@ -24,6 +24,7 @@
 
 
 volatile bool doPostReceive;
+volatile uint16_t cycles_missed; // before the one doPostReceive tells: the loop stood still
 
 uint16_t CLOCK_PERIOD_10US; // does not change while isr is enabled, so no need for volatile
 
@@ -43,6 +44,7 @@ void CLOCK_IRQHandler(void)
     }
     if (LL_TIM_IsActiveFlag_CC3(CLOCK_TIMx)) { // this is 1 ms after RX was or was supposed to be received
         LL_TIM_ClearFlag_CC3(CLOCK_TIMx);
+        if (doPostReceive) cycles_missed++;
         doPostReceive = true;
     }
 })
@@ -68,6 +70,7 @@ void tRxClock::Init(uint16_t period_ms)
 {
     CLOCK_PERIOD_10US = period_ms * 100; // frame rate in units of 10us
     doPostReceive = false;
+    cycles_missed = 0;
 
     init_isr_off();
     enable_isr();
@@ -90,6 +93,8 @@ void tRxClock::Reset(void)
     CLOCK_TIMx->CCR3 = CNT + CLOCK_SHIFT_10US;
     LL_TIM_ClearFlag_CC1(CLOCK_TIMx); // important to do
     LL_TIM_ClearFlag_CC3(CLOCK_TIMx);
+    doPostReceive = false; // the frame's own is still to come
+    cycles_missed = 0;
     __enable_irq();
 }
 
