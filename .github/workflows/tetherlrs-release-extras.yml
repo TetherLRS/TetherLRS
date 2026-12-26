@@ -2,7 +2,7 @@
 # v1.0 run stopped on GitHub's secondary rate limit while it uploaded 510 assets): the desktop app for Windows, macOS
 # and Linux attached to that release, and the web app with the release's firmware on GitHub Pages.
 #   gh workflow run tetherlrs-release-extras.yml -f tag=v1.0
-#   ... -f systems='["macos-15"]' -f pages=false    the app of one system alone
+#   ... -f systems='["macos-26"]' -f pages=false    the app of one system alone
 name: TetherLRS release extras
 
 on:
@@ -14,7 +14,7 @@ on:
         type: string
       systems:
         description: Systems to build the desktop app for
-        default: '["windows-2022", "macos-15", "ubuntu-22.04"]'
+        default: '["windows-2022", "macos-26", "ubuntu-22.04"]'
         type: string
       pages:
         description: The web app too
