@@ -20,7 +20,6 @@ import sys
 import tempfile
 
 FIRMWARE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-NOTES = os.path.join(FIRMWARE, 'UPSTREAM.md')
 ELRS = os.path.join(FIRMWARE, 'elrs-targets')
 MLRS_URL = 'https://github.com/olliw42/mLRS'
 ELRS_URL = 'https://github.com/ExpressLRS/'
