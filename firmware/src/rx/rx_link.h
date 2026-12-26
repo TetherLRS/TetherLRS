@@ -768,6 +768,7 @@ bool read_frame(uint8_t antenna)
     if (bind.IsInBind()) {
         link_rx_status[antenna] = bind.ReadFrame(antenna, !lanes_heard);
         if (link_rx_status[antenna] != RX_STATUS_VALID) return false;
+        fhss.BindBandGood();
         lanes_heard = 1 << LINK_LANE_A;
         in_step = hopped = true; // on the one channel
         return true;

@@ -444,6 +444,7 @@ class tFhss
     }
 
     uint8_t BindBand(void) { return bind_band; }
+    void BindBandGood(void) { bind_listen_i = 0; } // the other end is on it: its time starts again
 
   private:
 #ifdef USE_SX2

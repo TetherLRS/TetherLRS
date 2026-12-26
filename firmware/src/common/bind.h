@@ -42,7 +42,7 @@ extern tStats stats;
 #define BIND_BUTTON_DEBOUNCE_MS  50
 #define BIND_DONE_CYCLES         6 // the receiver says so often that it has everything
 #define BIND_KEY_STIR_FRAMES     8
-#define BIND_UNANSWERED          4 // frames in a row: the receiver is gone. In the EU below 1 GHz one goes out every 0.85 s, and the link ends before
+#define BIND_UNANSWERED          8 // frames in a row: the receiver is gone. In the EU below 1 GHz one goes out every 0.85 s, and the link ends before
 
 #ifdef DEVICE_IS_TRANSMITTER
 typedef tTxBindFrame tBindFrame;
@@ -70,7 +70,7 @@ class tBind
     void Init(void);
 
     void Start(uint8_t slot = BIND_SLOT_KEEP); // Tx: the slot this receiver gets
-    void Stop(void) { ended = in_bind; }
+    void Stop(void) { wanted = false; ended = in_bind; }
     bool IsInBind(void) const { return in_bind; } // the loop is on the bind channel
 
     void Tick_ms(void); // the button
@@ -325,7 +325,7 @@ void tBind::MakeFrame(void)
 {
     frame = {};
     memcpy(frame.signature, BIND_SIGNATURE, BIND_SIGNATURE_LEN);
-    frame.connected = connected() && modes_known;
+    frame.connected = modes_known; // not connected(): in the EU below 1 GHz that comes and goes with every frame
     frame.common = Setup.Common[Config.ConfigId];
     frame.common.PeerRadioCount = HW_RADIO_COUNT; // of this end: the receiver's peer
     frame.common.PeerRadioBands = HW_RADIO_BANDS | HW_BANDS;
@@ -372,7 +372,8 @@ void tBind::frame_taken(void)
     common->PeerRadioBands = peer.radio_bands;
     if (!others) take_band(common, peer.radio_bands);
     take_modes(peer.modes);
-    if (peer.done) ended = all_sent = true;
+    all_sent = peer.done; // else it has not got all of it yet
+    if (peer.done) ended = true;
 }
 
 #endif

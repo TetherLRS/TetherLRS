@@ -213,15 +213,16 @@ static void s_bind_bad(void) // binds where many frames get lost, or an end goes
 
 
 // in the EU below 1 GHz each end sends only every 0.85 s in a bind: some frames that get lost are not its end
-static void s_bind_eu(void)
+template <int SEED> static void s_bind_eu(void)
 {
-    world_init(1, 32);
+    world_init(1, 32 * SEED);
     board_tx = board_rx = "-lr";
     bind_all({ { "Bind Phrase", "simula" }, { "RF Band", "868" }, { "Region", "EU" }, { "Mode", "Medium" }, { "Privacy", "strong" } });
     int64_t sum = 0;
     int most = 0, half = 0;
     for (int i = 0; i < 24; i++) {
         run_ms(1500 + 90 * i);
+        double t0 = W.now / 1e9;
         get(0, "start_bind", 0);
         get(1, "start_bind");
         run_ms(200);
@@ -230,6 +231,7 @@ static void s_bind_eu(void)
         set_loss(0);
         if (ms < 0 || run_until_true(20000, all_up) < 0) {
             half++;
+            printf("       from %.1f s on: %s\n", t0, (get(0, "bind")) ? "the ground radio binds for ever" : (get(1, "bind")) ? "the receiver binds for ever" : "no link after it");
             for (int n = 0; n < 2; n++) { power_off(n); run_ms(20); power_on(n); }
             run_ms(2000);
             continue;
@@ -4039,7 +4041,7 @@ template <int SEED> static void s_user(void)
 
 
 static const struct { const char* name; void (*run)(void); } scenarios[] = {
-    { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad }, { "bind_eu", s_bind_eu }, { "bind_given_up", s_bind_given_up },
+    { "defaults", s_defaults }, { "bind", s_bind }, { "bind_bad", s_bind_bad }, { "bind_eu1", s_bind_eu<1> }, { "bind_eu2", s_bind_eu<2> }, { "bind_eu3", s_bind_eu<3> }, { "bind_eu4", s_bind_eu<4> }, { "bind_given_up", s_bind_given_up },
     { "turbo_plus", s_mode<0> }, { "turbo", s_mode<1> }, { "fast", s_mode<3> }, { "medium", s_mode<5> }, { "long", s_mode<6> },
     { "lr1121", s_lr1121<0> }, { "lr1121_bonded", s_lr1121<1> }, { "dual_band", s_dual_band }, { "dual_band_single", s_dual_band_single }, { "back_soon", s_back_soon<0> }, { "back_soon_bonded", s_back_soon<1> }, { "back_told", s_back_told }, { "loss", s_loss }, { "range", s_range }, { "old_data", s_old_data }, { "restart", s_restart }, { "restart2", s_restart2 }, { "radio_hangs", s_radio_hangs<0, 0> }, { "radio_restarts", s_radio_hangs<1, 0> }, { "one_reset_hangs", s_radio_hangs<0, 1> }, { "one_reset_restarts", s_radio_hangs<1, 1> }, { "lr1121_hangs", s_radio_hangs<0, 2> }, { "lr1121_restarts", s_radio_hangs<1, 2> }, { "one_direction1", s_one_direction<1> }, { "one_direction2", s_one_direction<2> }, { "stands_still", s_stands_still }, { "stands_still_keyed1", s_stands_still_keyed<1, 0> }, { "stands_still_keyed3", s_stands_still_keyed<3, 0> }, { "stands_still_relay", s_stands_still_keyed<2, 1> }, { "sends_late", s_sends_late<0> }, { "sends_late_lr1121", s_sends_late<1> }, { "clocks", s_clocks }, { "serial", s_serial }, { "slow_port0", s_slow_port<0> }, { "slow_port1", s_slow_port<1> }, { "slow_port_of2", s_slow_port_of2 }, { "fast_port4", s_fast_port<460800> }, { "fast_port9", s_fast_port<921600> }, { "compressed", s_compressed<0> }, { "compressed_bonded", s_compressed<1> }, { "compressed_of2", s_compressed_of<2> }, { "compressed_of4", s_compressed_of<4> },
     { "rounded0", s_rounded<0> }, { "rounded1", s_rounded<1> }, { "messages1", s_messages<1> }, { "messages2", s_messages<2> }, { "messages3", s_messages<3> }, { "messages_of2_1", s_messages_of2<1> }, { "messages_of2_2", s_messages_of2<2> },

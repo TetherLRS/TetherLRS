@@ -219,8 +219,9 @@ With Privacy off everything is in plain text and only the bind phrase keeps link
 A bind has a channel of its own and the lowest power, in Long (`common/bind.h`). Both ends send one frame each again and
 again: the Tx its settings and its half of the key, by turns with the link's key sealed for this receiver, the receiver
 what it is and its half. The receiver that has everything says so for six cycles, stores and starts over; the Tx does when
-it hears that, or when the link of the bind ends after everything went out and four frames had no answer: with the EU's 10 % of
-the time each end sends only every 0.85 s, and one lost answer ends that link. The receiver also tells the modes it can run
+it hears that, or when everything went out, and eight frames after its last answer had none: with the EU's 10 % of
+the time each end sends only every 0.85 s, and one lost answer ends the link of a bind. A receiver goes round its bands, and
+stays for five more seconds on the one where it heard the Tx. The receiver also tells the modes it can run
 with the Tx's settings: a Tx in one the receiver does not have goes on to the next slower one both have, unless other
 receivers are connected in it.
 
