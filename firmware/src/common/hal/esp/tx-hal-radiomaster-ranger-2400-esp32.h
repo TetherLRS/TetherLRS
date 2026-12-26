@@ -223,18 +223,27 @@ IRAM_ATTR void esp_gpio0_low(void) { gpio_high(ESP_GPIO0); }
 
 //-- POWER
 
-#define POWER_GAIN_DBM            33 // gain of a PA stage if present
-#define POWER_SX1280_MAX          SX1280_POWER_0_DBM  // maximum allowed sx power
-#define POWER_USE_DEFAULT_RFPOWER_CALC
+// ExpressLRS's values for the Ranger, which came out within 1 dB when others measured them up to 1 W. The maker says 1 W at most: the
+// 2 W are what its owners set in ExpressLRS, nobody published a measurement
+void sx128x_rfpower_calc(const int8_t power_dbm, int8_t* sx_power, int8_t* actual_power_dbm)
+{
+    static const int8_t sx_dbm[] = { -18, -15, -12, -8, -5, -2, 2 };
+    static const int8_t dbm[] = { POWER_14_DBM, POWER_17_DBM, POWER_20_DBM, POWER_24_DBM, POWER_27_DBM, POWER_30_DBM, POWER_33_DBM };
+    uint8_t i = sizeof(dbm) - 1;
+    while (i && power_dbm < dbm[i]) i--;
+    *sx_power = SX1280_POWER_0_DBM + sx_dbm[i];
+    *actual_power_dbm = dbm[i];
+}
 
 #define RFPOWER_DEFAULT           1 // index into rfpower_list array
 
 const rfpower_t rfpower_list[] = {
-    { .dbm = POWER_MIN, .mW = INT8_MIN },
+    { .dbm = POWER_14_DBM, .mW = 25 },
     { .dbm = POWER_17_DBM, .mW = 50 },
     { .dbm = POWER_20_DBM, .mW = 100 },
     { .dbm = POWER_24_DBM, .mW = 250 },
     { .dbm = POWER_27_DBM, .mW = 500 },
     { .dbm = POWER_30_DBM, .mW = 1000 },
+    { .dbm = POWER_33_DBM, .mW = 2000 },
 };
 
