@@ -24,7 +24,8 @@ Of interest above all:
 
 - **Without encryption, which is off from the factory, the link is open.** The bind phrase tells pairs of radios apart, it
   is not a password: who has the hardware can listen, and send in the name of the other radio, settings included and, from
-  2.0 on, the receiver's firmware. Turn the encryption on where that matters. In 1.0 level 1 only hides the data; it takes
-  level 2 or 3 to refuse what is false.
+  2.0 on, the receiver's firmware. Turn the encryption on where that matters: the ground
+  radio must be an ESP32 or STM32G4 board, on others the setting is not there. In 1.0 level 1 only hides the data; it
+  takes level 2 or 3 to refuse what is false.
 - **Any radio link can be jammed.** TetherLRS carries no RC channels: keep an independent control link.
 - Who holds a radio in their hands can read its settings and its bind phrase, and write another firmware.
