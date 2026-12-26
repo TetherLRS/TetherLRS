@@ -58,6 +58,18 @@ describe('one conversation at a time', () => {
     await app.disconnect();
   }, 20000);
 
+  it('has a stream again after Disconnect and Connect', async () => {
+    const page = setInterval(() => app.state === 'connected' && !app.streaming && void app.startStats(), 10); // as the Device page
+    await app.connect(entry());
+    await until(() => app.stats.length > 0);
+    await app.disconnect();
+    expect(app.streaming).toBe(false);
+    await app.connect(entry());
+    await until(() => app.stats.length > 0);
+    clearInterval(page);
+    await app.disconnect();
+  }, 20000);
+
   it('shows the receiver just picked where no stream runs', async () => {
     await app.connect(entry());
     await app.setParam('Rx Count', 3);

@@ -262,6 +262,7 @@ class App {
     this.keepAlive = undefined;
     await this.stopScan();
     await this.stopRxUpdate();
+    if (this.tx) this.state = 'busy'; // or the Device page starts the stream again as soon as it stops
     if (this.streaming) await this.stopStats();
     if (this.tx && this.link?.isOpen) {
       try {
