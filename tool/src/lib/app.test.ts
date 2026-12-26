@@ -2,12 +2,49 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from './app.svelte';
 import { DemoSerialPort } from './serial/demo-port';
 import type { PortEntry } from './serial/ports';
+import { version as TOOL_VERSION } from '../../package.json';
 
 const entry = (): PortEntry => ({ key: 'demo', nativeUsb: false, label: 'Demo Tx', kind: 'demo', name: '', via: '', detail: '', port: new DemoSerialPort() as unknown as SerialPort });
 const until = async (ok: () => boolean, ms = 8000) => {
   for (const end = performance.now() + ms; !ok() && performance.now() < end; ) await new Promise((r) => setTimeout(r, 10));
   expect(ok()).toBe(true);
 };
+
+describe('versions', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const site = (root: string, rc?: string) =>
+    vi.stubGlobal('fetch', async (url: URL) => {
+      const v = String(url).includes('/rc/') ? rc : root;
+      return v ? new Response(JSON.stringify({ x: { version: v } })) : new Response('', { status: 404 });
+    });
+
+  it('tells of a release that came out after this app', async () => {
+    app.newRelease = '';
+    site('v1.0.3', `v${TOOL_VERSION}`);
+    await app.checkForUpdate();
+    expect(app.newRelease).toBe('');
+    site('v99.0'); // the candidates' list goes away with the release
+    await app.checkForUpdate();
+    expect(app.newRelease).toBe('v99.0');
+    app.newRelease = '';
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('offline');
+    });
+    await app.checkForUpdate();
+    expect(app.newRelease).toBe('');
+  });
+
+  it('knows a radio of a later major version', async () => {
+    const e = entry();
+    (e.port as unknown as DemoSerialPort).txVersion = 'v99.0';
+    await app.connect(e);
+    expect(app.newerRadio).toBe('v99.0');
+    await app.disconnect();
+    await app.connect(entry());
+    expect(app.newerRadio).toBe('');
+    await app.disconnect();
+  }, 20000);
+});
 
 describe('one conversation at a time', () => {
   it('starts a stream asked for while the parameters are read only afterwards', async () => {

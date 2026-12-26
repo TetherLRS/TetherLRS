@@ -1,4 +1,5 @@
 import products from './elrs-products.json';
+import { major } from '../versions';
 
 // Firmware published by the CI (.github/workflows/tetherlrs-firmware.yml): manifest.json, <env>.bin, <env>-full.bin.
 
@@ -36,7 +37,6 @@ export async function loadManifest(base: string): Promise<Manifest> {
 // an update keeps the radio's settings only within the same major version: 2.0 stores them in a new layout and starts
 // from the defaults, the bind phrase included
 export function keepsSettings(from: string | undefined, to: string): boolean {
-  const major = (v: string | undefined) => /^v?(\d+)\./.exec(v ?? '')?.[1];
   return major(from) !== undefined && major(from) === major(to);
 }
 

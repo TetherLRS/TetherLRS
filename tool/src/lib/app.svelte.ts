@@ -15,6 +15,7 @@ import { isDesktop, rememberRx, rememberTx, type PortEntry } from './serial/port
 import { loadImage, loadManifest, type FirmwareInfo, type Manifest } from './firmware/manifest';
 import { journal, note } from './journal';
 import { buildReport, systemOf, type ReportParts } from './report';
+import { isNewer, major } from './versions';
 import { version as TOOL_VERSION } from '../../package.json';
 
 export type Page = 'device' | 'params' | 'link' | 'history' | 'terminal' | 'firmware';
@@ -24,7 +25,9 @@ export type ConnState = 'idle' | 'connecting' | 'connected' | 'busy';
 
 // the web app on GitHub Pages has the firmware next to it; the desktop app and a local dev server fetch it from there, a
 // release candidate its own: another version does not talk to it over the air
-const PAGES_FIRMWARE = `https://tetherlrs.github.io/TetherLRS/${TOOL_VERSION.includes('-') ? 'rc/' : ''}firmware/latest/`;
+const SITE = 'https://tetherlrs.github.io/TetherLRS/';
+const CANDIDATE = TOOL_VERSION.includes('-') ? 'rc/' : '';
+const PAGES_FIRMWARE = `${SITE}${CANDIDATE}firmware/latest/`;
 export const DEFAULT_FIRMWARE_BASE =
   typeof location !== 'undefined' && location.protocol === 'https:' && /(^|\.)github\.io$/.test(location.hostname)
     ? new URL('firmware/latest/', location.href).href
@@ -114,6 +117,7 @@ class App {
   firmwareBase = $state(savedSource());
   manifest = $state<Manifest | undefined>();
   manifestError = $state(''); // why the list did not load, shown where the source is
+  newRelease = $state(''); // came out after this desktop app
 
   private entry?: PortEntry;
   private link?: DeviceLink;
@@ -157,6 +161,12 @@ class App {
 
   get connected() {
     return this.state === 'connected' || this.state === 'busy';
+  }
+
+  // the version of a radio of a later major version than this tool: its settings may mean something else
+  get newerRadio() {
+    const runs = this.version?.txVersion || this.version?.rxVersion || '';
+    return (major(runs) ?? 0) > major(TOOL_VERSION)! ? runs : '';
   }
 
   param(name: string) {
@@ -808,6 +818,16 @@ class App {
     } catch (e) {
       this.manifest = undefined;
       this.manifestError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  // the firmware lists of the site carry the version of their release, and the desktop app comes out with it. A candidate
+  // looks at both: its own list goes away when its release is out
+  async checkForUpdate(): Promise<void> {
+    for (const at of new Set(['', CANDIDATE])) {
+      const list = await loadManifest(`${SITE}${at}firmware/latest/`).catch(() => ({})); // offline: no word about it
+      const out = Object.values(list)[0]?.version ?? '';
+      if (isNewer(out, this.newRelease || TOOL_VERSION)) this.newRelease = out;
     }
   }
 

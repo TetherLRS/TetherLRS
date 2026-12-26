@@ -139,6 +139,14 @@ input {
   color: inherit;
 }
 
+input:disabled {
+  color: var(--text-3);
+}
+
+a {
+  color: var(--accent);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;

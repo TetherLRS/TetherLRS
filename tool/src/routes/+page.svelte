@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { version } from '../../package.json';
   import { app } from '$lib/app.svelte';
   import NavPane from '$lib/components/NavPane.svelte';
   import InfoBar from '$lib/components/InfoBar.svelte';
@@ -9,8 +11,15 @@
   import HistoryPage from '$lib/components/HistoryPage.svelte';
   import TerminalPage from '$lib/components/TerminalPage.svelte';
   import { note } from '$lib/journal';
+  import { isDesktop } from '$lib/serial/ports';
 
   const titles = { device: 'Device', params: 'Parameters', link: 'Link', history: 'History', terminal: 'Terminal', firmware: 'Firmware' };
+  const RELEASES = 'https://github.com/TetherLRS/TetherLRS/releases';
+
+  // the web app is always the one of the site
+  onMount(() => {
+    if (isDesktop) void app.checkForUpdate();
+  });
 </script>
 
 <svelte:window
@@ -25,6 +34,12 @@
       <h1>{titles[app.page]}</h1>
       {#if app.error}
         <InfoBar kind="error" text={app.error} onclose={() => (app.error = '')} />
+      {/if}
+      {#if app.newRelease}
+        <InfoBar kind="info" text="TetherLRS {app.newRelease} is out, this app is {version}." link={{ text: 'Download it', href: `${RELEASES}/tag/${app.newRelease}` }} onclose={() => (app.newRelease = '')} />
+      {/if}
+      {#if app.newerRadio}
+        <InfoBar kind="warning" text="This radio runs {app.newerRadio}, newer than this app ({version}): its settings are shown, but cannot be changed here." link={{ text: 'All versions', href: RELEASES }} />
       {/if}
       {#if app.page === 'device'}
         <DevicePage />

@@ -1,12 +1,12 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
-  let { kind = 'error', text, onclose }: { kind?: 'error' | 'warning' | 'info' | 'success'; text: string; onclose?: () => void } = $props();
+  let { kind = 'error', text, link, onclose }: { kind?: 'error' | 'warning' | 'info' | 'success'; text: string; link?: { text: string; href: string }; onclose?: () => void } = $props();
   const icon = $derived({ error: 'warning', warning: 'warning', info: 'info', success: 'check' }[kind]);
 </script>
 
 <div class="bar {kind}" role={kind === 'error' ? 'alert' : 'status'}>
   <span class="icon"><Icon name={icon} size={16} /></span>
-  <span class="text">{text}</span>
+  <span class="text">{text}{#if link}{' '}<a href={link.href} target="_blank" rel="noreferrer">{link.text}</a>{/if}</span>
   {#if onclose}
     <button class="close" aria-label="Close" onclick={onclose}><Icon name="close" size={16} /></button>
   {/if}
