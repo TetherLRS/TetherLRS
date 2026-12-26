@@ -71,7 +71,7 @@ bool band_edges(uint8_t band, uint32_t* const min_khz, uint32_t* const max_khz)
 uint32_t plan_room(uint32_t centre_khz, uint32_t min_khz, uint32_t max_khz)
 {
     if (centre_khz < min_khz || centre_khz > max_khz) return 0;
-    return MIN(centre_khz - min_khz, max_khz - centre_khz);
+    return (centre_khz - min_khz < max_khz - centre_khz) ? centre_khz - min_khz : max_khz - centre_khz;
 }
 
 

@@ -237,7 +237,7 @@ int main(void)
         for (int i = 0; i < 2 * SHARE_SMALL_CYCLES; i++) cycle();
         int got = l.rx.got;
         for (int i = 0; i < 100; i++) cycle();
-        snprintf(s, sizeof(s), "up data now and then beside a full downlink: %d of %d messages a cycle late, then %d bytes a cycle down", late, n, (l.rx.got - got) / 100);
+        snprintf(s, sizeof(s), "up data now and then beside a full downlink: %d of %d messages a cycle late, then %d bytes a cycle down", late, n, (int)(l.rx.got - got) / 100);
         check(s, !late && !l.overlaps && !l.talked_over && (l.rx.got - got) / 100 >= 163);
     }
 

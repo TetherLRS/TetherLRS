@@ -28,7 +28,7 @@ extern tStats stats;
 
 // Only one of the modes is on, so the two handlers of an end have their buffers and queues in the same memory. Who finds
 // the other one's there begins anew
-static const void* link_memory_owner = nullptr;
+[[maybe_unused]] static const void* link_memory_owner = nullptr;
 
 
 //-------------------------------------------------------
