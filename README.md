@@ -7,7 +7,7 @@ hardware people already have: ExpressLRS receivers and modules, and mLRS boards.
 radio, and any receiver board can be either end of it. It is an independent project, with a radio link and a protocol of its own
 ([how it works](firmware/HOW_IT_WORKS.md)); whose work it builds on is in the [credits](#credits).
 
-**Status: 2.0 is a release candidate**, on the `dev` branch; 1.0.3 is the stable version. Built for the boards in
+**Status: 2.0 is a release candidate**, on the `release-2.0` branch; 1.0.3 is the stable version. Built for the boards in
 [Hardware](#hardware). Read the [disclaimer](#disclaimer-and-responsibility) before you transmit.
 
 ## What it does
@@ -158,6 +158,18 @@ The hardware files of the ExpressLRS receivers and Tx modules are generated from
 up to date.
 
 The tool, in `tool/`: `npm ci`, then `npm run tauri dev` (desktop) or `npm run dev` (web), `npx vitest run` (tests).
+
+## Branches
+
+| Branch | What is on it |
+|---|---|
+| `main` | The latest stable version. Nobody works on it: it follows that version's release branch. |
+| `release-1.0` | 1.0.x, corrections only. |
+| `release-2.0` | 2.0 and 2.0.x, corrections only. Its release candidates are tagged here. |
+| `dev` | What comes after 2.0. |
+
+A correction goes to the release branch it is for, anything new to `dev`. Every release is a tag: to build one, check out
+its tag.
 
 ## Disclaimer and responsibility
 

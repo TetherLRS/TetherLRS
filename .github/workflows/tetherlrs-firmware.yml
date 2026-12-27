@@ -7,7 +7,7 @@ name: TetherLRS firmware
 
 on:
   push:
-    branches: [main, dev] # dev: the updates under test, built and checked like main, no release
+    branches: [dev, 'release-*'] # not main: it only gets commits a release branch has already built
     tags: ['v*'] # a tag always runs: GitHub does not apply the paths filter to tags
     paths-ignore: ['**.md', '.github/ISSUE_TEMPLATE/**'] # documentation alone builds nothing
   pull_request:
