@@ -1,12 +1,13 @@
-# CodeQL on the tool's TypeScript and JavaScript: on every push and pull request to dev and main, and once a week.
+# CodeQL on the tool's TypeScript and JavaScript: on every push and pull request to dev, main and the release
+# branches, and once a week.
 # The firmware's C++ would need a build inside CodeQL (PlatformIO and the Arm toolchain), so it is not scanned here.
 name: CodeQL
 
 on:
   push:
-    branches: [dev, main]
+    branches: [dev, main, 'release-*']
   pull_request:
-    branches: [dev, main]
+    branches: [dev, main, 'release-*']
   schedule:
     - cron: '17 4 * * 1'
 

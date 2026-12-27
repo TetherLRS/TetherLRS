@@ -125,6 +125,18 @@ up to date.
 
 The tool, in `tool/`: `npm ci`, then `npm run tauri dev` (desktop) or `npm run dev` (web), `npx vitest run` (tests).
 
+## Branches
+
+| Branch | What is on it |
+|---|---|
+| `main` | The latest stable version. Nobody works on it: it follows that version's release branch. |
+| `release-1.0` | 1.0.x, corrections only. |
+| `release-2.0` | 2.0 and 2.0.x, corrections only. Its release candidates are tagged here. |
+| `dev` | What comes after 2.0. |
+
+A correction goes to the release branch it is for, anything new to `dev`. Every release is a tag: to build one, check out
+its tag.
+
 ## Disclaimer and responsibility
 
 **TetherLRS is experimental software, provided as is, without warranty of any kind** (GNU GPL v3, sections 15 and 16).
